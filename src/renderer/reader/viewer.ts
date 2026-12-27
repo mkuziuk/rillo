@@ -23,6 +23,8 @@ export function chatPanelWidth(preferred: number | 'full', viewport = window.inn
   return Math.min(viewport, Math.max(minimumChatWidth, width))
 }
 
+export const zoomLimits = { min: 50, max: 400 }
+
 export function horizontalPosition(
   host: Pick<HTMLElement, 'scrollWidth' | 'clientWidth' | 'scrollLeft'>,
 ) {
@@ -76,6 +78,7 @@ export type ReadingState = {
   chapters: Chapter[]
   spread: number
   noText?: boolean
+  fitWidthPercent?: number
   scrolling?: ScrollEdges
 }
 
@@ -104,7 +107,7 @@ export type ReturnLocation = Location & { scroll?: number; horizontal?: number }
 export interface ViewPort {
   finishNavigation?(): void
   snapshot?(signal: AbortSignal, last: number): BookPages
-  turn(direction: number, byPage?: boolean): void
+  turn(direction: number): void
   go(location: Citation & ReturnLocation, hit?: TextSpan, query?: string): void
   returnLocation?(): ReturnLocation
   keep?(location: Location): void

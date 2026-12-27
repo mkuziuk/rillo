@@ -147,16 +147,6 @@ function PageForm({
         if (e.button === 0 && e.target instanceof HTMLInputElement && e.target.type === 'range')
           setThumb(e.target.valueAsNumber)
       }}
-      onKeyDown={(e) => {
-        if (
-          e.key === 'Enter' &&
-          e.target instanceof HTMLInputElement &&
-          e.target.type === 'range'
-        ) {
-          e.preventDefault()
-          e.currentTarget.requestSubmit()
-        }
-      }}
       onSubmit={(e) => {
         e.preventDefault()
         if (!problem) go({ page: thumb ?? target })

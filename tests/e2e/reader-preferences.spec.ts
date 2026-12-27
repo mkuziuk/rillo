@@ -416,6 +416,79 @@ test('expands chat past 700 pixels to the whole window and restores the page fro
   await expect(r.sheet(2)).toBeVisible()
 })
 
+test('applies whole percentages to a book and discards unfinished zoom changes', async ({
+  reader: r,
+}) => {
+  await r.pdf()
+  const zoom = r.button('Page zoom')
+  const field = r.label('Zoom percentage')
+  const apply = r.button('Apply zoom')
+  const edit = async () => {
+    await zoom.click()
+    await r.menu('Custom zoom…').click()
+    await expect(field).toBeFocused()
+  }
+  const width = () => r.sheet(1).evaluate((sheet) => sheet.clientWidth)
+  const fit = await width()
+  await edit()
+  await r.page.keyboard.type('136')
+  await field.press('ArrowUp')
+  await expect(field).toHaveValue('137')
+  expect(await width()).toBe(fit)
+  await field.press('Enter')
+  await expect(zoom).toHaveText('137%')
+  expect(Math.abs((await width()) - fit * 1.37)).toBeLessThan(2)
+  await r.button('Zoom in').click()
+  await expect(zoom).toHaveText('162%')
+  await r.button('Zoom out').click()
+  await edit()
+  await expect(field).toHaveValue('137')
+  for (const invalid of ['', '49', '400.5', '401', '99.5']) {
+    await field.fill(invalid)
+    await expect(apply).toBeDisabled()
+  }
+  await field.fill('190')
+  await field.press('Escape')
+  await expect(field).toBeHidden()
+  await expect(zoom).toHaveText('137%')
+  await r.restart()
+  await r.open('Harbor Almanac')
+  await expect(r.button('Page zoom')).toHaveText('137%')
+})
+
+test('starts at the fitted width and reaches both zoom limits with the slider', async ({
+  reader: r,
+}) => {
+  await r.pdf()
+  const width = () => r.sheet(1).evaluate((sheet) => sheet.clientWidth)
+  const fit = await width()
+  const zoom = r.button('Page zoom')
+  await zoom.click()
+  await r.menu('Fit width').click()
+  const fitted = await width()
+  const field = r.label('Zoom percentage')
+  await zoom.click()
+  await r.menu('Custom zoom…').click()
+  expect(Math.abs(Number(await field.inputValue()) - (fitted / fit) * 100)).toBeLessThan(1)
+  const slider = r.page.getByRole('slider', { name: 'Zoom', exact: true })
+  await slider.press('Home')
+  await expect(field).toHaveValue('50')
+  await r.button('Apply zoom').click()
+  await expect(r.button('Zoom out')).toBeDisabled()
+  await zoom.click()
+  await r.menu('Custom zoom…').click()
+  await slider.press('End')
+  await expect(field).toHaveValue('400')
+  await slider.press('Enter')
+  await expect(r.button('Zoom in')).toBeDisabled()
+  await zoom.click()
+  await r.menu('Custom zoom…').click()
+  await field.fill('100')
+  await field.press('Enter')
+  await expect(zoom).toHaveText('Fit')
+  expect(await width()).toBe(fit)
+})
+
 async function zoomWithScrollbars(r: ReaderApp) {
   // Force permanent scrollbars even on Macs that hide them by default.
   await r.page.addStyleTag({
@@ -531,16 +604,28 @@ test('locks the horizontal position across PDF swipes, scrolling, resize and res
   await r.page.keyboard.press('Escape')
   await expect.poll(offset).toBe(25)
   await r.page.mouse.move(370, 300)
+  const top = () => host().evaluate((el) => el.scrollTop)
+  const start = await top()
   await r.page.keyboard.down('Shift')
   await r.page.mouse.wheel(0, 100)
   await r.page.keyboard.up('Shift')
-  await expect(r.pageCount()).toHaveText(/^2 of /)
+  await r.page.mouse.wheel(0, 100)
+  await expect.poll(top).toBeGreaterThan(start)
+  await expect(r.pageCount()).toHaveText(/^1 of /)
   await expect.poll(offset).toBe(25)
   await r.button('Unlock horizontal position').click()
   await expect.poll(offset).toBe(25)
   await r.page.mouse.move(370, 300)
   await r.page.mouse.wheel(-100, 0)
   await expect.poll(offset).toBeLessThan(25)
+  // Even a fresh gesture at either edge belongs to the scroll container.
+  await r.go(2)
+  const before = await top()
+  for (const deltaX of [120, -120]) {
+    await host().evaluate((el, dx) => (el.scrollLeft = dx > 0 ? el.scrollWidth : 0), deltaX)
+    await host().dispatchEvent('wheel', { deltaX })
+    expect(await top()).toBe(before)
+  }
 })
 
 test('accepts a single sideways touch on a locked page and ignores vertical or multi-touch gestures', async ({
@@ -598,4 +683,24 @@ test('accepts a single sideways touch on a locked page and ignores vertical or m
   await r.button('Unlock horizontal position').click()
   await swipe(-120, 4)
   await expect(r.sheet(1)).toBeVisible()
+
+  await r.button('Reading settings').click()
+  await r.button('Scroll').click()
+  await r.page.keyboard.press('Escape')
+  await r.go(2)
+  const top = () => host.evaluate((el) => el.scrollTop)
+  const start = await top()
+  for (const dx of [-120, 120]) {
+    await host.evaluate((el, dx) => (el.scrollLeft = dx < 0 ? el.scrollWidth : 0), dx)
+    await swipe(dx, 4)
+    expect(await top()).toBe(start)
+  }
+
+  await r.button('Reading settings').click()
+  await r.button('Two pages').click()
+  await r.page.keyboard.press('Escape')
+  await r.go(1)
+  await host.evaluate((el) => (el.scrollLeft = el.scrollWidth))
+  await swipe(-120, 4)
+  await expect(r.pageCount()).toHaveText(/^3–4 of /)
 })

@@ -3,6 +3,7 @@ import { DropdownMenu } from 'radix-ui'
 import {
   AlignJustify,
   ArrowLeftRight,
+  ArrowRight,
   BookOpen,
   Check,
   ChevronDown,
@@ -12,6 +13,7 @@ import {
   Lock,
   LockOpen,
   Minus,
+  Percent,
   Plus,
   RectangleVertical,
   RotateCcw,
@@ -23,7 +25,7 @@ import {
 } from 'lucide-react'
 import type { CSSProperties, ReactElement } from 'react'
 import { defaultReader, clamp } from '../../shared/model'
-import type { FontName, PageMode, Paper, ReaderSettings } from '../../shared/model'
+import type { FixedZoom, FontName, PageMode, Paper, ReaderSettings } from '../../shared/model'
 import {
   cx,
   Divider,
@@ -37,6 +39,7 @@ import {
 } from '../components/UI'
 import { fontStack } from './FlowView'
 import { papers } from './Paper'
+import { zoomLimits } from './viewer'
 import './appearance.css'
 
 const fonts: FontName[] = [
@@ -85,6 +88,12 @@ export function RangeControl({
           '--progress': clamp((value - min) / Math.max(0.00001, max - min), 0, 1) * 100 + '%',
         } as CSSProperties
       }
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && event.currentTarget.form) {
+          event.preventDefault()
+          event.currentTarget.form.requestSubmit()
+        }
+      }}
       onChange={(event) => change(event.currentTarget.valueAsNumber)}
     />
   )
@@ -316,24 +325,83 @@ export function Appearance({
   )
 }
 
+const zoomPresets = [0.75, 1.25, 1.5, 2, 3, 4]
+
+function CustomZoom({ initial, apply }: { initial: number; apply: (zoom: number) => void }) {
+  const [input, setInput] = useState(String(initial))
+  const percent = Number(input)
+  const { min, max } = zoomLimits
+  const valid = Number.isInteger(percent) && percent >= min && percent <= max
+  return (
+    <form
+      className="custom-zoom"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (valid) apply(percent / 100)
+      }}
+    >
+      <div className="page-entry">
+        <span>Zoom</span>
+        <input
+          aria-label="Zoom percentage"
+          type="number"
+          inputMode="numeric"
+          min={min}
+          max={max}
+          required
+          value={input}
+          onFocus={(event) => event.currentTarget.select()}
+          onChange={(event) => setInput(event.currentTarget.value)}
+        />
+        <span>%</span>
+        <button className="go-page" aria-label="Apply zoom" type="submit" disabled={!valid}>
+          <ArrowRight size={16} />
+        </button>
+      </div>
+      <RangeControl
+        label="Zoom"
+        min={min}
+        max={max}
+        step={1}
+        value={clamp(percent, min, max)}
+        change={(n) => setInput(String(n))}
+      />
+      <div className="zoom-limits">
+        <span>{min}%</span>
+        <span>{max}%</span>
+      </div>
+    </form>
+  )
+}
+
 export function ZoomControls({
   zoom,
   onZoom,
+  zoomPercent,
+  stepZoom,
   trimMargins,
   onTrimMargins,
   rotate,
   locked,
   toggleLock,
 }: {
-  zoom: number | 'width'
-  onZoom: (zoom: number | 'width') => void
+  zoom: FixedZoom
+  onZoom: (zoom: FixedZoom) => void
+  zoomPercent: number
+  stepZoom: (delta: number) => void
   trimMargins?: boolean
   onTrimMargins: (enabled: boolean) => void
   rotate: (degrees: number) => void
   locked: boolean
   toggleLock: () => void
 }) {
+  const [custom, setCustom] = useState(false)
   const value = typeof zoom === 'number' ? zoom : 1
+  const trigger = (
+    <button className="zoom-label" aria-label="Page zoom">
+      {zoom === 'width' ? 'Width' : zoom === 1 ? 'Fit' : zoomPercent + '%'}
+    </button>
+  )
   return (
     <div className="zoom-controls">
       {(locked || value > 1) && (
@@ -350,64 +418,83 @@ export function ZoomControls({
       <IconButton
         className="small"
         label="Zoom out"
-        disabled={value <= 0.5}
-        onClick={() => onZoom(Math.max(0.5, value - 0.25))}
+        disabled={zoomPercent <= zoomLimits.min}
+        onClick={() => stepZoom(-1)}
       >
         <Minus size={14} />
       </IconButton>
-      <Menu
-        side="top"
-        trigger={
-          <button className="zoom-label" aria-label="Page zoom">
-            {zoom === 'width' ? 'Width' : zoom === 1 ? 'Fit' : Math.round(zoom * 100) + '%'}
-          </button>
-        }
-      >
-        <MenuItem
-          icon={<RectangleVertical size={16} />}
-          checked={zoom === 1}
-          onClick={() => onZoom(1)}
+      {custom ? (
+        <Pop
+          trigger={trigger}
+          side="top"
+          open
+          onOpenChange={setCustom}
+          label="Custom zoom"
+          autofocus
         >
-          Fit page
-        </MenuItem>
-        <MenuItem
-          icon={<ArrowLeftRight size={16} />}
-          checked={zoom === 'width'}
-          onClick={() => onZoom('width')}
-        >
-          Fit width
-        </MenuItem>
-        {trimMargins !== undefined && (
-          <DropdownMenu.CheckboxItem
-            className="menu-item"
-            checked={trimMargins}
-            onCheckedChange={onTrimMargins}
+          <CustomZoom
+            initial={clamp(zoomPercent, zoomLimits.min, zoomLimits.max)}
+            apply={(zoom) => {
+              onZoom(zoom)
+              setCustom(false)
+            }}
+          />
+        </Pop>
+      ) : (
+        <Menu side="top" trigger={trigger}>
+          <MenuItem
+            icon={<RectangleVertical size={16} />}
+            checked={zoom === 1}
+            onClick={() => onZoom(1)}
           >
-            <Crop size={16} />
-            <span className="grow">Trim margins</span>
-            <DropdownMenu.ItemIndicator asChild>
-              <Check size={15} strokeWidth={2.2} className="accent" />
-            </DropdownMenu.ItemIndicator>
-          </DropdownMenu.CheckboxItem>
-        )}
-        {[0.75, 1.25, 1.5, 2, 3, 4].map((z) => (
-          <MenuItem key={z} checked={z === zoom} onClick={() => onZoom(z)}>
-            {Math.round(z * 100)}%
+            Fit page
           </MenuItem>
-        ))}
-        <Divider />
-        <MenuItem icon={<RotateCcw size={16} />} onClick={() => rotate(-90)}>
-          Rotate page left
-        </MenuItem>
-        <MenuItem icon={<RotateCw size={16} />} onClick={() => rotate(90)}>
-          Rotate page right
-        </MenuItem>
-      </Menu>
+          <MenuItem
+            icon={<ArrowLeftRight size={16} />}
+            checked={zoom === 'width'}
+            onClick={() => onZoom('width')}
+          >
+            Fit width
+          </MenuItem>
+          {trimMargins !== undefined && (
+            <DropdownMenu.CheckboxItem
+              className="menu-item"
+              checked={trimMargins}
+              onCheckedChange={onTrimMargins}
+            >
+              <Crop size={16} />
+              <span className="grow">Trim margins</span>
+              <DropdownMenu.ItemIndicator asChild>
+                <Check size={15} strokeWidth={2.2} className="accent" />
+              </DropdownMenu.ItemIndicator>
+            </DropdownMenu.CheckboxItem>
+          )}
+          <MenuItem
+            icon={<Percent size={16} />}
+            checked={value !== 1 && !zoomPresets.includes(value)}
+            onClick={() => setCustom(true)}
+          >
+            Custom zoom…
+          </MenuItem>
+          {zoomPresets.map((z) => (
+            <MenuItem key={z} checked={z === zoom} onClick={() => onZoom(z)}>
+              {Math.round(z * 100)}%
+            </MenuItem>
+          ))}
+          <Divider />
+          <MenuItem icon={<RotateCcw size={16} />} onClick={() => rotate(-90)}>
+            Rotate page left
+          </MenuItem>
+          <MenuItem icon={<RotateCw size={16} />} onClick={() => rotate(90)}>
+            Rotate page right
+          </MenuItem>
+        </Menu>
+      )}
       <IconButton
         className="small"
         label="Zoom in"
-        disabled={value >= 4}
-        onClick={() => onZoom(Math.min(4, value + 0.25))}
+        disabled={zoomPercent >= zoomLimits.max}
+        onClick={() => stepZoom(1)}
       >
         <Plus size={14} />
       </IconButton>

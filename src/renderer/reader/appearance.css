@@ -181,3 +181,13 @@
 .zoom-label[data-state='open'] {
   background: var(--ink-hover);
 }
+.custom-zoom {
+  width: 200px;
+}
+.zoom-limits {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--muted);
+}

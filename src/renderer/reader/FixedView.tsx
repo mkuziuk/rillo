@@ -41,6 +41,7 @@ type Props = ViewProps & {
   trimMargins?: boolean
 }
 type Geometry = PageSize & {
+  fitWidthPercent?: number
   page: number
   left: number
   top: number
@@ -318,7 +319,19 @@ class FixedLayout implements ViewPort {
         : Math.min(maxW, maxH * ratio)
       const width = Math.max(1, Math.round(zoom === 'width' ? maxW : fit * zoom))
       const height = Math.max(1, Math.round(width / ratio))
-      positions.push({ width, height, left: 0, top, page, rotation, sourceRatio, crop })
+      const fitWidthPercent =
+        zoom === 'width' && fit > 0 ? Math.round((maxW / fit) * 100) : undefined
+      positions.push({
+        width,
+        height,
+        fitWidthPercent,
+        left: 0,
+        top,
+        page,
+        rotation,
+        sourceRatio,
+        crop,
+      })
       if (this.scroll) {
         top += height + gap
         rowW = Math.max(width, rowW)
@@ -537,12 +550,14 @@ class FixedLayout implements ViewPort {
   }
   private report() {
     const current = this.sheets.get(this.page)
+    const fitWidthPercent = current?.geometry.fitWidthPercent
     const noText = !!current?.loaded && !current.layer.textContent?.trim()
     const scrolling = this.scroll ? scrollEdges(this.host) : undefined
     const key = [
       this.page,
       this.spread,
       noText,
+      fitWidthPercent,
       scrolling?.canPrev,
       scrolling?.canNext,
       Math.round(this.anchor * 1000),
@@ -561,6 +576,7 @@ class FixedLayout implements ViewPort {
       pageLabels: this.source.pageLabels,
       spread: this.spread,
       noText,
+      fitWidthPercent,
       scrolling,
     })
   }
@@ -625,8 +641,8 @@ class FixedLayout implements ViewPort {
     const sheet = this.sheets.get(this.page)
     if (sheet?.loaded) this.drawFind(sheet)
   }
-  turn(direction: number, byPage = false) {
-    if (this.scroll && !byPage) {
+  turn(direction: number) {
+    if (this.scroll) {
       this.host.scrollBy({
         top: direction * Math.round(this.host.clientHeight * 0.9),
         behavior: scrollMotion(this.props().settings),

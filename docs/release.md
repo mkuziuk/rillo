@@ -1,13 +1,6 @@
-**Rillo 1.13.0** lets you [preview a page](https://github.com/mkuziuk/rillo/blob/main/docs/guide.md#preview-a-page) without losing your place. Click the chapter title or page count and drag the slider. Press **Esc** to stay or **Enter** to jump.
+**Rillo 1.13.1** lets you fine-tune zoom in PDFs and other fixed-layout books. Open the zoom menu at the bottom right and choose [**Custom zoom…**](https://github.com/mkuziuk/rillo/blob/main/docs/custom-zoom.webp). Type a percentage from 50% to 400% or drag the slider. Use the arrow keys to adjust by one percentage point, then press **Enter**. Rillo remembers the zoom for each book.
 
-- **PDFs** can fill a narrow window with larger text. Choose **Fit width** and turn on [**Trim margins**](https://github.com/mkuziuk/rillo/blob/main/docs/guide.md#zoom-in-on-an-illustration). Rillo remembers the setting for each book and keeps the original PDF intact.
-- **EPUBs** keep more of their typography as you change the text size, including [shaped verse](https://github.com/mkuziuk/rillo/blob/main/docs/epub/mouse-tale.png), hanging indents and stanza breaks.
-- **The reading footer** shows your current chapter beside the page count. Turn off **Show chapter title** in reading settings for page numbers alone.
-- **Codex chat** follows the app’s appearance, even on Night or Dusk paper. Start a new chat with **Control+N** on Mac or **Ctrl+Shift+J** on Windows and Linux. Your drafts stay in **Chat history**.
-- **Tablet highlighting** responds faster when you start a stroke far from an earlier highlight.
-- **Library access** errors at startup now show which folder to check before you reopen Rillo.
-
-Rillo’s source code is now available under the [MIT License](https://github.com/mkuziuk/rillo/blob/main/LICENSE).
+In **Scroll** mode, sideways swipes now stop at the edge of the page. You can still swipe to turn pages in **Single page** and **Two pages**.
 
 **Upgrading from 1.11.4 or earlier on a Mac with Library Sync?** Save your recovery key from **Settings → Manage Sync → Show Recovery Key** first. After updating, reconnect to the same folder or account with that key or approval from a trusted computer. Choose your preferred schedule again.
 
