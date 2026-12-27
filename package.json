@@ -1,7 +1,7 @@
 {
   "name": "rillo-reader",
   "productName": "Rillo",
-  "version": "1.13.0",
+  "version": "1.13.1",
   "description": "A personal library, book reader and Codex companion for macOS, Windows and Linux.",
   "private": true,
   "license": "MIT",
