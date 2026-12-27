@@ -19,9 +19,7 @@ test('skims labeled, rotated PDF pages without moving the book or saving a draft
   await r.menu('Rotate page right').click()
   await expect(r.sheet(2)).toHaveAttribute('data-rotation', '90')
   await back.click()
-  await r.button('Page zoom').click()
-  await r.menu('300%').click()
-  await expect(r.button('Page zoom')).toHaveText('300%')
+  await r.customZoom(300)
   const host = p.locator('.fixed-host')
   // With permanent scrollbars the viewer fits twice. Set pixel offsets only
   // after the second fit so the source position has the same scale throughout.

@@ -126,7 +126,7 @@ test('keeps facing pages steady and honors horizontal lock when trimming and scr
   await r.button('Reading settings').click()
   await r.button('Scroll').click()
   await r.page.keyboard.press('Escape')
-  await zoom(r, '300%')
+  await r.customZoom(300)
   const host = r.page.locator('.fixed-host')
   await host.evaluate((el) => (el.scrollLeft = (el.scrollWidth - el.clientWidth) / 4))
   const pan = () => host.evaluate((el) => el.scrollLeft / (el.scrollWidth - el.clientWidth))

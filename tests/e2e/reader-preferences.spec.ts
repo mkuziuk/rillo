@@ -464,6 +464,12 @@ test('starts at the fitted width and reaches both zoom limits with the slider', 
   const fit = await width()
   const zoom = r.button('Page zoom')
   await zoom.click()
+  await expect(r.page.getByRole('menuitem', { name: /^\d+%$/ })).toHaveText([
+    '75%',
+    '125%',
+    '150%',
+    '200%',
+  ])
   await r.menu('Fit width').click()
   const fitted = await width()
   const field = r.label('Zoom percentage')
@@ -497,8 +503,7 @@ async function zoomWithScrollbars(r: ReaderApp) {
       .fixed-host::-webkit-scrollbar { width: 10px; height: 10px }
     `,
   })
-  await r.button('Page zoom').click()
-  await r.menu('300%').click()
+  await r.customZoom(300)
   const host = r.page.locator('.fixed-host')
   await expect
     .poll(() => host.evaluate((el) => el.scrollWidth - el.clientWidth))
