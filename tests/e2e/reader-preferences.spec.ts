@@ -492,7 +492,9 @@ test('starts at the fitted width and reaches both zoom limits with the slider', 
   await field.fill('100')
   await field.press('Enter')
   await expect(zoom).toHaveText('Fit')
-  expect(await width()).toBe(fit)
+  // Removing the horizontal scrollbar after 400% gives Fit more height
+  // on the next resize frame, after the menu label has already changed.
+  await expect.poll(width).toBe(fit)
 })
 
 async function zoomWithScrollbars(r: ReaderApp) {

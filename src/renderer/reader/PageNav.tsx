@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { ArrowRight, ChevronLeft, ChevronRight, MoveLeft, MoveRight } from 'lucide-react'
 import { clamp } from '../../shared/model'
 import { formatLabelRange, labeledPage, lookupLabel } from '../../shared/pageLabels'
@@ -134,12 +134,10 @@ function PageForm({
       window.removeEventListener('pointercancel', finish)
     }
   }, [dragging, latest])
-  useEffect(() => {
-    const id = requestAnimationFrame(() => {
-      field.current?.focus()
-      field.current?.select()
-    })
-    return () => cancelAnimationFrame(id)
+  useLayoutEffect(() => {
+    // A later frame can steal focus back after the user moves to the slider.
+    field.current?.focus({ preventScroll: true })
+    field.current?.select()
   }, [useLabels])
   return (
     <form

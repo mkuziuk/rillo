@@ -10,10 +10,13 @@ async function tablet(r: ReaderApp) {
     const window = new BrowserWindow({
       show: false,
       focusable: false,
+      fullscreenable: false,
       width: 1024,
       height: 768,
       webPreferences: {
         partition: 'tablet-test',
+        // Exercise the page API without making a native window enter a Space.
+        disableHtmlFullscreenWindowResize: true,
         offscreen: true,
         backgroundThrottling: false,
         sandbox: true,
@@ -527,6 +530,89 @@ test('a distant highlight paints only its own strip until the finger crosses ear
   await expect.poll(() => itemsFor(r, id)).toHaveLength(2)
 })
 
+test('tablet full screen keeps ink, zoom and controls through browser exits and note changes', async ({
+  reader: r,
+}) => {
+  const id = await enable(r)
+  const pad = await tablet(r)
+  await pair(r, pad)
+  const enter = tool(pad, 'Enter full screen')
+  const exit = tool(pad, 'Exit full screen')
+  const target = () => pad.evaluate(() => document.fullscreenElement?.id ?? '')
+  await viewLock(pad).click()
+  await tool(pad, 'Zoom canvas in').click()
+  await viewLock(pad).click()
+  await draw(pad, 230)
+  await saved(pad)
+  const ink = await itemsFor(r, id)
+  const { input, touch } = await tabletInput(pad)
+  const b = (await enter.boundingBox())!
+  await touch('touchStart', [b.x + b.width / 2, b.y + b.height / 2])
+  await touch('touchEnd')
+  await input.detach()
+  await expect(exit).toBeVisible()
+  expect(await target()).toBe('pad')
+  await expect(pad.locator('.pad-zoom')).toHaveText('120%')
+  await expect(viewLock(pad)).toHaveAttribute('aria-pressed', 'true')
+  await pad.evaluate(() => document.exitFullscreen())
+  await expect(enter).toBeVisible()
+  await enter.click()
+  await exit.click()
+  await expect.poll(target).toBe('')
+  expect(await itemsFor(r, id)).toEqual(ink)
+  await enter.click()
+  await r.go(2)
+  await r.button('Show tablet canvas').click()
+  await r.button('Choose canvas note').click()
+  await r.button('New canvas on p. 2').click()
+  await expect(pad.locator('header strong')).toContainText('2')
+  await expect(exit).toBeVisible()
+  expect(await target()).toBe('pad')
+  await tool(pad, 'Choose canvas note').click()
+  await tool(pad, 'End session').click()
+  await expect(pad.locator('.pair')).toContainText('Session ended')
+  await expect.poll(target).toBe('')
+})
+
+test('a blocked full screen request leaves the tablet writable and can be retried', async ({
+  reader: r,
+}) => {
+  const id = await enable(r)
+  const pad = await tablet(r)
+  await pair(r, pad)
+  await pad.locator('#pad').evaluate((el) => {
+    Object.defineProperty(el, 'requestFullscreen', {
+      configurable: true,
+      value: () => Promise.reject(new TypeError('Denied')),
+    })
+  })
+  await tool(pad, 'Enter full screen').click()
+  await expect(pad.getByRole('alert')).toContainText('blocked')
+  await draw(pad, 230)
+  await saved(pad)
+  expect(await itemsFor(r, id)).toHaveLength(1)
+  await pad.locator('#pad').evaluate((el) => Reflect.deleteProperty(el, 'requestFullscreen'))
+  await tool(pad, 'Enter full screen').click()
+  await expect(tool(pad, 'Exit full screen')).toBeVisible()
+  await expect(pad.getByRole('alert')).toHaveCount(0)
+  await tool(pad, 'Exit full screen').click()
+})
+
+test('a browser that disables full screen keeps the usual tablet controls', async ({
+  reader: r,
+}) => {
+  await enable(r)
+  const pad = await tablet(r)
+  await pad.addInitScript(() => {
+    Object.defineProperty(document, 'fullscreenEnabled', { value: false })
+  })
+  await pair(r, pad)
+  await expect(tool(pad, 'Enter full screen')).toHaveCount(0)
+  await draw(pad, 230)
+  await saved(pad)
+  await expect(tool(pad, 'Undo drawing')).toBeEnabled()
+})
+
 test('the tablet locks horizontal motion and zoom without moving the canvas on toggle', async ({
   reader: r,
 }) => {
@@ -685,6 +771,11 @@ async function shareDiagram(r: ReaderApp) {
     .poll(() => itemsFor(r, id))
     .toMatchObject([{ type: 'image', width: 240, height: 160 }])
   await saved(pad)
+  // Measuring the mirror during its entrance scale can move the simulated
+  // pointer outside the crop handle by the time the drag starts.
+  await r.page.locator('.tablet-mirror').evaluate(async (dialog) => {
+    await Promise.all(dialog.getAnimations().map((animation) => animation.finished))
+  })
   return { id, pad }
 }
 

@@ -50,7 +50,7 @@
 
 ## Install
 
-[macOS · Apple silicon](docs/install.md#build-on-your-mac) · [Windows](docs/install.md#windows) · [Linux](docs/install.md#linux) · [Rillo 1.13.1](https://github.com/mkuziuk/rillo/releases/tag/v1.13.1) · [Build from source](docs/distribution.md#build-from-source)
+[macOS · Apple silicon](docs/install.md#build-on-your-mac) · [Windows](docs/install.md#windows) · [Linux](docs/install.md#linux) · [Rillo 1.14.0](https://github.com/mkuziuk/rillo/releases/tag/v1.14.0) · [Build from source](docs/distribution.md#build-from-source)
 
 To try this checkout with Node.js 26, run `npm ci` and then `npm start`.
 
