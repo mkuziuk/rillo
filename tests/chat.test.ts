@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { Ask, Clip, Model } from '../src/shared/model'
+import type { Ask, Box, Clip, Model } from '../src/shared/model'
 import { isSelectedText } from '../src/shared/model'
 import { makeInput, normalizeModels, validateTool } from '../src/main/codex'
 import { noteRequest } from '../src/main/writing'
@@ -13,7 +13,7 @@ import {
   resolveOptions,
   withinLimit,
 } from '../src/renderer/chat/context'
-import type { ViewPort } from '../src/renderer/reader/viewer'
+import { cachedArea, type BookPages } from '../src/renderer/reader/viewer'
 
 const models: Model[] = normalizeModels([
   {
@@ -71,6 +71,10 @@ const port = {
     page: n,
     image: images ? 'image' : undefined,
   })),
+  getArea: vi.fn(async (page: number, area: Box) => ({
+    image: 'data:image/jpeg;base64,QQ==',
+    boxes: [{ ...area, page }],
+  })),
   search: vi.fn(async () => [
     {
       page: 2,
@@ -89,7 +93,7 @@ const port = {
       span: { start: 510, end: 513 },
     },
   ]),
-} as unknown as ViewPort
+} satisfies BookPages
 
 describe('model and tool boundaries', () => {
   it('only offers listed models and their supported choices', () => {
@@ -128,6 +132,36 @@ describe('model and tool boundaries', () => {
     })
     expect(validateTool('read_pages', { first: 2, last: 6 }, 6)).toMatchObject({ last: 6 })
     expect(validateTool('search_book', { query: '  A. B. ' }, 2)).toMatchObject({ query: 'A. B.' })
+  })
+  it('previews only a valid rectangle on an accessible page and reuses the last crop', async () => {
+    const area = { left: 0.125, top: 0.5, right: 0.875, bottom: 1 }
+    const box = { x: 0.125, y: 0.5, w: 0.75, h: 0.5 }
+    const tool = { name: 'view_page' as const, page: 2, area: box }
+    expect(validateTool('view_page', { page: 2, area }, 2)).toEqual(tool)
+    expect(validateTool('view_page', { page: 2, area: { ...area, right: 2 } }, 2)).toBeUndefined()
+    const ctx = {
+      port: { ...port, getArea: cachedArea(port.getArea) },
+      last: 2,
+      contents: '',
+      signal: new AbortController().signal,
+      images: true,
+      anchors: new Map(),
+      record: vi.fn(),
+    }
+    expect(await consultBook(tool, { ...ctx, images: false })).toMatchObject({ error: true })
+    expect(await consultBook({ ...tool, page: 3 }, ctx)).toMatchObject({ error: true })
+    expect(port.getArea).not.toHaveBeenCalled()
+    const preview = await consultBook(tool, ctx)
+    expect(preview.image).toBe('data:image/jpeg;base64,QQ==')
+    expect(preview.text).not.toContain(page.text)
+    const location = { page: 2, offset: 200, boxes: [{ ...box, page: 2 }] }
+    expect(ctx.record).toHaveBeenCalledWith({ kind: 'visual', locations: [location] })
+    expect(ctx.anchors.get(2)).toEqual(location)
+    await ctx.port.getArea(2, { ...box })
+    expect(port.getArea).toHaveBeenCalledTimes(1)
+    await ctx.port.getArea(2, { ...box, y: 0 })
+    await ctx.port.getArea(1, { ...box, y: 0 })
+    expect(port.getArea).toHaveBeenCalledTimes(3)
   })
   it('frames references as data, truncates long excerpts, and sends only local image data', () => {
     const clips: Clip[] = [

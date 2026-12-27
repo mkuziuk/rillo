@@ -217,6 +217,137 @@ test('locates real PDF text on visible and unmounted pages, then highlights a se
   expect(anchored.boxes?.length).toBeGreaterThan(0)
 })
 
+test('previews and saves an area of an unmounted scan without a selection or page turn', async ({
+  reader: r,
+}) => {
+  await r.pdf()
+  const book = (await r.shelf()).books.find((b) => b.title === 'Harbor Almanac')!
+  await r.button('Ask Codex').click()
+  await allow(r)
+  await r.ask('Note on the tide markers')
+  expect((await r.audit()).at(-1)).toMatchObject({ success: false })
+  expect(await r.marks(book.id)).toEqual([])
+  await r.allowSpoilers()
+  await r.ask('Note on the tide markers')
+  expect((await r.audit()).slice(-5)).toMatchObject([
+    { type: 'thread', areaTools: ['view_page', 'add_note', 'update_note'] },
+    { type: 'question', references: [{ kind: 'page', page: 1 }], images: 0 },
+    { success: true, hasImage: true },
+    { success: true, hasImage: true, text: expect.stringContaining('Area preview') },
+    { success: true, text: expect.stringContaining('page 3') },
+  ])
+  await expect(r.sheet(1)).toBeVisible()
+  await expect(r.sheet(3)).toHaveCount(0)
+  const marks = await r.marks(book.id)
+  expect(marks).toMatchObject([
+    {
+      type: 'clip',
+      page: 3,
+      image: expect.stringMatching(/^data:image\/jpeg/),
+      note: '**Height** $h(t)$',
+      quote: '',
+      boxes: [{ page: 3, x: 0.2, y: 0.25, w: expect.closeTo(0.6), h: expect.closeTo(0.3) }],
+    },
+  ])
+  await r.restart()
+  await r.open(book.title)
+  expect(await r.marks(book.id)).toEqual(marks)
+  await r.button('Note saved · p. 3').click()
+  await expect(r.page.getByAltText('Selected area')).toBeVisible()
+  await expect(r.page.locator('.note-reading .katex')).toHaveCount(1)
+  await r.button('Go to note source').click()
+  await expect(r.sheet(3).locator('.found-quote')).toBeVisible()
+})
+
+test('moves a text note to a rotated, trimmed page area in place and respects book access', async ({
+  reader: r,
+}) => {
+  await r.pdf()
+  const book = (await r.shelf()).books.find((b) => b.title === 'Harbor Almanac')!
+  await r.button('Page zoom').click()
+  await r.page.getByRole('menuitemcheckbox', { name: 'Trim margins' }).click()
+  await r.button('Page zoom').click()
+  await r.menu('Rotate page right').click()
+  await expect(r.sheet(1)).toHaveAttribute('data-rotation', '90')
+  await r.button('Ask Codex').click()
+  await allow(r)
+  await r.ask('Note on first heading')
+  const [original] = await r.marks(book.id)
+  await expect(r.sheet(1).locator('.sheet-marks span').first()).toBeVisible()
+  const toggleSearch = async () => {
+    await r.button('Book access').click()
+    await r.page.getByRole('switch', { name: 'Search the open book' }).click()
+    await r.page.keyboard.press('Escape')
+  }
+  await toggleSearch()
+  await r.ask('Move to the rotated disk')
+  expect((await r.audit()).at(-3)).toMatchObject({ areaTools: [] })
+  expect((await r.audit()).at(-1)).toMatchObject({ success: false })
+  expect(await r.marks(book.id)).toEqual([original])
+  await toggleSearch()
+  await r.ask('Move to the rotated disk')
+  const moved = await r.marks(book.id)
+  expect(moved).toMatchObject([
+    {
+      id: original.id,
+      created: original.created,
+      note: original.note,
+      type: 'clip',
+      quote: '',
+      boxes: [
+        {
+          page: 1,
+          x: 0.65,
+          y: expect.closeTo(0.65),
+          w: expect.closeTo(0.13),
+          h: expect.closeTo(0.09),
+        },
+      ],
+    },
+  ])
+  await expect(r.sheet(1).locator('.sheet-marks span')).toHaveCount(0)
+  // The disk lies at (358, 201) in the original 500 × 660 PDF coordinates.
+  const color = await r.page.evaluate(async (src) => {
+    const image = new Image()
+    image.src = src
+    await image.decode()
+    const ctx = document.createElement('canvas').getContext('2d')!
+    ctx.drawImage(image, 0, 0, 1, 1)
+    return Array.from(ctx.getImageData(0, 0, 1, 1).data)
+  }, moved[0].image!)
+  expect(color[0]).toBeGreaterThan(160)
+  expect(color[1]).toBeLessThan(110)
+})
+
+test('replaces a reflowable text anchor with an area and keeps the Markdown', async ({
+  reader: r,
+}) => {
+  await r.import(await r.newDocument('# Переход\n\nПереход\n\n$$x^2 + y^2 = z^2$$', 'Block.md'))
+  const book = (await r.shelf()).books.find((b) => b.name === 'Block.md')!
+  await r.open(book.title)
+  await r.button('Ask Codex').click()
+  await allow(r)
+  await r.ask('Save a page note')
+  await r.ask('Attach to second heading')
+  const [original] = await r.marks(book.id)
+  expect(original.span).toBeDefined()
+  await r.ask('Move to the equation block')
+  const moved = await r.marks(book.id)
+  expect(moved).toMatchObject([
+    {
+      id: original.id,
+      note: original.note,
+      type: 'clip',
+      page: 1,
+      offset: 0,
+      image: expect.stringMatching(/^data:image\/jpeg/),
+      quote: '',
+    },
+  ])
+  expect(moved[0].span).toBeUndefined()
+  expect(moved[0].boxes).toBeUndefined()
+})
+
 test('drops a PDF only into chat, reads other pages and reuses a stored scan after restarting', async ({
   reader: r,
 }) => {

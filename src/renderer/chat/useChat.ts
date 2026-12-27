@@ -378,9 +378,11 @@ export function useChat(
               mark.page +
               (mark.quote
                 ? ' at “' + mark.quote.slice(0, 200) + '”.'
-                : mark.image
-                  ? ' on the selected image.'
-                  : '.')
+                : tool.area
+                  ? ' on the requested page area.'
+                  : mark.image
+                    ? ' on the selected image.'
+                    : '.')
             if (tool.canvas && mark.canvas) {
               text += ' Canvas saved. ' + mark.canvas.description.slice(0, 3200)
               if (images) image = mark.canvas.preview
@@ -513,7 +515,7 @@ export function useChat(
           updated: now,
         }
     const controller = new AbortController()
-    const pages = port.snapshot?.(controller.signal, limit) ?? port
+    const pages = port.snapshot(controller.signal, limit)
     const turn: ActiveTurn = {
       id: crypto.randomUUID(),
       chatId: next.id,

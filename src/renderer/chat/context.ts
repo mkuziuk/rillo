@@ -222,6 +222,17 @@ export async function consultBook(tool: BookTool, ctx: BookAccess): Promise<Tool
   }
   if (tool.name === 'view_page') {
     if (!ctx.images || !check(tool.page)) return outOfBounds
+    if (tool.area) {
+      const { image, boxes } = await port.getArea(tool.page, tool.area)
+      signal.throwIfAborted()
+      const location = { ...port.locationFor(tool.page), boxes }
+      anchors.set(tool.page, location)
+      ctx.record?.({ kind: 'visual', locations: [location] })
+      return {
+        text: '[p. ' + tool.page + '] Area preview. Coordinates refer to the full page.',
+        image,
+      }
+    }
     const clip = await port.getPage(tool.page, true)
     signal.throwIfAborted()
     ctx.record?.({

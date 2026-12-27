@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { copyFile, lstat, mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { canvasEdits } from '../shared/canvas'
+import { canvasEdits, validCrop } from '../shared/canvas'
 import {
   highlightColors,
   isBookClip,
   isSelectedText,
   type Ask,
+  type Box,
   type FullAccess,
   type WritingTool,
   type HighlightColor,
@@ -141,6 +142,14 @@ export class WritingSession {
   }
 }
 
+// The model measures edges on the complete view_page image. Only the reader
+// knows how to map that rectangle back to the source page.
+export function pageArea(value: unknown): Box | undefined {
+  if (!validCrop(value)) return
+  const { left, top, right, bottom } = value
+  return { x: left, y: top, w: right - left, h: bottom - top }
+}
+
 export function noteRequest(
   args: Record<string, unknown>,
   ask: Ask,
@@ -152,7 +161,7 @@ export function noteRequest(
   const existing = update && valid(args.note) ? ask.notes?.[args.note - 1] : undefined
   if (update && !existing)
     throw new Error('Choose an existing note from savedNotes in this conversation.')
-  const { text, quote, occurrence, color } = args
+  const { text, quote, occurrence, color, page: requestedPage = ask.current.page } = args
   if (
     !ask.fullAccess ||
     (((!update && args.canvas === undefined) || text !== undefined) &&
@@ -173,8 +182,21 @@ export function noteRequest(
     throw new Error('Use a quote of 1 to 512 characters.')
   if (occurrence !== undefined && (!valid(occurrence) || !quote))
     throw new Error('Specify a positive occurrence with a quote.')
+  const area = pageArea(args.area)
+  if (args.area !== undefined) {
+    if (!area)
+      throw new Error('Use left < right and top < bottom, all between 0 and 1 on the page image.')
+    if (args.reference !== undefined || quote !== undefined)
+      throw new Error('Use only one anchor per note. Omit reference and quote for a page area.')
+    if (!ask.allowBookSearch)
+      throw new Error(
+        'Page lookups are off. Enable Search the open book or use a selected area reference.',
+      )
+  }
   let reference = args.reference
-  if (reference === undefined && quote === undefined && args.page === undefined && !update) {
+  const noAnchor =
+    reference === undefined && quote === undefined && !area && args.page === undefined
+  if (noAnchor && !update) {
     const selections = ask.clips.flatMap((clip, i) =>
       isBookClip(clip) && clip.kind !== 'page' ? [i + 1] : [],
     )
@@ -193,11 +215,10 @@ export function noteRequest(
     throw new Error(
       'Choose one book reference, or supply a page and quote. External attachments cannot anchor a book note.',
     )
-  const keepAnchor =
-    update && reference === undefined && args.page === undefined && quote === undefined
+  const keepAnchor = update && noAnchor
   if (keepAnchor && text === undefined && color === undefined && !canvas)
     throw new Error('Specify a new anchor, note text, canvas or color.')
-  const page = clip?.page ?? args.page ?? (keepAnchor ? existing?.page : ask.current.page)
+  const page = clip?.page ?? (keepAnchor ? existing?.page : requestedPage)
   if (!valid(page) || (page > limit && !(clip && isSelectedText(clip))))
     throw new Error('Choose an accessible page.')
   if (quote && !ask.allowBookSearch)
@@ -212,6 +233,7 @@ export function noteRequest(
     ...(keepAnchor && { keepAnchor: true }),
     ...(valid(reference) && { reference }),
     ...(typeof quote === 'string' && { quote }),
+    ...(area && { area }),
     ...(valid(occurrence) && { occurrence }),
     ...(color !== undefined && { color: color as HighlightColor }),
   }

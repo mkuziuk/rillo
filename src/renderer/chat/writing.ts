@@ -71,6 +71,8 @@ export async function saveNote(
     } else if (tool.quote) {
       if (!port.noteAnchor) throw new Error('Select this text in the reader to attach a note.')
       clip = await port.noteAnchor(tool.page, tool.quote, tool.occurrence, signal)
+    } else if (tool.area) {
+      clip = { ...pageClip, kind: 'area', ...(await port.getArea(tool.page, tool.area)) }
     }
     const anchored = markFromClip(opened.id, clip, color, text)
     mark = previous

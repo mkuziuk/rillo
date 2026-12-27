@@ -389,7 +389,7 @@ export interface Ask {
 export type BookTool =
   | { name: 'read_pages'; first: number; last?: number }
   | { name: 'search_book'; query: string }
-  | { name: 'view_page'; page: number }
+  | { name: 'view_page'; page: number; area?: Box }
   | { name: 'book_contents' }
 export type WritingTool =
   | {
@@ -399,6 +399,7 @@ export type WritingTool =
       text?: string
       reference?: number
       quote?: string
+      area?: Box
       occurrence?: number
       color?: HighlightColor
       moveId?: string

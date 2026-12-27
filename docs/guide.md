@@ -117,7 +117,11 @@ Reading, search, highlights and scan recognition work locally. Sending a questio
 
 **Full access starts off for each book.** The lock beside **+** enables it immediately and replaces any connected folder. Codex can run commands, use the network and read, change or delete files available to your account without further confirmation. Commands can bypass Rillo’s lookup limits. Files and command output may be sent to Codex. Use this only with trusted material and back up important files.
 
-With Full access, attach an existing note or ask Codex to edit one it saved in this chat. Try “Move this note to the selected heading” or “Correct this chapter in place.” Rillo checks that the edited library copy opens, keeps the initial import and offers one **Undo edit**. Page numbers and highlights can shift. Ask for a separate revision to keep both editions.
+With Full access, attach an existing note or ask Codex to edit one it saved in this chat. Try “Move this note to the selected heading.”
+
+For **Select area**, enable **Search the open book** and choose a model with image support. Codex can find an equation block, figure or diagram and save a clipping with the note. On [page 367 of *Notes on Diffy Qs*](https://www.jirka.org/diffyqs/diffyqs.pdf#page=367), try “Use Select area to pin a Markdown note to both plots in Figure 8.8. Explain why the period increases.” To move the same note, ask “Reattach it to the last two equations on page 366 and keep the Markdown.”
+
+For book edits, try “Correct this chapter in place.” Rillo checks that the edited library copy opens, keeps the initial import and offers one **Undo edit**. Page numbers and highlights can shift. Ask for a separate revision to keep both editions.
 
 Click **Full access** again to stop the reply and forget permission. Completed external writes remain. Hiding chat keeps access active. Switching chats or leaving the book ends the session, and returning restores saved permissions. With Full access off, the CLI runs a temporary read-only session with the enabled reader tools.
 
