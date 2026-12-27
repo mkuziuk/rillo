@@ -211,7 +211,9 @@ describe('closing the reader without quitting', () => {
     expect(connections).toHaveLength(2)
   })
 
-  it.each(['reopen', 'quit', 'saving'])('honors canceled pairing across %s', async (next) => {
+  // Both devices use real storage even when the quit timer is simulated.
+  const pairingCases = ['reopen', 'quit', 'saving']
+  it.each(pairingCases)('honors canceled pairing across %s', { timeout: 15000 }, async (next) => {
     const source = start(database('trusted')).controller
     await source.action({ type: 'folder' })
     const db = database('reader')
