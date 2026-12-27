@@ -2,6 +2,7 @@
 
 With **Full access**, Codex can find saved notes in the open book without an attachment. An image-capable model can read your handwriting. With **Search the open book** also enabled, ask it to pin an explanation directly to a diagram or a group of equations. [See the textbook example with scripted replies](https://github.com/mkuziuk/rillo/blob/main/docs/codex-notes.webp)
 
+- On a paired tablet, tap the diagonal arrows at the top right to [write in full screen](https://github.com/mkuziuk/rillo/blob/main/docs/tablet-fullscreen.webp) in supported browsers. Switch notes without leaving full screen.
 - Notes open in a larger window. Adjust width and height independently in [**Settings → Note window**](https://github.com/mkuziuk/rillo/blob/main/docs/note-size.webp).
 - The zoom menu now stops at 200%. Choose **Custom zoom…** for magnification up to 400%. Saved zoom levels still work.
 - All five **Library Sync** schedules are readable in dark mode on Ubuntu.

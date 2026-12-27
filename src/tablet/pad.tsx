@@ -23,6 +23,8 @@ import {
   Lock,
   LockOpen,
   Maximize,
+  Maximize2,
+  Minimize2,
   Minus,
   Monitor,
   PenLine,
@@ -53,10 +55,44 @@ const applyTheme = () => {
 applyTheme()
 theme.addEventListener('change', applyTheme)
 
+function fullscreenFor(pad: HTMLElement & { webkitRequestFullscreen?: () => void }) {
+  const doc = pad.ownerDocument as Document & {
+    webkitFullscreenEnabled?: boolean
+    webkitFullscreenElement?: Element
+    webkitExitFullscreen?: () => void
+  }
+  if (doc.fullscreenEnabled) {
+    return {
+      active: () => doc.fullscreenElement === pad,
+      enter: () => pad.requestFullscreen({ navigationUI: 'hide' }),
+      exit: () => doc.exitFullscreen(),
+      change: 'fullscreenchange',
+    }
+  }
+  // Older iPads expose only the prefixed API. Respect an explicit denial
+  // from the standard API even if a browser also supplies these aliases.
+  if (
+    doc.fullscreenEnabled === undefined &&
+    doc.webkitFullscreenEnabled &&
+    pad.webkitRequestFullscreen &&
+    doc.webkitExitFullscreen
+  ) {
+    return {
+      active: () => doc.webkitFullscreenElement === pad,
+      enter: pad.webkitRequestFullscreen.bind(pad),
+      exit: async () => doc.webkitExitFullscreen?.(),
+      change: 'webkitfullscreenchange',
+    }
+  }
+}
+
+// The page stays mounted when the user switches canvas notes.
+const pad = document.getElementById('pad')!
+const fullscreen = fullscreenFor(pad)
+
 // iPadOS Scribble can swallow the next quick Pencil stroke, even with
 // touch-action: none and preventDefault on pointerdown. Claim the parallel
 // touch events too, including a pen tap on a tool just before writing.
-const pad = document.getElementById('pad')!
 function keepPencilInput(e: TouchEvent) {
   if (!e.cancelable || !(e.target instanceof Element)) return
   const drawing = e.target.matches('.drawing-board')
@@ -408,6 +444,25 @@ function Board({ drawing }: { drawing: TabletDrawing }) {
   const [error, setError] = useState('')
   const [writing, setWriting] = useState(false)
   const [bar, setBar] = useState<HTMLDivElement | null>(null)
+  const expanded = fullscreen?.active()
+  function screenError() {
+    setError('The browser blocked the full screen request.')
+  }
+  useEffect(() => {
+    if (fullscreen?.change !== 'webkitfullscreenchange') return
+    document.addEventListener('webkitfullscreenerror', screenError)
+    return () => document.removeEventListener('webkitfullscreenerror', screenError)
+  }, [])
+  async function toggleFullscreen() {
+    if (!fullscreen) return
+    setError('')
+    try {
+      if (fullscreen.active()) await fullscreen.exit()
+      else await fullscreen.enter()
+    } catch {
+      screenError()
+    }
+  }
   async function download() {
     try {
       const file = document.createElement('a')
@@ -466,7 +521,17 @@ function Board({ drawing }: { drawing: TabletDrawing }) {
             {ended ? 'Disconnected' : status}
           </span>
         )}
-        <div ref={setBar} />
+        <div className="header-actions">
+          <div ref={setBar} />
+          {fullscreen && !ended && (
+            <Tool
+              label={expanded ? 'Exit full screen' : 'Enter full screen'}
+              onClick={toggleFullscreen}
+            >
+              {expanded ? <Minimize2 size={20} /> : <Maximize2 size={20} />}
+            </Tool>
+          )}
+        </div>
       </header>
       <ActionBar value={bar}>
         <CanvasBoard
@@ -557,6 +622,16 @@ function App() {
     })
   }, [])
   const { drawing, code, ended, connected } = connection
+  useEffect(() => {
+    if (!fullscreen) return
+    // The browser can leave full screen independently (Escape or a swipe).
+    document.addEventListener(fullscreen.change, refresh)
+    return () => document.removeEventListener(fullscreen.change, refresh)
+  }, [])
+  const expanded = fullscreen?.active()
+  useEffect(() => {
+    if (ended && expanded) void fullscreen?.exit().catch(() => {})
+  }, [ended, expanded])
   if (drawing) return <Board key={connection.version} drawing={drawing} />
   return (
     <div className="pair" role="status">
