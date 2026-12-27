@@ -129,6 +129,8 @@ To edit a note, attach it or ask Codex to edit one it saved in this chat. Try �
 
 For **Select area**, enable **Search the open book** and choose a model with image support. Codex can find an equation block, figure or diagram and save a clipping with the note. On [page 367 of *Notes on Diffy Qs*](https://www.jirka.org/diffyqs/diffyqs.pdf#page=367), try “Use Select area to pin a Markdown note to both plots in Figure 8.8. Explain why the period increases.” To move the same note, ask “Reattach it to the last two equations on page 366 and keep the Markdown.”
 
+[Watch Codex check a handwritten inequality and pin an explanation to Figure 8.8](codex-notes.webp) · [See the saved note’s source](codex-notes.png). The demo uses scripted replies.
+
 For book edits, try “Correct this chapter in place.” Rillo checks that the edited library copy opens, keeps the initial import and offers one **Undo edit**. Page numbers and highlights can shift. Ask for a separate revision to keep both editions.
 
 Click **Full access** again to stop the reply and forget permission. Completed external writes remain. Hiding chat keeps access active. Switching chats or leaving the book ends the session, and returning restores saved permissions. With Full access off, the CLI runs a temporary read-only session with the enabled reader tools.
