@@ -158,8 +158,9 @@ export function Guide({ onClose }: { onClose: () => void }) {
         changes just for this title.
       </p>
       <p>
-        On a zoomed PDF, pan to an edge and swipe again to turn the page. Click the lock beside zoom
-        to keep your horizontal position while swiping between pages.
+        In a PDF, choose Custom zoom… at the bottom right to enter a percentage. Click the lock to
+        keep your horizontal position. In Single page and Two pages, swipe again at the edge to turn
+        the page. In Scroll, sideways gestures only pan.
       </p>
       <p>
         Drag the chat divider left to fill the window. Double-click it to restore the usual width.

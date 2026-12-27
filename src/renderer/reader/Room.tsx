@@ -57,6 +57,7 @@ import {
   pageSwipe,
   scrollEdges,
   scrollMotion,
+  zoomLimits,
 } from './viewer'
 import { AreaPicker, SelectionMenu, useMarks } from './Annotations'
 import { NoteEditor, type NoteMode } from './NoteEditor'
@@ -267,12 +268,12 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
     closeSelection()
     port.current?.go(target)
   }
-  const turn = (d: number, byPage = false) => {
+  const turn = (d: number) => {
     if (!picking) {
       if (panel) setPanel(undefined)
       if (find.index !== undefined) find.close()
       closeSelection()
-      port.current?.turn(d, byPage)
+      port.current?.turn(d)
     }
   }
   const showPanel = (which: Panel) => {
@@ -380,10 +381,14 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
     setLightbox({ clip, illustration, initial })
     closeSelection()
   }
+  const zoomPercent = zoom === 'width' ? (reading?.fitWidthPercent ?? 100) : Math.round(zoom * 100)
   const size = (delta: number) => {
-    if (fixed)
-      setZoom(delta === 0 ? 1 : clamp((zoom === 'width' ? 1 : zoom) + delta * 0.25, 0.5, 4))
-    else setSettings({ fontSize: delta === 0 ? 21 : clamp(settings.fontSize + delta, 13, 44) })
+    if (fixed) {
+      if (delta > 0 && zoomPercent >= zoomLimits.max) return
+      setZoom(
+        delta === 0 ? 1 : clamp(zoomPercent + delta * 25, zoomLimits.min, zoomLimits.max) / 100,
+      )
+    } else setSettings({ fontSize: delta === 0 ? 21 : clamp(settings.fontSize + delta, 13, 44) })
   }
   useMenu((cmd) => {
     if (overlayOpen() || editor || lightbox) return
@@ -600,9 +605,9 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
         }
         return
       }
+      if (settings.mode === 'scroll') return
       const doc = root.querySelector<HTMLElement>('.fixed-host')
       const horizontal = e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)
-      if (settings.mode === 'scroll' && !(doc && horizontal)) return
       const pan = e.target.closest<HTMLElement>('[data-pan]')
       if (pan && canPan(pan, horizontal, e.deltaY)) return
       if (doc && !horizontal && doc.scrollHeight > doc.clientHeight + 1) return
@@ -618,7 +623,7 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
       const action = swipe(delta * unit, performance.now(), room)
       if (action === 'pan') return
       e.preventDefault()
-      if (action) turn(action, horizontal)
+      if (action) turn(action)
     }
     // Direct touchscreens do not emit trackpad wheel events. Decide from
     // the starting edge so a pan ending at the margin never changes pages.
@@ -648,14 +653,16 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
       if (Math.abs(dx) <= Math.max(48, Math.abs(dy) * 1.5) || !window.getSelection()?.isCollapsed)
         return
       if (horizontalLock === undefined && (dx > 0 ? start.right : start.left) > 1) return
-      scroll.current.turn(Math.sign(dx), true)
+      scroll.current.turn(Math.sign(dx))
     }
     const controller = new AbortController()
     const { signal } = controller
     root.addEventListener('wheel', wheel, { passive: false, signal })
-    root.addEventListener('touchstart', touchStart, { passive: true, signal })
-    root.addEventListener('touchcancel', cancelTouch, { passive: true, signal })
-    root.addEventListener('touchend', touchEnd, { passive: true, signal })
+    if (settings.mode !== 'scroll') {
+      root.addEventListener('touchstart', touchStart, { passive: true, signal })
+      root.addEventListener('touchcancel', cancelTouch, { passive: true, signal })
+      root.addEventListener('touchend', touchEnd, { passive: true, signal })
+    }
     return () => controller.abort()
   }, [scroll, horizontalLock, settings.mode])
   useEffect(() => {
@@ -971,6 +978,8 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
             <ZoomControls
               zoom={zoom}
               onZoom={setZoom}
+              zoomPercent={zoomPercent}
+              stepZoom={size}
               trimMargins={trimMargins}
               onTrimMargins={(trimMargins) => saveView({ ...view, trimMargins })}
               rotate={rotate}

@@ -18,13 +18,15 @@ Press **Esc** to stay where you are. Choose **Go** or press **Return** to jump. 
 
 Double-click an illustration or choose **Zoom** after a single click. Scroll or press **+** and **−** to zoom. Drag or use the arrow keys to pan. Press **0** to fit and **Esc** to return. **Ask about detail** attaches only the visible area.
 
-**For PDFs**, use the bottom-right controls to zoom, fit or rotate. Swipe sideways to turn pages. When a zoomed page extends beyond the window, pan to the edge first, then swipe again.
+**For PDFs and other fixed-layout books**, click **Fit**, **Width** or the percentage at the bottom right and choose [**Custom zoom…**](custom-zoom.webp). Type a whole percentage from 50% to 400% or drag the slider. Use ↑ and ↓ to adjust by one percentage point. Press **Return** to apply or **Esc** to cancel. Enter 100% to return to **Fit page**.
+
+In **Single page** and **Two pages**, swipe sideways to turn pages. If the page extends beyond the window, pan to the edge first, then swipe again. In **Scroll**, sideways gestures only pan. Scroll vertically to keep reading.
 
 In a narrow window, choose **Fit width** and turn on **Trim margins** in the [zoom menu](trim-margins-menu.png). Rillo remembers the setting for each PDF. It keeps the full page when the borders are unclear. Turn trimming off to see the original margins. The PDF stays unchanged.
 
 [Original margins](trim-margins-off.png) · [Trimmed margins](trim-margins-on.png) · [Textbook and license](credits.md#readme-demos)
 
-To read the same column across pages, position the page and click **Lock horizontal position** beside zoom. A sideways swipe now turns the page while keeping that position. You can still scroll vertically. Click the lock again to pan. Rillo saves the lock and zoom with the book.
+To read the same column across pages, position the page and click **Lock horizontal position** beside zoom. You can still scroll vertically or turn pages with the arrows. Click the lock again to pan. Rillo saves the lock and zoom with the book.
 
 ## Markdown notes and formulas
 
