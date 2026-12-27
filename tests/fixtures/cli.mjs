@@ -290,6 +290,11 @@ createInterface({ input: process.stdin })
           note: 1,
           canvas: [{ type: 'crop', item: 6, crop: { left: 0.2, top: 0, right: 1, bottom: 0.7 } }],
         })
+      if (question === 'Enlarge the plot, title and cropped picture together')
+        return tool('update_note', {
+          note: 1,
+          canvas: [{ type: 'transform', targets: [2, 1, 6], scale: 1.5, dx: 40, dy: 10 }],
+        })
       if (question === 'Note on selection')
         return tool('add_note', { text: 'On the selected words', color: 'mint' })
       if (question === 'Note on first heading')

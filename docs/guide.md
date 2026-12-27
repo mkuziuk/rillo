@@ -50,7 +50,11 @@ Choose **Notes → Add canvas note** or **⌘N → Canvas**. A sketch and Markdo
 - **Text box (T)** adds labels. **Shift-Return** inserts a line and **Return** finishes.
 - Use **Insert image (I)**, paste or drop a picture. Drag an edge handle to crop it or drag back out to reveal the original. The note keeps the full image.
 - **Plot function (G)** previews expressions like `sin(πx/6)` or `exp(-x^2)`. Choose the x range and select **Plot**. Angles use radians.
-- **Select and move (V)** moves objects and resizes them by a corner. Double-click labels and plots to edit. Hold **Space** and drag to pan. Use **+**, **−** and **0** to zoom or fit. Save with **⌘Return**.
+- **Select and move (V)** picks an object. Drag on empty paper to select a rectangle. Double-click a label or plot to edit it.
+- **Rectangle selection (R)** and **Lasso selection (F)** select everything fully inside the outline, even over an image. Drag inside the selection to move it or drag the round corner to scale it as a group. **Escape** cancels a drag or clears the selection. Each move or resize takes one **Undo**.
+- Hold **Space** and drag to pan. Use **+**, **−** and **0** to zoom or fit. Save with **⌘Return**.
+
+[See a lasso around a plot and its labels](canvas-selection.png) · [Watch both selection tools in action](canvas-selection.webp)
 
 ### Write on a tablet (preview)
 

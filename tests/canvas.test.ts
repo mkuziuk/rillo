@@ -5,9 +5,12 @@ import {
   cropPicture,
   fullImage,
   maxItems,
+  type CanvasItem,
   type Picture,
   type Stroke,
 } from '../src/shared/canvas'
+import { scaleRange, transformItems, translation } from '../src/shared/canvasTransform'
+import { enclosed, rectangle } from '../src/renderer/canvas/selection'
 import { compilePlot, samplePlot } from '../src/shared/plot'
 import { paperInk, inkColor } from '../src/renderer/canvas/paint'
 import { trimPictures } from '../src/renderer/canvas/document'
@@ -260,6 +263,143 @@ describe('image crops', () => {
       expect(() => canvasEdits([{ ...edit, crop: invalid }], true, [])).toThrow()
       expect(() => canvasEdits([{ ...insert, crop: invalid }], false, [true])).toThrow()
     }
+  })
+})
+
+describe('canvas selection', () => {
+  const picture: Picture = {
+    type: 'image',
+    src: 'data:image/png;base64,abc',
+    x: 10,
+    y: 10,
+    width: 40,
+    height: 20,
+    crop: { ...fullImage, left: 0.5 },
+  }
+  const ink: Stroke = { type: 'pen', color: 'ink', size: 4, points: [10, 10, 50, 50] }
+  const dot = { ...ink, points: [25, 25] }
+  const arrow: Stroke = { ...ink, type: 'arrow', points: [12, 14, 46, 14] }
+
+  it('selects only fully enclosed artwork in either drag direction, including visible crops and dots', () => {
+    const items = [picture, ink, dot, arrow]
+    const a = { x: 10, y: 10 },
+      b = { x: 50, y: 30 }
+    for (const outline of [rectangle(a, b), rectangle(b, a)]) {
+      expect(enclosed(items, 'rectangle', outline)).toEqual([0, 2])
+      expect(enclosed(items, 'lasso', outline)).toEqual([0, 2])
+    }
+    expect(enclosed(items, 'rectangle', rectangle(a, a))).toEqual([])
+    expect(enclosed(items, 'lasso', [a, b])).toEqual([])
+  })
+
+  it('follows diagonal ink, closes a freehand loop and respects the width of a highlighter', () => {
+    const outline = [
+      { x: 0, y: 0 },
+      { x: 10, y: 0 },
+      { x: 60, y: 50 },
+      { x: 60, y: 60 },
+      { x: 50, y: 60 },
+      { x: 0, y: 10 },
+    ]
+    const items: CanvasItem[] = [ink, picture, dot, { ...ink, type: 'highlighter', size: 16 }]
+    expect(enclosed(items, 'lasso', outline)).toEqual([0, 2])
+    expect(enclosed(items, 'lasso', outline.reverse())).toEqual([0, 2])
+  })
+
+  it('rejects a line crossing a concavity even when both ends are inside, and a box with all four corners inside', () => {
+    const outline = [
+      { x: 0, y: 0 },
+      { x: 60, y: 0 },
+      { x: 60, y: 60 },
+      { x: 36, y: 60 },
+      { x: 36, y: 5 },
+      { x: 34, y: 5 },
+      { x: 34, y: 60 },
+      { x: 0, y: 60 },
+    ]
+    const line: Stroke = { ...ink, type: 'line', points: [14, 20, 45, 20] }
+    expect(enclosed([line, picture, dot, ink], 'lasso', outline)).toEqual([2])
+  })
+
+  it('transforms mixed objects from one original frame without changing order, crops or formulas', () => {
+    const items: CanvasItem[] = [
+      { ...picture, width: 80, height: 50 },
+      dot,
+      ink,
+      arrow,
+      { type: 'text', x: 20, y: 50, size: 20, text: 'Δx', color: 'blue' },
+      {
+        type: 'plot',
+        x: 5,
+        y: 5,
+        width: 420,
+        height: 280,
+        expression: 'sin(x)',
+        from: -2,
+        to: 2,
+        color: 'blue',
+      },
+      { ...ink, type: 'line' },
+      { ...ink, type: 'highlighter', size: 24 },
+    ]
+    const indices = [0, 2, 3, 4, 5, 6, 7]
+    const origin = { x: 5, y: 5 }
+    const limit = scaleRange(
+      indices.map((i) => items[i]),
+      origin,
+    )
+    expect(limit(0.01)).toBe(0.5)
+    expect(limit(100)).toBe(160 / 20)
+    const moved = transformItems(items, indices, translation(-5, 30))
+    expect(moved[1]).toBe(dot)
+    expect(moved[2]).toMatchObject({ points: [5, 40, 45, 80], size: 4 })
+    const next = transformItems(items, indices, { scale: 2, dx: 0, dy: 0, origin })
+    checkCanvas(next)
+    expect(next).toMatchObject([
+      { ...picture, x: 15, y: 15, width: 160, height: 100 },
+      dot,
+      { ...ink, points: [15, 15, 95, 95], size: 8 },
+      { ...arrow, points: [19, 23, 87, 23], size: 8 },
+      { x: 35, y: 95, size: 40, text: 'Δx' },
+      { x: 5, y: 5, width: 840, height: 560, expression: 'sin(x)', from: -2, to: 2 },
+      { type: 'line', points: [15, 15, 95, 95], size: 8 },
+      { type: 'highlighter', points: [15, 15, 95, 95], size: 48 },
+    ])
+    expect(next[1]).toBe(dot)
+    expect(transformItems(items, indices, translation(0, 0))).toBe(items)
+    expect(ink.points).toEqual([10, 10, 50, 50])
+  })
+
+  it('scales hairline drawings together even at the minimum stroke width', () => {
+    const items = [{ ...ink, size: 1 }, dot]
+    const origin = { x: 0, y: 0 }
+    const scale = scaleRange(items, origin)(0.5)
+    expect(transformItems(items, [0, 1], { dx: 0, dy: 0, scale, origin })).toMatchObject([
+      { size: 1, points: [5, 5, 25, 25] },
+      { size: 2, points: [12.5, 12.5] },
+    ])
+  })
+
+  it('bounds Codex transforms and reserves each target number for exactly one edit', () => {
+    const change = { type: 'transform', targets: [3, 1], dx: 20, scale: 1.2 }
+    expect(canvasEdits([change], true, [])).toEqual([{ ...change, dy: 0 }])
+    expect(() => canvasEdits([change], false, [])).toThrow()
+    for (const invalid of [
+      { item: 1 },
+      { targets: [] },
+      { targets: [0] },
+      { targets: [2, 2] },
+      { targets: [1.5] },
+      { targets: [maxItems + 1] },
+      { scale: -1 },
+      { scale: Infinity },
+      { dx: NaN },
+      { dy: 100001 },
+    ])
+      expect(() => canvasEdits([{ ...change, ...invalid }], true, [])).toThrow()
+    const remove = { type: 'remove', item: 3 }
+    expect(() => canvasEdits([change, remove], true, [])).toThrow()
+    expect(() => canvasEdits([remove, change], true, [])).toThrow()
   })
 })
 

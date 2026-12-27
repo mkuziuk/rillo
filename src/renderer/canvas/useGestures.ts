@@ -7,29 +7,39 @@ import {
   type Ink,
   type Picture,
   type Point,
+  type Rect,
   type Segment,
   type Stroke,
   type ToolWidths,
 } from '../../shared/canvas'
+import {
+  scaleRange,
+  transformItems,
+  translation,
+  type CanvasTransform,
+} from '../../shared/canvasTransform'
 import { clamp } from '../../shared/model'
 import {
   boxFor,
   cropEdge,
   cropHandles,
   endpoint,
+  extent,
   hit,
   inset,
-  moveBy,
   rounded,
   replaceAt,
   zoomAt,
-  scaled,
   screenToPage,
   segmentEnd,
   type View,
 } from './geometry'
+import { enclosed, rectangle, type SelectionTool } from './selection'
 
-export type Instrument = 'select' | Stroke['type'] | 'text' | 'eraser'
+export type Instrument = 'select' | SelectionTool | Stroke['type'] | 'text' | 'eraser'
+export const isSelector = (tool: Instrument) =>
+  tool === 'select' || tool === 'rectangle' || tool === 'lasso'
+
 type Gesture = {
   id: number
   start: Point
@@ -41,7 +51,10 @@ type Gesture = {
   | { kind: 'erase'; last: Point; radius: number }
   | { kind: 'pan' }
   | { kind: 'crop'; index: number; shape: Picture; edge: keyof Crop }
-  | { kind: 'move' | 'resize'; index: number }
+  | { kind: 'area'; tool: SelectionTool; outline: Point[] }
+  | ({ indices: number[]; transform?: CanvasTransform } & (
+      { kind: 'move' } | { kind: 'resize'; box: Rect; limit: (factor: number) => number }
+    ))
 )
 type Input = PointerEvent<HTMLCanvasElement>
 type Grip = 'corner' | keyof Crop | 0 | 1
@@ -75,7 +88,7 @@ export function useGestures({
   widths,
   color,
   getBoard,
-  selected,
+  selection,
   space,
   setView,
   select,
@@ -87,12 +100,12 @@ export function useGestures({
   widths: ToolWidths
   color: Ink
   getBoard: () => { view: View; items: CanvasItem[] }
-  selected: number
+  selection: number[]
   space: boolean
   setView: (view: View) => void
-  select: (index: number) => void
+  select: (indices: number[]) => void
   write: (point: Point) => void
-  commit: (items: CanvasItem[]) => void
+  commit: (items: CanvasItem[], transform?: CanvasTransform) => void
   tablet?: { touch: boolean; viewLocked: boolean; hint: (message: string) => void }
 }) {
   const gesture = useRef<Gesture | null>(null)
@@ -114,14 +127,29 @@ export function useGestures({
   }
   // A lock change during a pinch starts from the current fingers and view.
   useLayoutEffect(resetPinch, [tablet?.viewLocked])
-  const [preview, setPreview] = useState<CanvasItem[]>()
+  const [preview, setPreview] = useState<CanvasItem[] | CanvasTransform>()
+  const [outline, setOutline] = useState<Point[]>()
   const [cursor, setCursor] = useState('')
   const eraser = useMemo(() => eraserCursor(widths.eraser), [widths.eraser])
+  const scene = getBoard().items
+  const group = useMemo(
+    () => (selection.length > 1 ? extent(selection.map((i) => scene[i])) : undefined),
+    [scene, selection],
+  )
+  function insideGroup(point: Point) {
+    return (
+      group &&
+      point.x >= group.x &&
+      point.x <= group.x + group.width &&
+      point.y >= group.y &&
+      point.y <= group.y + group.height
+    )
+  }
   const handle = (point: Point): Grip | undefined => {
     const { items, view } = getBoard()
-    const active = items[selected]
+    const active = items[selection[0]]
     if (!active) return
-    if (isSegment(active)) {
+    if (!group && isSegment(active)) {
       const a = endpoint(active, 0),
         b = endpoint(active, 1)
       const d1 = Math.hypot(point.x - a.x, point.y - a.y)
@@ -131,11 +159,11 @@ export function useGestures({
       if (Math.min(d1, d2) <= radius) return d1 < d2 ? 0 : 1
       return
     }
-    const { x, y, width, height } = boxFor(active)
+    const { x, y, width, height } = group ?? boxFor(active)
     const offset = inset / view.zoom
     const radius = (tablet ? 17 : 11) / view.zoom
     const corner = Math.hypot(point.x - x - width - offset, point.y - y - height - offset)
-    if (active.type !== 'image') return corner < radius ? 'corner' : undefined
+    if (group || active.type !== 'image') return corner < radius ? 'corner' : undefined
     // On a small picture the targets can overlap. Keep the centre available
     // for moving, and let the nearest handle win around the edges.
     let distance = Math.min(radius, Math.hypot(point.x - x - width / 2, point.y - y - height / 2))
@@ -172,7 +200,7 @@ export function useGestures({
         }
         // A second finger can still turn a text tap into a scroll, even
         // when finger drawing is enabled.
-        if (!drawWithFinger && tool !== 'select') {
+        if (!drawWithFinger && !isSelector(tool)) {
           pendingTap.current = e.pointerId
           return
         }
@@ -194,6 +222,7 @@ export function useGestures({
       gesture.current = { ...base, kind: 'pan', start: screen }
       setCursor('grabbing')
     } else if (erasing || tool === 'eraser') {
+      if (selection.length) select([])
       gesture.current = {
         ...base,
         kind: 'erase',
@@ -227,21 +256,46 @@ export function useGestures({
       setPreview(gesture.current.result)
     } else {
       const grip = handle(start)
-      const index =
-        grip === undefined
-          ? items.findLastIndex((i) => hit(i, start, (tablet ? 9 : 5) / view.zoom))
-          : selected
-      select(index)
-      if (index < 0) return
-      const shape = items[index]
-      if (typeof grip === 'number' && isSegment(shape)) {
-        gesture.current = { ...base, kind: 'segment', index, end: grip, shape, last: start }
-      } else if (typeof grip === 'string' && grip !== 'corner' && shape.type === 'image') {
-        gesture.current = { ...base, kind: 'crop', index, shape, edge: grip }
+      const hits = (item: CanvasItem) => hit(item, start, (tablet ? 9 : 5) / view.zoom)
+      const keep =
+        grip !== undefined ||
+        insideGroup(start) ||
+        (tool !== 'select' && selection.length === 1 && hits(items[selection[0]]))
+      // Explicit area tools can start on top of a picture, plot or other ink.
+      // The pointer also starts a rectangle when dragged on empty paper.
+      const index = keep ? selection[0] : tool === 'select' ? items.findLastIndex(hits) : -1
+      if (index < 0) {
+        if (tablet && e.pointerType === 'touch' && tool === 'select' && !drawWithFinger) {
+          select([])
+          return
+        }
+        gesture.current = {
+          ...base,
+          kind: 'area',
+          tool: tool === 'lasso' ? tool : 'rectangle',
+          outline: [start],
+        }
+        setCursor('crosshair')
       } else {
-        gesture.current = { ...base, kind: grip === 'corner' ? 'resize' : 'move', index }
+        const indices = keep ? selection : [index]
+        if (!keep) select(indices)
+        const shape = items[index]
+        if (typeof grip === 'number' && isSegment(shape)) {
+          gesture.current = { ...base, kind: 'segment', index, end: grip, shape, last: start }
+        } else if (typeof grip === 'string' && grip !== 'corner' && shape.type === 'image') {
+          gesture.current = { ...base, kind: 'crop', index, shape, edge: grip }
+        } else if (grip === 'corner') {
+          const box = group ?? boxFor(shape)
+          const limit = scaleRange(
+            indices.map((i) => items[i]),
+            box,
+          )
+          gesture.current = { ...base, kind: 'resize', indices, box, limit }
+        } else {
+          gesture.current = { ...base, kind: 'move', indices }
+        }
+        setCursor(grip === undefined ? 'grabbing' : gripCursor(grip))
       }
-      setCursor(grip === undefined ? 'grabbing' : gripCursor(grip))
     }
     setActive(true)
     canvas.setPointerCapture(e.pointerId)
@@ -323,14 +377,17 @@ export function useGestures({
     const screen = localPoint(e.currentTarget, e)
     const at = screenToPage(screen, view)
     if (!g) {
-      if (tool === 'select') {
+      if (isSelector(tool)) {
         const grip = handle(at)
+        const candidates = tool === 'select' ? items : selection.map((i) => items[i])
         setCursor(
           grip !== undefined
             ? gripCursor(grip)
-            : items.some((item) => hit(item, at, 4 / view.zoom))
+            : insideGroup(at) || candidates.some((item) => hit(item, at, 4 / view.zoom))
               ? 'grab'
-              : '',
+              : tool === 'select'
+                ? ''
+                : 'crosshair',
         )
       }
       return
@@ -347,7 +404,26 @@ export function useGestures({
     }
     const dx = at.x - g.start.x,
       dy = at.y - g.start.y
-    if (g.kind === 'crop') {
+    if (g.kind === 'area') {
+      if (g.tool === 'rectangle') g.outline = rectangle(g.start, at)
+      else {
+        const append = (point: Point) => {
+          const last = g.outline.at(-1)!
+          if (Math.hypot(point.x - last.x, point.y - last.y) * view.zoom < 1.5) return
+          if (g.outline.length >= maxStroke / 2) g.outline = g.outline.filter((_, i) => !(i % 2))
+          g.outline.push(point)
+        }
+        for (const sample of e.nativeEvent.getCoalescedEvents?.() ?? []) {
+          append({
+            x: at.x + (sample.clientX - e.clientX) / view.zoom,
+            y: at.y + (sample.clientY - e.clientY) / view.zoom,
+          })
+        }
+        append(at)
+      }
+      setOutline(g.outline.slice())
+      return
+    } else if (g.kind === 'crop') {
       const delta = g.edge === 'left' || g.edge === 'right' ? dx : dy
       const next = Math.abs(delta) * view.zoom < 2 ? g.shape : cropEdge(g.shape, g.edge, delta)
       g.result = next === g.shape ? g.original : replaceAt(g.original, g.index, next)
@@ -396,16 +472,14 @@ export function useGestures({
       }
       g.last = at
     } else {
-      const original = g.original[g.index]
-      if (Math.hypot(dx, dy) * view.zoom < 2 && g.result === g.original) return
-      const b = boxFor(original)
-      const k = clamp(
-        1 + (dx * b.width + dy * b.height) / (b.width * b.width + b.height * b.height),
-        0.025,
-        50,
-      )
-      const next = g.kind === 'resize' ? scaled(original, k) : moveBy(original, dx, dy)
-      g.result = replaceAt(g.original, g.index, next)
+      if (Math.hypot(dx, dy) * view.zoom < 2) g.transform = undefined
+      else if (g.kind === 'resize') {
+        const { x, y, width, height } = g.box
+        const scale = g.limit(1 + (dx * width + dy * height) / (width * width + height * height))
+        g.transform = { origin: { x, y }, scale, dx: 0, dy: 0 }
+      } else g.transform = translation(dx, dy)
+      setPreview(g.transform)
+      return
     }
     setPreview(g.result)
   }
@@ -416,6 +490,7 @@ export function useGestures({
     setActive(false)
     setCursor('')
     setPreview(undefined)
+    setOutline(undefined)
     return true
   }
   function cancelAll() {
@@ -444,12 +519,20 @@ export function useGestures({
     if (!g || g.id !== e.pointerId) return
     if (g.kind !== 'erase') pointerMove(e)
     cancel()
-    if (g.result !== g.original) commit(g.result)
+    if (g.kind === 'area') select(enclosed(g.original, g.tool, g.outline))
+    else if (g.kind === 'move' || g.kind === 'resize') {
+      if (g.transform)
+        commit(
+          transformItems(g.original, g.indices, g.transform),
+          g.indices.length > 1 ? g.transform : undefined,
+        )
+    } else if (g.result !== g.original) commit(g.result)
   }
   return {
     active,
     gesture,
     preview,
+    outline,
     previewSegment,
     cancel: cancelAll,
     cursor:
@@ -459,8 +542,8 @@ export function useGestures({
           ? 'grab'
           : tool === 'eraser' || gesture.current?.kind === 'erase'
             ? eraser
-            : tool === 'select'
-              ? cursor
+            : isSelector(tool)
+              ? cursor || (tool === 'select' ? '' : 'crosshair')
               : tool === 'text'
                 ? 'text'
                 : 'crosshair',
