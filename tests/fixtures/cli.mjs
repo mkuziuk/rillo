@@ -3,7 +3,7 @@
 import { createInterface } from 'node:readline'
 import { appendFileSync, existsSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 
 const editRequests = [
   'Revise the open document',
@@ -209,6 +209,7 @@ createInterface({ input: process.stdin })
         }
         return
       }
+      if (question === 'Review my handwritten solution') return tool('list_notes', {})
       if (question === 'Move it to my selection')
         return tool('update_note', { note: savedNotes?.[0]?.number, reference: 1 })
       if (question === 'Move to an unknown heading')
@@ -397,8 +398,23 @@ $$\underbrace{a_1 + a_2 + a_3 + a_4 + a_5 + a_6 + a_7 + a_8 + a_9 + a_{10} + a_{
     }
     if (!method && id === 504) {
       const text = result.contentItems[0].text
-      const hasImage = result.contentItems.some((item) => item.type === 'inputImage')
-      audit({ type: 'result', text, hasImage, success: result.success })
+      const image = result.contentItems.find((item) => item.type === 'inputImage')
+      const hasImage = !!image
+      audit({
+        type: 'result',
+        text,
+        hasImage,
+        imageHash: image && createHash('sha256').update(image.imageUrl).digest('hex'),
+        success: result.success,
+      })
+      if (question === 'Review my handwritten solution' && result.success) {
+        if (text.startsWith('{')) {
+          const drawing = JSON.parse(text).notes.find((note) => note.canvas)
+          if (drawing) return tool('read_note', { note: drawing.number })
+          return finish('No canvas found.')
+        }
+        return finish(hasImage ? 'Received the saved canvas image.' : 'No image received.')
+      }
       if (question === 'Repair a plot') {
         if (!result.success && text.includes('Missing series'))
           return tool('html_render', {
