@@ -123,6 +123,7 @@ function DesktopControls({
   zoom,
   scale,
   fit,
+  selectionCount,
 }: CanvasControls) {
   return (
     <>
@@ -136,7 +137,7 @@ function DesktopControls({
           <IconButton
             key={id}
             label={label}
-            className={cx((id === 'line' || id === 'text') && 'canvas-break')}
+            className={cx((id === 'pen' || id === 'line' || id === 'text') && 'canvas-break')}
             shortcut={key}
             active={tool === id}
             aria-pressed={tool === id}
@@ -199,7 +200,7 @@ function DesktopControls({
           open={palette}
           onOpenChange={setPalette}
           trigger={
-            <IconButton label="Ink color" side="bottom">
+            <IconButton label="Ink color" side="bottom" disabled={selectionCount > 1}>
               <span
                 className="ink-disc"
                 style={{ background: inkColor(color, dark, highlighting) }}

@@ -85,7 +85,7 @@
 }
 .sync-dialog select {
   font-size: 13px;
-  background: var(--hover);
+  background: var(--control);
   border-radius: 8px;
   padding: 6px 8px;
 }

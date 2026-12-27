@@ -32,6 +32,8 @@ To read the same column across pages, position the page and click **Lock horizon
 
 Press **⌘N** for a page note or select text and choose **Add note**. To move a page note, edit its page number and save. For PDFs, count from the first page in the file. Notes on text and images stay with the selection.
 
+In [**Settings → Note window**](note-size.webp), adjust width and height independently from 90% to 110% in 1% steps. Click either percentage to reset it to 100%. The [note window](note-window.png) fits smaller screens and remembers your choices across books on this computer. Canvas keeps its own size. [Textbook and license](credits.md#readme-demos)
+
 - Write `$x^2$` inline or `$$x^2$$` for a display equation. **Σ** wraps a selection. The result appears as you type. Notes, chats and Markdown books also accept `\(…\)` and `\[…\]`.
 - **⌘E** switches between Edit and Read. Read renders tables, lists, links, code and math. Click a display equation to enlarge it or copy its LaTeX.
 - In **Notes**, click the text to read a note, or its excerpt or page to return to the book. Saved Codex answers remain editable and keep their citations.
@@ -48,7 +50,11 @@ Choose **Notes → Add canvas note** or **⌘N → Canvas**. A sketch and Markdo
 - **Text box (T)** adds labels. **Shift-Return** inserts a line and **Return** finishes.
 - Use **Insert image (I)**, paste or drop a picture. Drag an edge handle to crop it or drag back out to reveal the original. The note keeps the full image.
 - **Plot function (G)** previews expressions like `sin(πx/6)` or `exp(-x^2)`. Choose the x range and select **Plot**. Angles use radians.
-- **Select and move (V)** moves objects and resizes them by a corner. Double-click labels and plots to edit. Hold **Space** and drag to pan. Use **+**, **−** and **0** to zoom or fit. Save with **⌘Return**.
+- **Select and move (V)** picks an object. Drag on empty paper to select a rectangle. Double-click a label or plot to edit it.
+- **Rectangle selection (R)** and **Lasso selection (F)** select everything fully inside the outline, even over an image. Drag inside the selection to move it or drag the round corner to scale it as a group. **Escape** cancels a drag or clears the selection. Each move or resize takes one **Undo**.
+- Hold **Space** and drag to pan. Use **+**, **−** and **0** to zoom or fit. Save with **⌘Return**.
+
+[See a lasso around a plot and its labels](canvas-selection.png) · [Watch both selection tools in action](canvas-selection.webp)
 
 ### Write on a tablet (preview)
 
@@ -117,7 +123,9 @@ Reading, search, highlights and scan recognition work locally. Sending a questio
 
 **Full access starts off for each book.** The lock beside **+** enables it immediately and replaces any connected folder. Codex can run commands, use the network and read, change or delete files available to your account without further confirmation. Commands can bypass Rillo’s lookup limits. Files and command output may be sent to Codex. Use this only with trusted material and back up important files.
 
-With Full access, attach an existing note or ask Codex to edit one it saved in this chat. Try “Move this note to the selected heading.”
+With Full access, Codex can find and read saved notes in the open book without you attaching them. Try “Check the purple term in my handwritten solution on page 44.” An image-capable model can see the saved canvas when it reads the note. **Avoid spoilers** limits note lookups to visible and earlier pages. Turning off **Search the open book** disables page lookups but still permits note lookups with Full access.
+
+To edit a note, attach it or ask Codex to edit one it saved in this chat. Try “Move this note to the selected heading.”
 
 For **Select area**, enable **Search the open book** and choose a model with image support. Codex can find an equation block, figure or diagram and save a clipping with the note. On [page 367 of *Notes on Diffy Qs*](https://www.jirka.org/diffyqs/diffyqs.pdf#page=367), try “Use Select area to pin a Markdown note to both plots in Figure 8.8. Explain why the period increases.” To move the same note, ask “Reattach it to the last two equations on page 366 and keep the Markdown.”
 
@@ -192,13 +200,13 @@ Rillo merges existing books. Return to the shelf to apply incoming changes to th
 
 ### Timing and privacy
 
-Sync runs only while a Rillo window is open. The default **Adaptive** schedule checks every five minutes and can sync sooner after edits. Choose **Every 5 minutes** in **Manage Sync** for a fixed interval. Before switching computers, choose **Sync Now** and wait.
+Sync runs only while a Rillo window is open. The default **Adaptive** schedule checks every five minutes and can sync sooner after edits. To change it, open **Settings → Manage Sync → [Sync schedule](sync-schedule.png)** and choose **[Every 5 minutes](sync-schedule.webp)**, **Every 15 minutes**, **Hourly** or **Manual**. Before switching computers, choose **Sync Now** and wait.
 
 On Mac, Library Sync no longer uses Keychain. If you synced with Rillo 1.11.4 or earlier, save your recovery key before updating. After the update, reconnect to the same folder or account using your key or approval from another trusted computer. Choose your preferred schedule again.
 
 If Rillo can’t save your sync settings securely, reconnect after restarting.
 
-Rillo encrypts files before upload. Providers can see sizes and timing. App scale, Codex sign-in, access controls, connected folders, tablet settings, updates and recognition caches stay local.
+Rillo encrypts files before upload. Providers can see sizes and timing. App scale, note window size, Codex sign-in, access controls, connected folders, tablet settings, updates and recognition caches stay local.
 
 **Disconnect** keeps both copies. Revoke old devices’ cloud sessions or app passwords separately. A device with files and the key can still read them. Deletions sync, and encrypted history can use cloud space. Keep an independent backup.
 

@@ -14,6 +14,7 @@ import {
   type Segment,
   type Stroke,
 } from '../../shared/canvas'
+import { scaleRange, transformItem } from '../../shared/canvasTransform'
 import { clamp } from '../../shared/model'
 
 export { rounded }
@@ -143,31 +144,12 @@ export function extent(items: CanvasItem[]): Rect {
   }
 }
 export function moveBy(item: CanvasItem, dx: number, dy: number): CanvasItem {
-  if ('points' in item)
-    return { ...item, points: item.points.map((n, i) => rounded(n + (i % 2 ? dy : dx))) }
-  return { ...item, x: rounded(item.x + dx), y: rounded(item.y + dy) }
+  return transformItem(item, { dx, dy, scale: 1, origin: { x: 0, y: 0 } })
 }
 export function scaled(item: CanvasItem, factor: number): CanvasItem {
-  if (item.type === 'text') return { ...item, size: clamp(rounded(item.size * factor), 10, 160) }
-  const b = boxFor(item)
-  if ('points' in item) {
-    const size = clamp(rounded(item.size * factor), 1, 100)
-    return {
-      ...item,
-      size,
-      points: item.points.map((n, i) => {
-        const origin = i % 2 ? b.y : b.x
-        return rounded(origin + (n - origin) * factor)
-      }),
-    }
-  }
-  const min = item.type === 'plot' ? 140 : 24
-  const scale = clamp(
-    factor,
-    min / Math.min(item.width, item.height),
-    maxObjectSize / Math.max(item.width, item.height),
-  )
-  return { ...item, width: rounded(item.width * scale), height: rounded(item.height * scale) }
+  const origin = item.type === 'text' ? item : boxFor(item)
+  const scale = scaleRange([item], origin)(factor)
+  return transformItem(item, { dx: 0, dy: 0, scale, origin })
 }
 export function hit(item: CanvasItem, at: Point, tolerance: number) {
   const box = boxFor(item)

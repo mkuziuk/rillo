@@ -688,6 +688,83 @@ async function shareDiagram(r: ReaderApp) {
   return { id, pad }
 }
 
+const alpha = (page: Page, dx: number, dy: number) =>
+  page.locator('.drawing-board').evaluate(
+    (c: HTMLCanvasElement, [dx, dy]) => {
+      const k = c.width / c.clientWidth
+      return c.getContext('2d')!.getImageData(c.width / 2 + dx * k, c.height / 2 + dy * k, 1, 1)
+        .data[3]
+    },
+    [dx, dy],
+  )
+
+test('a finger selects a diagram and its ink, then both screens transform and undo the group', async ({
+  reader: r,
+}) => {
+  const { id, pad } = await shareDiagram(r)
+  const b = (await pad.locator('.drawing-board').boundingBox())!
+  const x = b.width / 2,
+    y = b.height / 2
+  await tool(pad, 'Line').click()
+  await gesture(pad, x - 50, y, x + 50, y)
+  await saved(pad)
+  const original = await itemsFor(r, id)
+  await tool(pad, 'Rectangle selection').click()
+  const { input, touch } = await tabletInput(pad)
+  const point = (dx: number, dy: number): [number, number] => [b.x + x + dx, b.y + y + dy]
+  await touch('touchStart', point(-150, -110))
+  await touch('touchMove', point(150, 110))
+  await touch('touchEnd')
+  await expect(tool(pad, 'Delete selection')).toBeVisible()
+  await expect(tool(pad, 'Stroke thickness')).toBeDisabled()
+  await touch('touchStart', point(0, 0))
+  await touch('touchMove', point(24, 16))
+  await touch('touchEnd')
+  await input.detach()
+  await saved(pad)
+  const moved = await itemsFor(r, id)
+  expect(moved).toMatchObject([
+    { type: 'image', x: 384, y: 206 },
+    { type: 'line', size: 3 },
+  ])
+  const line = original[1]
+  if (line.type !== 'line') throw Error('Expected a line')
+  expect(moved[1]).toEqual({ ...line, points: line.points.map((n, i) => n + (i % 2 ? 16 : 24)) })
+  await gesture(pad, x + 150, y + 102, x + 210, y + 142)
+  await saved(pad)
+  const scaled = await itemsFor(r, id)
+  expect(scaled).toMatchObject([
+    { type: 'image', x: 384, y: 206, width: 300, height: 200 },
+    { type: 'line', size: 3.8 },
+  ])
+  await r.button('Undo drawing').click()
+  await expect.poll(() => itemsFor(r, id)).toEqual(moved)
+  await expect(tool(pad, 'Redo drawing')).toBeEnabled()
+  await tool(pad, 'Redo drawing').click()
+  await saved(pad)
+  await expect.poll(() => itemsFor(r, id)).toEqual(scaled)
+  await r.button('Lasso selection').click()
+  const mirror = (await r.page.locator('.drawing-board').boundingBox())!
+  const mouse = r.page.mouse
+  const move = (dx: number, dy: number) =>
+    mouse.move(mirror.x + mirror.width / 2 + dx, mirror.y + mirror.height / 2 + dy)
+  await move(-150, -100)
+  await mouse.down()
+  await move(240, -100)
+  await move(240, 180)
+  await move(-150, 180)
+  await mouse.up()
+  await expect(r.page.locator('.canvas-hint')).toContainText('2 selected')
+  await r.page.keyboard.press('Shift+ArrowLeft')
+  await expect.poll(() => itemsFor(r, id)).toMatchObject([{ x: 374 }, { type: 'line' }])
+  await expect.poll(() => alpha(pad, -101, 55)).toBe(255)
+  await tool(pad, 'Undo drawing').click()
+  await saved(pad)
+  await expect.poll(() => itemsFor(r, id)).toEqual(scaled)
+  await r.button('End session').click()
+  await expect(pad.locator('canvas')).toHaveCount(0)
+})
+
 test('a tablet resize that finishes after a desktop crop preserves the visible image ratio', async ({
   reader: r,
 }) => {
@@ -730,15 +807,6 @@ test('a finger can crop a selected image and both screens render the same undoab
   reader: r,
 }) => {
   const { id, pad } = await shareDiagram(r)
-  const alpha = (page: Page, dx: number, dy: number) =>
-    page.locator('.drawing-board').evaluate(
-      (c: HTMLCanvasElement, [dx, dy]) => {
-        const k = c.width / c.clientWidth
-        return c.getContext('2d')!.getImageData(c.width / 2 + dx * k, c.height / 2 + dy * k, 1, 1)
-          .data[3]
-      },
-      [dx, dy],
-    )
   await expect.poll(() => alpha(r.page, 0, 55)).toBe(255)
   const b = (await pad.locator('.drawing-board').boundingBox())!
   const x = b.x + b.width / 2,

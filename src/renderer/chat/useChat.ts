@@ -22,6 +22,7 @@ import { useUpdates } from '../components/UpdateCenter'
 import type { BookPages, ReadingState, ViewPort } from '../reader/viewer'
 import { bookPageLimits } from '../reader/viewer'
 import { saveInPlace, saveNote, saveRevision, type PutNote } from './writing'
+import { consultNotes, notePage } from './notes'
 import { consultReference } from './reference'
 import { streamBlocks } from './stream'
 import { visualLayout } from './ChatVisual'
@@ -44,6 +45,7 @@ type ActiveTurn = {
   clips: Clip[]
   lookups: BookLookup[]
   fullId?: string
+  readableNoteIds?: string[]
   revisionId?: string
   bookEditId?: string
   noteIds?: string[]
@@ -346,18 +348,28 @@ export function useChat(
       const { port, limit, contents, controller, images, anchors } = turn
       try {
         const { tool } = request
-        if (
-          tool.name === 'add_note' ||
-          tool.name === 'save_book_revision' ||
-          tool.name === 'save_book_in_place'
-        ) {
+        if ('accessId' in tool) {
           if (
             !turn.fullId ||
             tool.accessId !== turn.fullId ||
             writing.current.app.opened?.id !== bookId
           )
             return
-          const { app, putNote } = writing.current
+          const { app, putNote, marks } = writing.current
+          if (tool.name === 'list_notes' || tool.name === 'read_note') {
+            if (!turn.readableNoteIds) return
+            const result = consultNotes(tool, {
+              bookId,
+              marks,
+              ids: turn.readableNoteIds,
+              port,
+              last: limit,
+              images,
+              record: (entry) => turn.lookups.push(entry),
+            })
+            window.rillo.answerTool(request.callId, result)
+            return
+          }
           let text: string
           let image: string | undefined
           if (tool.name === 'add_note') {
@@ -368,7 +380,7 @@ export function useChat(
               turn.chapters,
               putNote,
               turn.clips,
-              writing.current.marks,
+              marks,
               controller.signal,
             )
             turn.noteIds = [...new Set([...(turn.noteIds ?? []), mark.id])]
@@ -583,8 +595,8 @@ export function useChat(
             messages.findIndex((m) => m.id === retry.id),
           )
         : messages
-      // Only offer notes deliberately attached or saved in this conversation.
-      // Stable IDs stay inside Rillo. The model refers to a numbered list.
+      // Only include attached or chat-saved notes up front. Full access can
+      // look up other notes on demand without sending them on every question.
       const ids = new Set([
         ...clips.map((c) => c.markId),
         ...context
@@ -595,16 +607,13 @@ export function useChat(
       const notes = fullAccess
         ? [...ids]
             .flatMap((id) => {
-              const m = marks.find((m) => m.id === id && m.bookId === bookId)
-              if (
-                (!m?.note && !m?.canvas) ||
-                !withinLimit({ ...m, kind: 'text', label: '', text: m.quote }, pages, limit)
-              )
-                return []
+              const m = marks.find((m) => m.id === id)
+              const page = m && notePage(m, bookId, pages, limit)
+              if (!m || !page) return []
               return [
                 {
                   id: m.id,
-                  page: pages.pageFor(m),
+                  page,
                   quote: m.quote,
                   note: m.note.slice(0, 900),
                   canvas: m.canvas?.description.slice(0, 3200),
@@ -614,6 +623,7 @@ export function useChat(
             })
             .slice(0, 12)
         : undefined
+      turn.readableNoteIds = notes?.map((m) => m.id)
       const request: Ask = {
         notes,
         id: turn.id,

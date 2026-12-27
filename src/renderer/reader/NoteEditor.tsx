@@ -152,7 +152,10 @@ export function NoteEditor({
   onGo: (location: Citation) => void
   onClose: () => void
 }) {
-  const { error } = useApp()
+  const {
+    error,
+    library: { settings },
+  } = useApp()
   const openedExisting = useRef(existing).current
   const [mode, setMode] = useState<NoteMode>(
     initialMode === 'edit' && initial.canvas && !initial.note ? 'canvas' : initialMode,
@@ -357,6 +360,12 @@ export function NoteEditor({
         (drawing || (mode === 'read' && hasCanvas)) && 'with-canvas',
         drawing && 'drawing',
       )}
+      style={
+        {
+          '--note-width-scale': settings.noteWidthPercent / 100,
+          '--note-height-scale': settings.noteHeightPercent / 100,
+        } as CSSProperties
+      }
       onKeyDown={shortcut}
       onEscapeKeyDown={(e) => {
         if (drawing && !confirm && board.current?.escape()) e.preventDefault()

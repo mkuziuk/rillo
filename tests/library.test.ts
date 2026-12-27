@@ -215,6 +215,22 @@ it('cuts search excerpts at paragraph and spoiler boundaries without losing the 
 })
 
 describe('desktop layout', () => {
+  it('restores and updates note dimensions independently in whole percentages', () => {
+    for (const [width, height, noteWidthPercent, noteHeightPercent] of [
+      [undefined, undefined, 100, 100],
+      [NaN, Infinity, 100, 100],
+      [89, 120, 90, 110],
+      [113, 0, 110, 90],
+      [93.7, 107.2, 94, 107],
+      [101, 99, 101, 99],
+    ] as const) {
+      const settings = { noteWidthPercent: width, noteHeightPercent: height }
+      const expected = { ...defaultSettings, noteWidthPercent, noteHeightPercent }
+      expect(restoreSettings(settings)).toEqual(expected)
+      expect(reduceLibrary(library, { type: 'settings', settings }).settings).toEqual(expected)
+    }
+  })
+
   it('normalizes saved scale and clamps changes independently of reading preferences', () => {
     for (const [value, expected] of [
       [undefined, 100],

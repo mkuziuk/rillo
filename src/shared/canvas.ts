@@ -63,6 +63,8 @@ export const maxImageLength = 3_000_000
 export const maxText = 2000
 export const maxCoordinate = 100_000
 export const maxObjectSize = 8192
+export const minScale = 0.025
+export const maxScale = 50
 export const minCropSpan = 1 / maxObjectSize
 export const rounded = (n: number) => Math.round(n * 10) / 10
 
@@ -183,6 +185,7 @@ export type CanvasEdit = { item?: number } & (
   | (Point & { type: 'image'; reference: number; width: number; crop?: Crop })
   | { type: 'crop'; item: number; crop: Crop }
   | (Point & { type: 'move' })
+  | { type: 'transform'; targets: number[]; scale: number; dx: number; dy: number }
   | { type: 'remove' }
 )
 
@@ -190,6 +193,11 @@ export function canvasEdits(value: unknown, update: boolean, images: boolean[]):
   if (!Array.isArray(value) || !value.length || value.length > 64)
     throw new Error('Send 1 to 64 canvas items.')
   const changed = new Set<number>()
+  function target(item: number) {
+    if (!update || !Number.isInteger(item) || item < 1 || item > maxItems || changed.has(item))
+      throw new Error('Use each existing canvas item number at most once in update_note.')
+    changed.add(item)
+  }
   const edits: CanvasEdit[] = []
   const objects: CanvasItem[] = []
   let pictures = 0
@@ -197,11 +205,25 @@ export function canvasEdits(value: unknown, update: boolean, images: boolean[]):
     if (!raw || typeof raw !== 'object' || Array.isArray(raw))
       throw new Error('Specify a canvas item.')
     const { type, x, y, item, expression, text, reference, points, crop } = raw
-    if (item !== undefined) {
-      if (!update || !Number.isInteger(item) || item < 1 || item > maxItems || changed.has(item))
-        throw new Error('Use each existing canvas item number at most once in update_note.')
-      changed.add(item)
+    if (type === 'transform') {
+      const { targets, scale = 1, dx = 0, dy = 0 } = raw
+      if (
+        item !== undefined ||
+        crop !== undefined ||
+        !Array.isArray(targets) ||
+        !targets.length ||
+        targets.length > maxItems ||
+        !between(scale, minScale, maxScale) ||
+        !coordinate(dx) ||
+        !coordinate(dy) ||
+        (scale === 1 && !dx && !dy)
+      )
+        throw new Error('Specify target item numbers and a scale or movement in update_note.')
+      for (const number of targets) target(number)
+      edits.push({ type, targets, scale, dx, dy })
+      continue
     }
+    if (item !== undefined) target(item)
     if (type === 'crop' || crop !== undefined) {
       if (!validCrop(crop) || (type !== 'image' && type !== 'crop'))
         throw new Error('Supply image crop edges between 0 and 1.')

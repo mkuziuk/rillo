@@ -59,9 +59,11 @@
 .modal.note-editor {
   display: flex;
   flex-direction: column;
-  width: min(640px, 91vw);
-  height: min(660px, 83vh);
-  min-height: min(470px, 90vh);
+  container-type: inline-size;
+  /* Fit first so every 1% step is visible. At 110% the dialog uses at most 96.8%. */
+  width: calc(min(704px, 88vw) * var(--note-width-scale));
+  height: calc(min(792px, 88vh) * var(--note-height-scale));
+  max-height: none;
   padding: 19px 23px 20px;
   overflow: hidden;
 }
@@ -112,7 +114,7 @@
   gap: 6px;
   padding-inline: 12px;
 }
-@media (max-width: 670px) {
+@container (max-width: 560px) {
   .note-editor .segments button {
     padding-inline: 8px;
   }
@@ -240,6 +242,11 @@
   font-size: 12px;
   color: var(--muted);
 }
+@container (max-width: 400px) {
+  .markdown-label {
+    display: none;
+  }
+}
 .live-note {
   flex: 1;
   min-height: 0;
@@ -360,7 +367,7 @@
 .note-editor .actions .icon-btn:hover {
   color: var(--danger);
 }
-@media (max-width: 610px) {
+@container (max-width: 510px) {
   .note-editor .actions:has(.highlight-options) .write-tablet {
     width: 32px;
     height: 32px;
@@ -372,7 +379,6 @@
 @media (max-height: 620px) {
   .modal.note-editor {
     padding-block: 13px;
-    height: 90vh;
   }
   .note-editor .actions {
     margin-top: 11px;

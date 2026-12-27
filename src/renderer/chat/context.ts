@@ -4,6 +4,7 @@ import type {
   ChatOptions,
   Citation,
   Clip,
+  Mark,
   Message,
   Model,
   ToolResult,
@@ -71,13 +72,19 @@ export function contentsFor(reading: ReadingState, last: number) {
 // A pinned page can become several pages after a change of type size. A
 // PDF selection can also span two pages. Check its far end as well as its start.
 export function withinLimit(clip: Clip, port: BookPages, last: number) {
-  if (!isBookClip(clip)) return true
-  if (port.pageFor(clip) > last || clip.boxes?.some((b) => (b.page ?? clip.page) > last))
-    return false
-  const end = clip.endOffset ?? clip.span?.end
-  if (end === undefined) return true
-  const boundary = port.locationFor(last + 1).offset
-  return boundary === undefined || end <= boundary
+  return !isBookClip(clip) || accessiblePage(clip, port, last) !== undefined
+}
+
+export function accessiblePage(clip: Clip | Mark, port: BookPages, last: number) {
+  const page = port.pageFor(clip)
+  if (!Number.isSafeInteger(page) || page < 1 || page > last) return
+  if (clip.boxes?.some((b) => (b.page ?? clip.page) > last)) return
+  const end = ('endOffset' in clip ? clip.endOffset : undefined) ?? clip.span?.end
+  if (end !== undefined) {
+    const boundary = port.locationFor(last + 1).offset
+    if (boundary !== undefined && end > boundary) return
+  }
+  return page
 }
 
 export function priorTurns(

@@ -281,7 +281,10 @@ test('moves a text note to a rotated, trimmed page area in place and respects bo
   }
   await toggleSearch()
   await r.ask('Move to the rotated disk')
-  expect((await r.audit()).at(-3)).toMatchObject({ areaTools: [] })
+  expect((await r.audit()).at(-3)).toMatchObject({
+    areaTools: [],
+    methods: expect.arrayContaining(['list_notes', 'read_note']),
+  })
   expect((await r.audit()).at(-1)).toMatchObject({ success: false })
   expect(await r.marks(book.id)).toEqual([original])
   await toggleSearch()

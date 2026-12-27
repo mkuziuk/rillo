@@ -171,6 +171,13 @@ export class ReaderApp {
   pageCount() {
     return this.button('Go to page').locator('.page-count')
   }
+  async customZoom(percent: number) {
+    await this.button('Page zoom').click()
+    await this.menu('Custom zoom…').click()
+    await this.label('Zoom percentage').fill(String(percent))
+    await this.label('Zoom percentage').press('Enter')
+    await expect(this.button('Page zoom')).toHaveText(percent === 100 ? 'Fit' : percent + '%')
+  }
   async go(n: number) {
     await this.button('Go to page').click()
     await this.label('Page number').fill(String(n))

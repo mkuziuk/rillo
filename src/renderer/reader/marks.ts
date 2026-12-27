@@ -22,3 +22,30 @@ export function markFromClip(
     created: Date.now(),
   }
 }
+
+export function markClip(mark: Mark, page: number): Clip {
+  return {
+    markId: mark.id,
+    kind: mark.image || mark.canvas ? 'image' : 'text',
+    label:
+      (mark.canvas ? 'Canvas' : mark.image ? 'Image' : mark.note ? 'Note' : 'Highlight') +
+      ' · p. ' +
+      page,
+    page,
+    offset: mark.offset,
+    span: mark.span,
+    boxes: mark.boxes,
+    chapter: mark.chapter,
+    text:
+      mark.note || mark.canvas
+        ? [
+            mark.question || mark.quote,
+            mark.note && (mark.answerId ? 'Saved answer — ' : 'My note — ') + mark.note,
+            mark.canvas?.description,
+          ]
+            .filter(Boolean)
+            .join('\n')
+        : mark.quote,
+    image: mark.canvas?.preview ?? mark.image,
+  }
+}

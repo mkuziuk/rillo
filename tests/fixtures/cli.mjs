@@ -3,7 +3,7 @@
 import { createInterface } from 'node:readline'
 import { appendFileSync, existsSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 
 const editRequests = [
   'Revise the open document',
@@ -215,6 +215,7 @@ createInterface({ input: process.stdin })
         }
         return
       }
+      if (question === 'Review my handwritten solution') return tool('list_notes', {})
       if (question === 'Move it to my selection')
         return tool('update_note', { note: savedNotes?.[0]?.number, reference: 1 })
       if (question === 'Note on the tide markers') return tool('view_page', { page: markers.page })
@@ -306,6 +307,11 @@ createInterface({ input: process.stdin })
         return tool('update_note', {
           note: 1,
           canvas: [{ type: 'crop', item: 6, crop: { left: 0.2, top: 0, right: 1, bottom: 0.7 } }],
+        })
+      if (question === 'Enlarge the plot, title and cropped picture together')
+        return tool('update_note', {
+          note: 1,
+          canvas: [{ type: 'transform', targets: [2, 1, 6], scale: 1.5, dx: 40, dy: 10 }],
         })
       if (question === 'Note on selection')
         return tool('add_note', { text: 'On the selected words', color: 'mint' })
@@ -415,8 +421,23 @@ $$\underbrace{a_1 + a_2 + a_3 + a_4 + a_5 + a_6 + a_7 + a_8 + a_9 + a_{10} + a_{
     }
     if (!method && id === 504) {
       const text = result.contentItems[0].text
-      const hasImage = result.contentItems.some((item) => item.type === 'inputImage')
-      audit({ type: 'result', text, hasImage, success: result.success })
+      const image = result.contentItems.find((item) => item.type === 'inputImage')
+      const hasImage = !!image
+      audit({
+        type: 'result',
+        text,
+        hasImage,
+        imageHash: image && createHash('sha256').update(image.imageUrl).digest('hex'),
+        success: result.success,
+      })
+      if (question === 'Review my handwritten solution' && result.success) {
+        if (text.startsWith('{')) {
+          const drawing = JSON.parse(text).notes.find((note) => note.canvas)
+          if (drawing) return tool('read_note', { note: drawing.number })
+          return finish('No canvas found.')
+        }
+        return finish(hasImage ? 'Received the saved canvas image.' : 'No image received.')
+      }
       if (question === 'Note on the tide markers' && result.success && hasImage) {
         if (!text.includes('Area preview')) return tool('view_page', markers)
         return tool('add_note', { ...markers, text: '**Height** $h(t)$' })

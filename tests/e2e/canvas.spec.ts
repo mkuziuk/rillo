@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { test, expect, type ReaderApp } from './app'
 import type { Mark } from '../../src/shared/model'
@@ -328,6 +329,216 @@ test('draws, drags and edits a mixed note, exports it and reopens its objects af
   await r.button('Undo').click()
   await expect(r.button('Read note on page 3')).toBeVisible()
   expect(await art(r, mark)).toEqual(items)
+})
+
+test('dragging on blank paper selects all the artwork without moving the view or adding history', async ({
+  reader: r,
+}) => {
+  await startNote(r)
+  const canvas = board(r)
+  await canvas.press('l')
+  await drag(r, 130, 180, 230, 180)
+  await canvas.press('t')
+  await canvas.click({ position: { x: 150, y: 120 } })
+  await r.label('Canvas text').fill('x + 1')
+  await r.label('Canvas text').press('Enter')
+  await canvas.press('v')
+  await drag(r, 100, 100, 260, 210)
+  const hint = r.page.locator('.canvas-hint')
+  await expect(hint).toContainText('2 selected')
+  const b = (await canvas.boundingBox())!
+  const grid = await canvas.evaluate((el) => el.style.backgroundPosition)
+  const mouse = r.page.mouse
+  await mouse.move(b.x + 185, b.y + 165)
+  await mouse.down()
+  await mouse.move(b.x + 335, b.y + 245)
+  const line = async () => (await pixelsAt(r, [180, 180], [330, 260])).map((p) => p[3] > 0)
+  await expect.poll(line).toEqual([false, true])
+  await expect(canvas).toHaveCSS('background-position', grid)
+  await r.page.keyboard.press('Escape')
+  await mouse.up()
+  await expect.poll(line).toEqual([true, false])
+  await expect(hint).toContainText('2 selected')
+  await canvas.press('Escape')
+  await expect(hint).toHaveCount(0)
+  await canvas.press('r')
+  await drag(r, 100, 95, 250, 162)
+  await expect(hint).toContainText('Double-click to edit')
+  await canvas.dblclick({ position: { x: 158, y: 132 } })
+  await expect(r.label('Canvas text')).toHaveValue('x + 1')
+  await r.label('Canvas text').press('Escape')
+  await r.button('Undo drawing').click()
+  await r.button('Undo drawing').click()
+  await expect(r.button('Undo drawing')).toBeDisabled()
+  await expect.poll(line).toEqual([false, false])
+})
+
+test('a rectangle moves and scales every kind of artwork together and keeps it editable after restart', async ({
+  reader: r,
+}) => {
+  const book = await startNote(r)
+  const canvas = board(r)
+  const b = (await canvas.boundingBox())!
+  const x = b.width / 2,
+    y = b.height / 2
+  await r.button('Plot function').click()
+  await r.button('Plot').click()
+  await picture(r, 'drop')
+  await expect(r.page.locator('.canvas-hint')).toContainText('crop')
+  await drag(r, 54, 160, 94, 160)
+  await drag(r, 180, 160, x - 60, y)
+  await canvas.press('p')
+  await drag(r, x - 80, y - 10, x, y - 20)
+  await canvas.press('h')
+  await drag(r, x - 50, y + 40, x + 20, y + 40)
+  await canvas.press('l')
+  await drag(r, x - 100, y + 100, x + 100, y + 100)
+  await canvas.press('a')
+  await drag(r, x + 100, y + 100, x + 120, y - 80)
+  await canvas.press('t')
+  await canvas.click({ position: { x: x + 70, y: y - 35 } })
+  await r.label('Canvas text').fill('Δx')
+  await r.label('Canvas text').press('Enter')
+  // This pen dot is well outside the plot.
+  await canvas.press('p')
+  await canvas.click({ position: { x: x - 335, y: y + 100 } })
+  await r.button('Rectangle selection').click()
+  await drag(r, x + 240, y + 165, x - 240, y - 165)
+  const hint = r.page.locator('.canvas-hint')
+  await expect(hint).toContainText('7 selected')
+  await expect(r.button('Stroke thickness')).toBeDisabled()
+  await drag(r, x, y, x + 30, y + 20)
+  await canvas.press('Shift+ArrowRight')
+  // The plot supplies the outside bounds. Its 440 × 290 frame has one
+  // round handle six screen pixels beyond its lower right corner.
+  const right = x + 220 + 40 + 6,
+    bottom = y + 145 + 20 + 6
+  await r.page.mouse.move(b.x + right, b.y + bottom)
+  await expect(canvas).toHaveCSS('cursor', 'nwse-resize')
+  await drag(r, right, bottom, right - 88, bottom - 58)
+  await expect(hint).toContainText('7 selected')
+  await canvas.press('Delete')
+  await expect.poll(async () => (await pixelsAt(r, [x, y]))[0][3]).toBe(0)
+  await r.button('Undo drawing').click()
+  await expect.poll(async () => (await pixelsAt(r, [x, y]))[0][3]).toBeGreaterThan(0)
+  await r.button('Undo drawing').click()
+  await r.button('Redo drawing').click()
+  await r.button('Save').click()
+  await expect(canvas).toHaveCount(0)
+  await r.restart()
+  const [mark] = await r.marks(book.id)
+  const items = await art(r, mark)
+  expect(items).toMatchObject([
+    { type: 'plot', x: 300, y: 145, width: 352, height: 232, expression: 'sin(x)' },
+    { type: 'image', width: 160, height: 112, crop: { left: 40 / 240, right: 1 } },
+    { type: 'pen', size: 2.6 },
+    { type: 'highlighter', size: 19.2 },
+    { type: 'line', size: 2.4 },
+    { type: 'arrow', size: 2.4 },
+    { type: 'text', text: 'Δx', size: 19.2 },
+    { type: 'pen', size: 3.2 },
+  ])
+  const [, image, pen, , line, arrow, label, outside] = items
+  if (
+    image.type !== 'image' ||
+    label.type !== 'text' ||
+    !('points' in pen) ||
+    !('points' in line) ||
+    !('points' in arrow) ||
+    !('points' in outside)
+  )
+    throw Error('Expected editable canvas items')
+  expect(line.points.slice(2)).toEqual(arrow.points.slice(0, 2))
+  expect(line.points[2] - line.points[0]).toBeCloseTo(160)
+  expect(arrow.points[1] - arrow.points[3]).toBeCloseTo(144)
+  expect(Math.abs(pen.points[0] - image.x - 48)).toBeLessThan(1)
+  expect(Math.abs(label.x - line.points[0] - 136)).toBeLessThan(1)
+  expect(Math.abs(outside.points[0] - 145)).toBeLessThan(1)
+  await r.open(book.title)
+  await r.button('Read note on page 1').click()
+  await r.button('Edit canvas').click()
+  await expect(r.button('Select and move')).toHaveAttribute('aria-pressed', 'true')
+  await expect(r.page.locator('.canvas-hint')).toHaveCount(0)
+})
+
+test('a lasso over a picture excludes a notch, works at zoom and cancels without changing history', async ({
+  reader: r,
+}) => {
+  const book = await startNote(r)
+  const canvas = board(r)
+  const b = (await canvas.boundingBox())!
+  const mouse = r.page.mouse
+  const move = (x: number, y: number) => mouse.move(b.x + x, b.y + y)
+  await canvas.press('-')
+  await r.page.keyboard.down('Space')
+  await drag(r, 325, 280, 350, 300)
+  await r.page.keyboard.up('Space')
+  await picture(r, 'drop')
+  await expect(r.page.locator('.canvas-hint')).toContainText('crop')
+  await canvas.press('p')
+  for (const [x, y] of [
+    [110, 130],
+    [230, 130],
+    [110, 190],
+    [230, 190],
+  ])
+    await canvas.click({ position: { x, y } })
+  await canvas.press('f')
+  await expect(r.button('Lasso selection')).toHaveAttribute('aria-pressed', 'true')
+  await move(90, 110)
+  await mouse.down()
+  await move(270, 110)
+  await move(270, 155)
+  await move(175, 155)
+  await move(175, 210)
+  await move(90, 210)
+  const outline = r.page.locator('.canvas-outline')
+  await expect(outline).toBeVisible()
+  await mouse.up()
+  await expect(outline).toHaveCount(0)
+  const hint = r.page.locator('.canvas-hint')
+  await expect(hint).toContainText('3 selected')
+  // Drag from the empty space between the three selected dots.
+  await move(168, 160)
+  await mouse.down()
+  await move(390, 240)
+  await r.page.keyboard.press('Escape')
+  await mouse.up()
+  await expect(hint).toContainText('3 selected')
+  await drag(r, 168, 160, 388, 210)
+  await canvas.press('r')
+  await move(70, 90)
+  await mouse.down()
+  await move(520, 285)
+  await expect(outline).toBeVisible()
+  await r.page.keyboard.press('Escape')
+  await mouse.up()
+  await expect(outline).toHaveCount(0)
+  await r.button('Undo drawing').click()
+  await expect.poll(async () => (await pixelsAt(r, [330, 180]))[0][3]).toBe(0)
+  await r.button('Redo drawing').click()
+  await expect.poll(async () => (await pixelsAt(r, [330, 180]))[0][3]).toBeGreaterThan(0)
+  await r.button('Save').click()
+  await expect(canvas).toHaveCount(0)
+  const [mark] = await r.marks(book.id)
+  const [image, ...dots] = await art(r, mark)
+  if (image.type !== 'image') throw Error('Expected an image')
+  expect(image).toMatchObject({ width: 240, height: 140 })
+  const outside = dots[3]
+  if (outside.type !== 'pen') throw Error('Expected the excluded dot')
+  // The drop event rounds the image's client coordinates to whole pixels.
+  expect(Math.abs(outside.points[0] - image.x - 180)).toBeLessThan(1.3)
+  expect(Math.abs(outside.points[1] - image.y - 106)).toBeLessThan(1.3)
+  const anchors = dots.map((dot) => {
+    if (dot.type !== 'pen') throw Error('Expected pen dots')
+    return dot.points.map((n, i) => Math.round(n - outside.points[i]))
+  })
+  expect(anchors).toEqual([
+    [120, -12],
+    [264, -12],
+    [120, 60],
+    [0, 0],
+  ])
 })
 
 test('draws straight lines and arrows, snaps live with Shift and leaves no accidental dots', async ({
@@ -825,6 +1036,58 @@ test('draws on a selected PDF area, retaining the original clipping and its anch
   await expect(r.page.locator('.note-editor > img')).toHaveAttribute('src', mark.image!)
 })
 
+test('Full access finds an existing handwritten solution and reads its image without an attachment', async ({
+  reader: r,
+}) => {
+  const book = await startNote(r)
+  await drag(r, 120, 115, 270, 165)
+  await r.button('Ink color').click()
+  await r.button('Use violet').click()
+  await drag(r, 120, 250, 220, 250)
+  await r.label('Note page number').fill('2')
+  await r.button('Save').click()
+  await expect(r.button('Read note on page 2')).toBeVisible()
+  const [original] = await r.marks(book.id)
+  expect(original.note).toBe('')
+  await r.restart()
+  await r.open(book.title)
+  await r.button('Ask Codex').click()
+  await r.button('Full access').click()
+  await r.ask('Review my handwritten solution')
+  const limited = await r.audit()
+  expect(limited.at(-3).methods).toEqual(expect.arrayContaining(['list_notes', 'read_note']))
+  expect(JSON.parse(limited.at(-1).text).notes).toEqual([])
+
+  await r.allowSpoilers()
+  await r.button('New chat').click()
+  await r.ask('Review my handwritten solution')
+  const audit = await r.audit()
+  expect(audit.at(-3)).toMatchObject({
+    type: 'question',
+    openPage: 1,
+    savedNotes: [],
+    earlierConversation: [],
+    images: 0,
+  })
+  expect(JSON.parse(audit.at(-2).text).notes).toMatchObject([{ page: 2, canvas: 'Drawing' }])
+  expect(audit.at(-2).hasImage).toBe(false)
+  expect(audit.at(-1)).toMatchObject({
+    success: true,
+    text: expect.stringContaining('violet'),
+    imageHash: createHash('sha256').update(original.canvas!.preview).digest('hex'),
+  })
+  expect(JSON.stringify(audit)).not.toContain(original.id)
+  expect(await r.marks(book.id)).toEqual([original])
+  await expect(r.button('Note saved · p. 2')).toHaveCount(0)
+
+  await r.button('Full access').click()
+  await r.ask('Review my handwritten solution')
+  const off = await r.audit()
+  expect(off.at(-3).methods).not.toContain('list_notes')
+  expect(off.at(-3).methods).not.toContain('read_note')
+  expect(off.at(-1)).toMatchObject({ success: false, hasImage: false })
+})
+
 test('Codex can revise a reader drawing after it is attached and preserves the written note', async ({
   reader: r,
 }) => {
@@ -971,4 +1234,20 @@ test('Codex creates an editable canvas, updates the same note, uses shared image
   expect(question.savedNotes[0].canvas).toContain('#6 image [650,120,160,82] crop')
   expect(question.references.some((c: { text: string }) => c.text.includes('Amplitude'))).toBe(true)
   expect(JSON.stringify(question)).not.toContain('base64')
+  await r.ask('Enlarge the plot, title and cropped picture together')
+  const [enlarged] = await r.marks(book.id)
+  expect(enlarged.id).toBe(trimmed.id)
+  expect(await art(r, enlarged)).toEqual([
+    { ...items[0], x: 100, y: 50, size: 36 },
+    { ...items[1], x: 100, y: 155, width: 630, height: 405 },
+    ...items.slice(2),
+    {
+      ...photo,
+      x: 985,
+      y: 170,
+      width: 240,
+      height: 122.6,
+      crop: { left: 0.2, top: 0, right: 1, bottom: 0.7 },
+    },
+  ])
 })

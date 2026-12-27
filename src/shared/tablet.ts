@@ -4,8 +4,12 @@ import {
   cropPicture,
   fullImage,
   inks,
+  maxCoordinate,
   maxImageLength,
   maxItems,
+  maxObjectSize,
+  maxScale,
+  minScale,
   validCanvasBox,
   validCrop,
   validStrokePoints,
@@ -17,6 +21,7 @@ import {
   type Crop,
   type Picture,
 } from './canvas'
+import { transformItems, type CanvasTransform } from './canvasTransform'
 
 export type TabletInvitation = {
   id: string
@@ -151,6 +156,7 @@ export type DrawingEdit =
   | { type: 'crop'; id: number; target: number; crop: Crop }
   | { type: 'add'; id: number; item: CanvasItem }
   | { type: 'replace'; id: number; target: number; item: CanvasItem; fields?: string[] }
+  | { type: 'transform'; id: number; targets: number[]; transform: CanvasTransform }
   | { type: 'remove'; id: number; targets: number[] }
   | { type: 'undo' | 'redo'; target: number }
 
@@ -225,14 +231,31 @@ export function readEdits(value: unknown): DrawingEdit[] {
       return { type, id, target, item: replacement, fields }
     }
     if (
-      type === 'remove' &&
-      keys === 3 &&
+      (type === 'remove' || type === 'transform') &&
       Array.isArray(targets) &&
       targets.length &&
       targets.length <= maxItems &&
       targets.every(validId)
-    )
-      return { type, id, targets }
+    ) {
+      if (type === 'remove' && keys === 3) return { type, id, targets }
+      if (type === 'transform' && keys === 4 && new Set(targets).size === targets.length) {
+        const { transform } = raw
+        const { dx, dy, scale, origin } = transform ?? {}
+        const bounded = (n: unknown, limit: number) => typeof n === 'number' && Math.abs(n) <= limit
+        if (
+          Object.keys(transform ?? {}).length === 4 &&
+          Object.keys(origin ?? {}).length === 2 &&
+          bounded(origin.x, maxCoordinate + maxObjectSize) &&
+          bounded(origin.y, maxCoordinate + maxObjectSize) &&
+          bounded(dx, maxCoordinate * 2) &&
+          bounded(dy, maxCoordinate * 2) &&
+          typeof scale === 'number' &&
+          scale >= minScale &&
+          scale <= maxScale
+        )
+          return { type, id, targets, transform }
+      }
+    }
     return invalid()
   })
 }
@@ -267,13 +290,21 @@ export class TabletDrawing {
     return copy
   }
 
-  edit(base: Scene, next: CanvasItem[], tablet: boolean): DrawingEdit {
+  edit(base: Scene, next: CanvasItem[], tablet: boolean, transform?: CanvasTransform): DrawingEdit {
     const { items, ids } = base
     const id = tablet ? -this.next : this.next
     if (next.length === items.length + 1) return { type: 'add', id, item: next[next.length - 1] }
     if (next.length < items.length) {
       const kept = new Set(next)
       return { type: 'remove', id, targets: ids.filter((_, i) => !kept.has(items[i])) }
+    }
+    // Keep an entire gesture in one patch and undo entry, even for hundreds
+    // of strokes. Crops, image bytes and plot expressions stay on each peer.
+    if (transform) {
+      checkCanvas(next)
+      const targets = ids.filter((_, i) => items[i] !== next[i])
+      if (!targets.length) return invalid()
+      return { type: 'transform', id, targets, transform }
     }
     const i = next.findIndex((item, i) => item !== items[i])
     if (i < 0) return invalid()
@@ -338,6 +369,12 @@ export class TabletDrawing {
     if (edit.type === 'add') {
       if (ids.includes(edit.id)) return invalid()
       next = { items: [...items, edit.item], ids: [...ids, edit.id] }
+    } else if (edit.type === 'transform') {
+      const targets = new Set(edit.targets)
+      const indices = ids.flatMap((id, i) => (targets.has(id) ? [i] : []))
+      const changed = transformItems(items, indices, edit.transform)
+      if (changed === items) return
+      next = { items: changed, ids }
     } else if (edit.type === 'replace' || edit.type === 'stroke' || edit.type === 'crop') {
       const index = ids.indexOf(edit.target)
       if (index === -1) return
@@ -386,7 +423,14 @@ export class TabletDrawing {
           'Keep at least one item on an existing canvas. To delete the note, use the book’s Notes panel.',
         )
     } else return invalid()
-    checkCanvas(next.items)
+    try {
+      checkCanvas(next.items)
+    } catch (error) {
+      // Another screen may have cropped, resized or moved a target to the
+      // canvas limit. Ignore a stale transform atomically, like a stale crop.
+      if (edit.type === 'transform') return
+      throw error
+    }
     this.next = Math.max(this.next, Math.abs(edit.id) + 1)
     this.undo.push({ id: edit.id, scene: this.scene })
     if (this.undo.length > 60) this.undo.shift()

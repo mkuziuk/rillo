@@ -1,4 +1,4 @@
-import { markFromClip } from './marks'
+import { markClip, markFromClip } from './marks'
 import { isMac } from '../platform'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { PointerEvent } from 'react'
@@ -112,33 +112,6 @@ export function useMarks(book: Book) {
   return { marks, put, remove, create, toggleBookmark, reflect }
 }
 export type Annotations = ReturnType<typeof useMarks>
-
-export function markClip(mark: Mark, page: number): Clip {
-  return {
-    markId: mark.id,
-    kind: mark.image || mark.canvas ? 'image' : 'text',
-    label:
-      (mark.canvas ? 'Canvas' : mark.image ? 'Image' : mark.note ? 'Note' : 'Highlight') +
-      ' · p. ' +
-      page,
-    page,
-    offset: mark.offset,
-    span: mark.span,
-    boxes: mark.boxes,
-    chapter: mark.chapter,
-    text:
-      mark.note || mark.canvas
-        ? [
-            mark.question || mark.quote,
-            mark.note && (mark.answerId ? 'Saved answer — ' : 'My note — ') + mark.note,
-            mark.canvas?.description,
-          ]
-            .filter(Boolean)
-            .join('\n')
-        : mark.quote,
-    image: mark.canvas?.preview ?? mark.image,
-  }
-}
 
 async function copyClip(clip: Clip) {
   if (!clip.image) {

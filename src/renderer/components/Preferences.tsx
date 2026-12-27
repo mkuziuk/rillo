@@ -1,6 +1,12 @@
 import { isMac, newChatShortcut, shortcutLabel } from '../platform'
 import { BookOpen, ChevronRight, Monitor, Moon, Sun } from 'lucide-react'
-import { appScaleRange, chatFontRange, defaultSettings, type Appearance } from '../../shared/model'
+import {
+  appScaleRange,
+  chatFontRange,
+  defaultSettings,
+  noteSizeRange,
+  type Appearance,
+} from '../../shared/model'
 import { useApp } from '../state'
 import { SizeControl, Modal, Row, Segment, Toggle } from './UI'
 import { useState } from 'react'
@@ -46,6 +52,28 @@ export function Preferences({
           reset={defaultSettings.appScale}
           onChange={(appScale) => configure({ appScale })}
         />
+      </Row>
+      <Row label="Note window" description="Click a percentage to reset it.">
+        <div className="note-dimension">
+          <span>Width</span>
+          <SizeControl
+            label="Note width"
+            value={settings.noteWidthPercent}
+            {...noteSizeRange}
+            unit="%"
+            onChange={(noteWidthPercent) => configure({ noteWidthPercent })}
+          />
+        </div>
+        <div className="note-dimension">
+          <span>Height</span>
+          <SizeControl
+            label="Note height"
+            value={settings.noteHeightPercent}
+            {...noteSizeRange}
+            unit="%"
+            onChange={(noteHeightPercent) => configure({ noteHeightPercent })}
+          />
+        </div>
       </Row>
       <Row
         label="Show titles and authors"

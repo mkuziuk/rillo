@@ -56,10 +56,13 @@ export const defaultReader: ReaderSettings = {
 }
 export const chatFontRange = { min: 11, max: 28 }
 export const appScaleRange = { min: 80, max: 150, step: 10 }
+export const noteSizeRange = { min: 90, max: 110, reset: 100 }
 export interface Settings {
   reader: ReaderSettings
   appearance: Appearance
   appScale: number
+  noteWidthPercent: number
+  noteHeightPercent: number
   view: View
   shelf?: { filter: string; top: number }
   sort: Sort
@@ -77,6 +80,8 @@ export const defaultSettings: Settings = {
   reader: defaultReader,
   appearance: 'light',
   appScale: 100,
+  noteWidthPercent: noteSizeRange.reset,
+  noteHeightPercent: noteSizeRange.reset,
   view: 'grid',
   sort: 'manual',
   bookSize: 1,
@@ -391,6 +396,9 @@ export type BookTool =
   | { name: 'search_book'; query: string }
   | { name: 'view_page'; page: number; area?: Box }
   | { name: 'book_contents' }
+export type NoteLookup =
+  | { name: 'list_notes'; accessId: string; page?: number; query?: string; offset: number }
+  | { name: 'read_note'; accessId: string; note: number; offset: number }
 export type WritingTool =
   | {
       name: 'add_note'
@@ -415,6 +423,7 @@ export type ToolRequest = {
   callId: string
   tool:
     | BookTool
+    | NoteLookup
     | ReferenceTool
     | WritingTool
     | { name: 'attachment'; reference: number; action: ReferenceAction }
