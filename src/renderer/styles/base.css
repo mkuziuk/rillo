@@ -612,6 +612,16 @@ kbd {
   background: var(--hover);
   color: var(--accent);
 }
+.note-dimension > span {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--sub);
+}
+.note-dimension output {
+  min-width: 38px;
+}
 .chat-size-sample {
   min-width: 44px;
   text-align: center;

@@ -32,6 +32,8 @@ To read the same column across pages, position the page and click **Lock horizon
 
 Press **⌘N** for a page note or select text and choose **Add note**. To move a page note, edit its page number and save. For PDFs, count from the first page in the file. Notes on text and images stay with the selection.
 
+In [**Settings → Note window**](note-size.webp), adjust width and height independently from 90% to 110% in 1% steps. Click either percentage to reset it to 100%. The [note window](note-window.png) fits smaller screens and remembers your choices across books on this computer. Canvas keeps its own size. [Textbook and license](credits.md#readme-demos)
+
 - Write `$x^2$` inline or `$$x^2$$` for a display equation. **Σ** wraps a selection. The result appears as you type. Notes, chats and Markdown books also accept `\(…\)` and `\[…\]`.
 - **⌘E** switches between Edit and Read. Read renders tables, lists, links, code and math. Click a display equation to enlarge it or copy its LaTeX.
 - In **Notes**, click the text to read a note, or its excerpt or page to return to the book. Saved Codex answers remain editable and keep their citations.
@@ -194,7 +196,7 @@ On Mac, Library Sync no longer uses Keychain. If you synced with Rillo 1.11.4 or
 
 If Rillo can’t save your sync settings securely, reconnect after restarting.
 
-Rillo encrypts files before upload. Providers can see sizes and timing. App scale, Codex sign-in, access controls, connected folders, tablet settings, updates and recognition caches stay local.
+Rillo encrypts files before upload. Providers can see sizes and timing. App scale, note window size, Codex sign-in, access controls, connected folders, tablet settings, updates and recognition caches stay local.
 
 **Disconnect** keeps both copies. Revoke old devices’ cloud sessions or app passwords separately. A device with files and the key can still read them. Deletions sync, and encrypted history can use cloud space. Keep an independent backup.
 

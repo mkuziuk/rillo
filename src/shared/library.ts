@@ -5,6 +5,7 @@ import {
   type Settings,
   appScaleRange,
   chatFontRange,
+  noteSizeRange,
   clamp,
   defaultSettings,
   clean,
@@ -23,6 +24,13 @@ function chatFontSize(value?: number) {
     : defaultSettings.chatFontSize
 }
 
+function notePercent(value?: number) {
+  const { min, max, reset } = noteSizeRange
+  return typeof value === 'number' && Number.isFinite(value)
+    ? clamp(Math.round(value), min, max)
+    : reset
+}
+
 // The old global default was false. Only a choice on the book should allow spoilers.
 function appSettings(saved: Partial<Settings> & { preventSpoilers?: boolean }) {
   const { preventSpoilers: _, ...settings } = saved
@@ -34,6 +42,8 @@ export function restoreSettings(settings?: Partial<Settings>): Settings {
     ...defaultSettings,
     ...appSettings(settings ?? {}),
     appScale: appScale(settings?.appScale),
+    noteWidthPercent: notePercent(settings?.noteWidthPercent),
+    noteHeightPercent: notePercent(settings?.noteHeightPercent),
     tabletWriting: settings?.tabletWriting === true,
     checkForUpdates: settings?.checkForUpdates ?? defaultSettings.checkForUpdates,
     chatFontSize: chatFontSize(settings?.chatFontSize),
@@ -52,6 +62,8 @@ export function reduceLibrary(library: Library, action: LibraryAction): Library 
     case 'settings': {
       const next = { ...settings, ...appSettings(action.settings) }
       next.appScale = appScale(next.appScale)
+      next.noteWidthPercent = notePercent(next.noteWidthPercent)
+      next.noteHeightPercent = notePercent(next.noteHeightPercent)
       next.chatFontSize = chatFontSize(next.chatFontSize)
       return { ...library, settings: next }
     }
