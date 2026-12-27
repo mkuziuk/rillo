@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebSocket } from 'ws'
 import { tabletAddresses, TabletSession } from '../src/main/tablet'
 import { cropPicture, defaultWidths, fullImage, maxStroke } from '../src/shared/canvas'
+import { transformItems, translation } from '../src/shared/canvasTransform'
 import { readEdits, readTools, TabletDrawing, type TabletEvent } from '../src/shared/tablet'
 import { keyString, newKey, readKey, seal, unseal } from '../src/shared/tabletWire'
 import { TabletConnection } from '../src/tablet/connection'
@@ -281,6 +282,64 @@ describe('tablet ink', () => {
     desktop.apply(desktop.edit(desktop.scene, [{ ...plot, x: 50, from: 2 }], false))
     desktop.apply(readEdits([change])[0])
     expect(desktop.items).toEqual([{ ...plot, x: 50, to: -2 }])
+  })
+
+  it('rebases one compact group transform onto the remaining IDs and undoes it as a unit', () => {
+    const label = { type: 'text', text: 'Δx', color: 'ink', size: 20, x: 40, y: 8 } as const
+    const stroke = { ...ink, points: [...ink.points] }
+    const desktop = new TabletDrawing([stroke, picture, label], false)
+    const tablet = desktop.fork()
+    const transform = { origin: { x: 0, y: 0 }, dx: 0, dy: 0, scale: 2 }
+    const preview = transformItems(tablet.items, [0, 1, 2], transform)
+    const edit = tablet.edit(tablet.scene, preview, true, transform)
+    expect(edit).toEqual({ type: 'transform', id: -4, targets: [1, 2, 3], transform })
+    tablet.apply(edit)
+    expect(tablet.items).toEqual(preview)
+
+    desktop.apply({ type: 'remove', id: 4, targets: [1] })
+    desktop.apply({ type: 'crop', id: 5, target: 2, crop: { ...fullImage, left: 0.25 } })
+    desktop.apply({ type: 'add', id: 6, item: stroke })
+    const before = desktop.scene
+    desktop.apply(readEdits([edit])[0])
+    expect(desktop.items).toEqual([
+      { ...picture, x: 32, width: 96, height: 128, crop: { ...fullImage, left: 0.25 } },
+      { ...label, x: 80, y: 16, size: 40 },
+      stroke,
+    ])
+    const after = desktop.scene
+    desktop.apply(desktop.history(false)!)
+    expect(desktop.scene).toBe(before)
+    desktop.apply(desktop.history(true)!)
+    expect(desktop.scene).toBe(after)
+    const move = translation(24, 8)
+    const moved = transformItems(desktop.items, [0, 1], move)
+    desktop.apply(desktop.edit(after, moved, false, move))
+    expect(desktop.items).toEqual(moved)
+    expect(desktop.items[2]).toBe(stroke)
+  })
+
+  it('rejects malformed group transforms and skips stale transforms that no longer fit', () => {
+    const transform = translation(10, -5)
+    const edit = { type: 'transform', id: -3, targets: [1, 2], transform }
+    for (const invalid of [
+      { targets: [] },
+      { targets: [1, 1] },
+      { targets: [0] },
+      { extra: 'unexpected' },
+      { transform: null },
+      { transform: { ...transform, origin: { x: 1 } } },
+      { transform: { ...transform, dx: Infinity } },
+      { transform: { ...transform, dy: '1' } },
+      { transform: { ...transform, scale: 0 } },
+      { transform: { ...transform, scale: 51 } },
+      { transform: { ...transform, extra: true } },
+    ])
+      expect(() => readEdits([{ ...edit, ...invalid }])).toThrow()
+    const desktop = new TabletDrawing([picture, { ...picture, x: 100000 }], false)
+    const before = desktop.scene
+    desktop.apply(readEdits([edit])[0])
+    expect(desktop.scene).toBe(before)
+    expect(desktop.history(false)).toBeUndefined()
   })
 
   it('keeps object identity across a simultaneous deletion, move and new stroke', () => {

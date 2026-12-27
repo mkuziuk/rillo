@@ -40,6 +40,7 @@ import { inkColor } from '../renderer/canvas/paint'
 import { CanvasBoard, tools, type CanvasControls } from '../renderer/canvas/CanvasBoard'
 import { CanvasList } from '../renderer/canvas/CanvasList'
 import { Thickness, ThicknessIcon } from '../renderer/canvas/Thickness'
+import { isSelector } from '../renderer/canvas/useGestures'
 import { TabletConnection } from './connection'
 import './pad.css'
 
@@ -154,6 +155,11 @@ function Sheet({
   )
 }
 
+const primary = tools.filter(
+  ({ id }) => id === 'select' || id === 'pen' || id === 'highlighter' || id === 'eraser',
+)
+const extra = tools.filter((t) => !primary.includes(t))
+
 function PadControls({
   tool,
   choose,
@@ -179,6 +185,7 @@ function PadControls({
   zoom,
   scale,
   fit,
+  selectionCount,
   active,
   editSelected,
   removeSelected,
@@ -191,7 +198,6 @@ function PadControls({
 }: CanvasControls) {
   const actions = useContext(ActionBar)
   const [more, setMore] = useState(false)
-  const extra = tools.slice(4)
   const Other = extra.find((t) => t.id === tool)?.icon ?? Ellipsis
   const instrument = ({ id, label, icon: Icon }: (typeof tools)[number]) => (
     <Tool
@@ -214,7 +220,7 @@ function PadControls({
     <>
       {more && <div className="dismiss-tools" onPointerDown={() => setMore(false)} />}
       <div className="bar" role="toolbar" aria-label="Drawing tools" inert={busy}>
-        {tools.slice(0, 4).map(instrument)}
+        {primary.map(instrument)}
         <div className={'extra-tools' + (more ? ' expanded' : '')}>
           {extra.map(instrument)}
           <Tool
@@ -270,6 +276,7 @@ function PadControls({
         <Tool
           label="Ink color"
           pressed={palette}
+          disabled={selectionCount > 1}
           onClick={() => {
             setMore(false)
             setPalette(!palette)
@@ -340,7 +347,7 @@ function PadControls({
           {viewLocked ? <Lock size={18} /> : <LockOpen size={18} />}
         </Tool>
       </div>
-      {(active || typing) && (
+      {(selectionCount > 0 || typing) && (
         <div className="pad-selection">
           {typing ? (
             <Tool label="Finish text" onClick={finish}>
@@ -367,7 +374,7 @@ function PadControls({
         <div className="empty">
           {tool === 'text'
             ? 'Tap to place text'
-            : tool === 'select'
+            : isSelector(tool)
               ? 'Select a drawing tool'
               : touch
                 ? 'Draw with a finger or pen'

@@ -151,7 +151,7 @@ const noteFields = {
   canvas: {
     type: 'array',
     description:
-      'Editable visual note. Up to 64 objects in back-to-front order. Start on a 960 × 540 sheet, x right and y down from the top left. Use x,y for the upper left of text, plot or image. Space elements apart. Appends by default. In update_note, set item to replace, move or remove an existing numbered object.',
+      'Editable visual note. Up to 64 edits in back-to-front order. Start on a 960 × 540 sheet, x right and y down from the top left. Use x,y for the upper left of text, plot or image. Space elements apart. Appends by default. In update_note, set item to replace, move or remove one numbered object. Use transform with targets to move or scale a group.',
     items: {
       type: 'object',
       additionalProperties: false,
@@ -159,13 +159,29 @@ const noteFields = {
       properties: {
         type: {
           type: 'string',
-          enum: ['text', 'plot', 'image', ...strokeTypes, 'crop', 'move', 'remove'],
+          enum: ['text', 'plot', 'image', ...strokeTypes, 'crop', 'move', 'transform', 'remove'],
         },
         item: {
           type: 'integer',
           description:
             'Existing object number in the saved canvas. Required for crop, move and remove.',
         },
+        targets: {
+          type: 'array',
+          items: { type: 'integer' },
+          description:
+            'For transform in update_note, list existing canvas item numbers to move or scale together. Each item can be edited only once per call.',
+        },
+        scale: {
+          type: 'number',
+          description:
+            'Uniform scale about the top left of the selected group, before moving it. Defaults to 1.',
+        },
+        dx: {
+          type: 'number',
+          description: 'Horizontal movement of the group, positive to the right.',
+        },
+        dy: { type: 'number', description: 'Vertical movement of the group, positive down.' },
         x: { type: 'number' },
         y: { type: 'number' },
         text: {

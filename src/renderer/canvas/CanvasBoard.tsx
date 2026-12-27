@@ -9,7 +9,17 @@ import {
   type ComponentType,
   type ReactNode,
 } from 'react'
-import { Eraser, Highlighter, MousePointer2, MoveUpRight, Pencil, Slash, Type } from 'lucide-react'
+import {
+  Eraser,
+  Highlighter,
+  Lasso,
+  MousePointer2,
+  MoveUpRight,
+  Pencil,
+  Slash,
+  SquareDashed,
+  Type,
+} from 'lucide-react'
 import {
   checkCanvas,
   defaultWidths,
@@ -24,6 +34,7 @@ import {
   type Plot,
   type ToolWidths,
 } from '../../shared/canvas'
+import { transformItems, translation, type CanvasTransform } from '../../shared/canvasTransform'
 import { errorMessage, type TabletTools } from '../../shared/model'
 import type { TabletDrawing, DrawingEdit, Scene } from '../../shared/tablet'
 import { cx, isTyping, useCurrent } from '../components/interactions'
@@ -33,7 +44,6 @@ import {
   font,
   hit,
   lineHeight,
-  moveBy,
   objectOverflow,
   overlaps,
   placeObject,
@@ -47,7 +57,7 @@ import {
 import { darkPaper, inkColor, paintBoard, paperInk, type Pictures } from './paint'
 import type { ThicknessControl } from './Thickness'
 import { PlotForm } from './PlotForm'
-import { localPoint, useGestures, type Instrument } from './useGestures'
+import { isSelector, localPoint, useGestures, type Instrument } from './useGestures'
 import './canvas.css'
 
 export type CanvasHandle = {
@@ -92,6 +102,7 @@ export type CanvasControls = {
   zoom: (factor: number) => void
   scale: number
   fit: () => void
+  selectionCount: number
   active?: CanvasItem
   editSelected: () => void
   removeSelected: () => void
@@ -104,6 +115,8 @@ export type CanvasControls = {
 }
 export const tools = [
   { id: 'select', icon: MousePointer2, label: 'Select and move', key: 'V' },
+  { id: 'rectangle', icon: SquareDashed, label: 'Rectangle selection', key: 'R' },
+  { id: 'lasso', icon: Lasso, label: 'Lasso selection', key: 'F' },
   { id: 'pen', icon: Pencil, label: 'Pen', key: 'P' },
   { id: 'highlighter', icon: Highlighter, label: 'Highlighter', key: 'H' },
   { id: 'eraser', icon: Eraser, label: 'Eraser', key: 'E' },
@@ -112,12 +125,15 @@ export const tools = [
   { id: 'text', icon: Type, label: 'Text box', key: 'T' },
 ] as const
 
-function hint(tool: Instrument, active: CanvasItem | undefined, empty: boolean) {
+function hint(tool: Instrument, active: CanvasItem | undefined, count: number, empty: boolean) {
+  if (count > 1) return count + ' selected · Drag to move · Corner to resize'
   if (isSegment(active)) return 'Drag either end · Shift to snap'
   if (active?.type === 'image') return 'Drag an edge to crop · Drag the corner to resize'
   if (active?.type === 'plot' || active?.type === 'text')
     return 'Double-click to edit · Drag the corner to resize'
   if (active) return 'Drag the corner to resize · Delete to remove'
+  if (tool === 'rectangle') return 'Drag a rectangle around the objects to select'
+  if (tool === 'lasso') return 'Draw around the objects to select'
   if (tool === 'line' || tool === 'arrow') return 'Shift for 45° steps · V to edit ends'
   if (tool === 'eraser') return 'Erase ink · Select other objects and press Delete'
   if (tool === 'text') return 'Click to place text'
@@ -125,6 +141,12 @@ function hint(tool: Instrument, active: CanvasItem | undefined, empty: boolean) 
   return tool === 'pen' || tool === 'highlighter'
     ? 'Shift for a straight line · Space to pan'
     : 'Space to pan · Drop or paste an image'
+}
+
+function remapSelection(selection: number[], before: Scene, after: Scene) {
+  if (!selection.length || before.ids === after.ids) return selection
+  const ids = new Set(selection.map((i) => before.ids[i]))
+  return after.ids.flatMap((id, i) => (ids.has(id) ? [i] : []))
 }
 
 export function CanvasBoard({
@@ -173,7 +195,9 @@ export function CanvasBoard({
   const redo = useRef<CanvasItem[][]>([])
   const [items, setItems] = useState(start)
   const [tool, setTool] = useState<Instrument>(items.length && !live?.tablet ? 'select' : 'pen')
-  const [selected, select] = useState(-1)
+  const [selection, setSelection] = useState<number[]>([])
+  const selected = selection.length === 1 ? selection[0] : -1
+  const select = (index: number) => setSelection(index < 0 ? [] : [index])
   const [space, setSpace] = useState(false)
   const [view, setView] = useState<View>({ x: 0, y: 0, zoom: 1 })
   const [pen, setPen] = useState<Ink>(live?.tablet?.pen ?? 'ink')
@@ -205,10 +229,10 @@ export function CanvasBoard({
   const active = items[selected]
   const selectedStroke = active && 'points' in active ? active : undefined
   const previewSize = selectedStroke ? previewWidth : undefined
-  const guidance = hint(tool, active, !items.length)
+  const guidance = hint(tool, active, selection.length, !items.length)
   useEffect(() => {
-    if (live?.tablet && active?.type === 'image') setHint(guidance)
-  }, [selected, active?.type])
+    if (live?.tablet && (active?.type === 'image' || selection.length > 1)) setHint(guidance)
+  }, [selected, active?.type, selection.length])
   const navigationHint = viewLocked
     ? `Scroll with ${touch ? 'two fingers' : 'one finger'}. Unlock to pan and zoom.`
     : touch
@@ -248,13 +272,13 @@ export function CanvasBoard({
     result(next)
     setError('')
   }
-  function commit(next: CanvasItem[]) {
+  function commit(next: CanvasItem[], transform?: CanvasTransform) {
+    if (next === now.current.items) return false
     try {
       if (live && base.current) {
-        const edit = live.drawing.edit(base.current, next, !!live.tablet)
-        const selection = base.current.ids[selected]
+        const edit = live.drawing.edit(base.current, next, !!live.tablet, transform)
         const scene = live.edit(edit)
-        if (selection !== undefined) select(scene.ids.indexOf(selection))
+        setSelection(remapSelection(selection, base.current, scene))
         base.current = scene
         change(scene.items)
         return true
@@ -271,6 +295,10 @@ export function CanvasBoard({
     trimPictures(next, undo.current, pictures.current)
     change(next)
     return true
+  }
+  function removeSelected() {
+    const removing = new Set(selection)
+    if (removing.size && commit(items.filter((_, i) => !removing.has(i)))) select(-1)
   }
   function history(forward: boolean) {
     if (previewWidth !== undefined) return
@@ -298,10 +326,10 @@ export function CanvasBoard({
     select(-1)
     focus()
   }
-  function choose(next: Instrument) {
+  function choose(next: Instrument, clear = next !== 'select' || tool === 'select') {
     closePopup()
     setTool(next)
-    select(-1)
+    if (clear) select(-1)
     setError('')
     focus()
   }
@@ -338,14 +366,14 @@ export function CanvasBoard({
     widths,
     color,
     getBoard: () => now.current,
-    selected,
+    selection,
     space,
     setView: (next) => {
       // Another finger or the pen can arrive before React paints this move.
       now.current.view = next
       setView(next)
     },
-    select,
+    select: setSelection,
     write,
     commit,
     tablet: live?.tablet ? { touch, viewLocked, hint: setHint } : undefined,
@@ -365,10 +393,10 @@ export function CanvasBoard({
   const incoming = live?.drawing.scene
   useLayoutEffect(() => {
     if (!incoming || interacting || base.current === incoming) return
-    const id = base.current?.ids[selected]
-    const before = base.current?.items
+    const previous = base.current
+    const before = previous?.items
     base.current = incoming
-    select(id === undefined ? -1 : incoming.ids.indexOf(id))
+    if (previous) setSelection(remapSelection(selection, previous, incoming))
     now.current.items = incoming.items
     setItems(incoming.items)
     // Keep a locked tablet steady unless the new clipping needs to be
@@ -416,8 +444,8 @@ export function CanvasBoard({
         return true
       }
       if (pointer.cancel()) return true
-      if (selected >= 0 || tool !== 'select') {
-        choose('select')
+      if (selection.length || tool !== 'select') {
+        choose('select', true)
         return true
       }
       return false
@@ -490,25 +518,51 @@ export function CanvasBoard({
       theme.disconnect()
     }
   }, [visible])
+  const selecting = !!pointer.outline
   useLayoutEffect(() => {
     if (!visible || !canvas.current) return
-    const scene =
-      previewSize !== undefined && selectedStroke
-        ? replaceAt(items, selected, { ...selectedStroke, size: previewSize })
-        : (pointer.preview ?? items)
+    let scene = items,
+      camera = view
+    const preview = pointer.preview
+    if (previewSize !== undefined && selectedStroke)
+      scene = replaceAt(items, selected, { ...selectedStroke, size: previewSize })
+    else if (Array.isArray(preview)) scene = preview
+    else if (preview) {
+      if (selection.length > 1 && selection.length === items.length) {
+        // Moving all the artwork can reuse its paths and measured bounds.
+        // Only the rendered ink moves. The grid and actual view stay put.
+        const { dx, dy, scale, origin } = preview
+        camera = {
+          x: view.x + (dx + origin.x * (1 - scale)) * view.zoom,
+          y: view.y + (dy + origin.y * (1 - scale)) * view.zoom,
+          zoom: view.zoom * scale,
+        }
+      } else scene = transformItems(items, selection, preview)
+    }
     const current = typing && typing.index >= 0 ? scene.filter((_, i) => i !== typing.index) : scene
     paintBoard(
       canvas.current,
-      view,
+      camera,
       current,
       pictures.current,
       dark,
-      scene[selected],
+      selecting ? [] : selection,
       scene.length > items.length ? items : undefined,
     )
-  }, [visible, items, view, selected, pointer.preview, previewSize, typing, dark, imagesReady])
+  }, [
+    visible,
+    items,
+    view,
+    selection,
+    selecting,
+    pointer.preview,
+    previewSize,
+    typing,
+    dark,
+    imagesReady,
+  ])
 
-  const widthTool = tool === 'select' || tool === 'text' ? selectedStroke?.type : tool
+  const widthTool = isSelector(tool) || tool === 'text' ? selectedStroke?.type : tool
   function changeWidth(size: number) {
     setPreviewWidth(undefined)
     if (!widthTool) return
@@ -622,22 +676,14 @@ export function CanvasBoard({
     else if (key === '0') fit()
     else if (key === '=' || key === '+') zoom(1.2)
     else if (key === '-') zoom(1 / 1.2)
-    else if (active && (key === 'backspace' || key === 'delete')) {
-      commit(items.filter((_, i) => i !== selected))
-      select(-1)
-    } else if (active && key.startsWith('arrow')) {
+    else if (selection.length && (key === 'backspace' || key === 'delete')) removeSelected()
+    else if (selection.length && key.startsWith('arrow')) {
       const step = e.shiftKey ? 10 : 1
-      commit(
-        replaceAt(
-          items,
-          selected,
-          moveBy(
-            active,
-            key === 'arrowleft' ? -step : key === 'arrowright' ? step : 0,
-            key === 'arrowup' ? -step : key === 'arrowdown' ? step : 0,
-          ),
-        ),
+      const move = translation(
+        key === 'arrowleft' ? -step : key === 'arrowright' ? step : 0,
+        key === 'arrowup' ? -step : key === 'arrowdown' ? step : 0,
       )
+      commit(transformItems(items, selection, move), selection.length > 1 ? move : undefined)
     } else if (active && key === 'enter' && active.type === 'text') write(active, selected)
     else if (active && key === 'enter' && active.type === 'plot') setPlot(selected)
     else return
@@ -701,10 +747,10 @@ export function CanvasBoard({
         aria-label="Drawing canvas"
         aria-description={
           live?.tablet
-            ? active?.type === 'image'
+            ? active?.type === 'image' || selection.length > 1
               ? guidance + ' ' + navigationHint
               : navigationHint
-            : 'V to select, P for pen, H for highlighter, E to erase, L for line, A for arrow, T for text, I for an image and G for a plot. Drag a selected image’s edge handles to crop or its round corner to resize. Hold Shift to snap angles and Space to pan. Press 0 to fit.'
+            : 'V to select, R for rectangle selection, F for freehand lasso, P for pen, H for highlighter, E to erase, L for line, A for arrow, T for text, I for an image and G for a plot. Drag a selection to move or its round corner to resize. Drag a selected image’s edge handles to crop. Hold Shift to snap angles and Space to pan. Press 0 to fit.'
         }
         style={{
           cursor: pointer.cursor,
@@ -723,8 +769,13 @@ export function CanvasBoard({
           if (!importing && !live?.paused && plot === undefined) pointer.handlers.onPointerDown(e)
         }}
         onDoubleClick={(e) => {
-          if (tool !== 'select' || live?.paused) return
+          if (!isSelector(tool) || selection.length > 1 || live?.paused) return
           const at = screenToPage(localPoint(e.currentTarget, e), view)
+          if (tool !== 'select') {
+            if (active?.type === 'text') write(at, selected)
+            else if (active?.type === 'plot') setPlot(selected)
+            return
+          }
           const index = items.findLastIndex(
             (i) => (!('points' in i) || isSegment(i)) && hit(i, at, 5 / view.zoom),
           )
@@ -732,6 +783,22 @@ export function CanvasBoard({
           else if (index < 0 || items[index].type === 'text') write(at, index)
         }}
       />
+      {pointer.outline && (
+        <svg className="canvas-outline" aria-hidden="true" color={inkColor('orange', dark)}>
+          <polygon
+            points={pointer.outline
+              .map(({ x, y }) => x * view.zoom + view.x + ',' + (y * view.zoom + view.y))
+              .join(' ')}
+            fill="currentColor"
+            fillOpacity={0.09}
+            fillRule="evenodd"
+            stroke="currentColor"
+            strokeWidth={1.5}
+            strokeDasharray="5 4"
+            strokeLinejoin="round"
+          />
+        </svg>
+      )}
       {label && labelBox && (
         <textarea
           ref={textInput}
@@ -848,13 +915,12 @@ export function CanvasBoard({
           scale: view.zoom,
           fit,
           active,
+          selectionCount: selection.length,
           editSelected: () => {
             if (active?.type === 'text') write(active, selected)
             else if (active?.type === 'plot') setPlot(selected)
           },
-          removeSelected: () => {
-            if (active && commit(items.filter((_, i) => i !== selected))) select(-1)
-          },
+          removeSelected,
           touch,
           navigationHint,
           toggleTouch: () => {
@@ -875,7 +941,13 @@ export function CanvasBoard({
           {error || (dragging ? 'Drop an image here' : 'Adding image…')}
         </div>
       ) : (
-        !live?.tablet && !typing && guidance && <span className="canvas-hint">{guidance}</span>
+        !live?.tablet &&
+        !typing &&
+        guidance && (
+          <span className="canvas-hint" aria-live="polite">
+            {guidance}
+          </span>
+        )
       )}
     </div>
   )

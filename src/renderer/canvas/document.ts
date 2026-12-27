@@ -11,6 +11,7 @@ import {
   type Picture,
   type Point,
 } from '../../shared/canvas'
+import { scaleRange, transformItems } from '../../shared/canvasTransform'
 import type { Mark } from '../../shared/model'
 import { loadImage } from '../books/media'
 import { boxFor, extent, moveBy, rounded } from './geometry'
@@ -206,7 +207,16 @@ export async function applyCanvas(
     const original = initial[index]
     if (item !== undefined && !original)
       throw new Error('Choose an item number from the existing canvas.')
-    if (change.type === 'remove') next.set(index, undefined)
+    if (change.type === 'transform') {
+      const indices = change.targets.map((n) => n - 1)
+      const group = indices.map((i) => initial[i])
+      if (group.some((item) => !item)) throw new Error('Choose items from the existing canvas.')
+      const origin = extent(group)
+      if (scaleRange(group, origin)(change.scale) !== change.scale)
+        throw new Error('Choose a scale that fits every selected canvas item.')
+      const transformed = transformItems(initial, indices, { ...change, origin })
+      for (const i of indices) next.set(i, transformed[i])
+    } else if (change.type === 'remove') next.set(index, undefined)
     else if (change.type === 'move') {
       const box = boxFor(original)
       next.set(index, moveBy(original, change.x - box.x, change.y - box.y))

@@ -518,7 +518,7 @@ dialog::backdrop {
     width: 39px;
   }
 }
-@media (max-width: 553px) {
+@media (max-width: 688px) {
   .more-tools {
     display: block;
   }

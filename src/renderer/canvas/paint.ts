@@ -70,26 +70,34 @@ export function paperInk(color: Ink, dark: boolean, overPhoto = false) {
   const hidden = dark ? color === 'black' : color === 'white'
   return inkColor(hidden && !overPhoto ? 'ink' : color, dark)
 }
-function traceStroke(ctx: Context, item: Stroke) {
-  const points = strokePath(item)
-  ctx.lineWidth = item.size
+const paths = new WeakMap<Stroke, Path2D>()
+function traceStroke(ctx: Context, item: Stroke, extra = 0) {
+  ctx.lineWidth = item.size + extra
   ctx.lineJoin = ctx.lineCap = 'round'
-  ctx.beginPath()
-  if (points.length === 2) {
-    ctx.arc(points[0], points[1], item.size / 2, 0, Math.PI * 2)
+  if (item.points.length === 2) {
+    ctx.beginPath()
+    ctx.arc(item.points[0], item.points[1], (item.size + extra) / 2, 0, Math.PI * 2)
     ctx.fill()
-  } else {
-    ctx.moveTo(points[0], points[1])
+    return
+  }
+  // The same immutable ink is traced for the selection, zoom and drag
+  // previews. Keep its curves in page space and let the canvas transform them.
+  let path = paths.get(item)
+  if (!path) {
+    const points = strokePath(item)
+    path = new Path2D()
+    path.moveTo(points[0], points[1])
     for (let i = 2; i < points.length - 2; i += 2) {
       const x = points[i],
         y = points[i + 1]
       // Short polylines (e.g. the tip of an arrow) need sharp corners.
-      if (points.length <= 12) ctx.lineTo(x, y)
-      else ctx.quadraticCurveTo(x, y, (x + points[i + 2]) / 2, (y + points[i + 3]) / 2)
+      if (points.length <= 12) path.lineTo(x, y)
+      else path.quadraticCurveTo(x, y, (x + points[i + 2]) / 2, (y + points[i + 3]) / 2)
     }
-    ctx.lineTo(points.at(-2)!, points.at(-1)!)
-    ctx.stroke()
+    path.lineTo(points.at(-2)!, points.at(-1)!)
+    paths.set(item, path)
   }
+  ctx.stroke(path)
 }
 
 function drawInk(ctx: Context, item: Stroke, dark: boolean, overPhoto: boolean) {
@@ -448,7 +456,7 @@ export function paintBoard(
   items: CanvasItem[],
   pictures: Pictures,
   dark: boolean,
-  active?: CanvasItem,
+  selection: number[],
   base?: CanvasItem[],
 ) {
   const dpr = Math.min(devicePixelRatio, 3)
@@ -526,7 +534,8 @@ export function paintBoard(
     transform(ctx)
     paint(ctx, items, pictures, dark)
   }
-  if (!active) return
+  if (!selection.length) return
+  const active = selection.length === 1 ? items[selection[0]] : undefined
   const k = 1 / view.zoom
   ctx.strokeStyle = inkColor('orange', dark)
   ctx.lineWidth = 1.3 * k
@@ -544,13 +553,33 @@ export function paintBoard(
     }
     return
   }
-  const b = boxFor(active)
+  const selected = selection.map((i) => items[i])
+  const b = active ? boxFor(active) : extent(selected)
+  if (!active) {
+    // A lasso can leave unselected objects inside the shared box. Mark
+    // just the chosen ink and object edges, without individual handles.
+    ctx.save()
+    ctx.fillStyle = ctx.strokeStyle
+    ctx.globalAlpha = 0.22
+    for (const item of selected) {
+      if ('points' in item) traceStroke(ctx, item, 4 * k)
+      else {
+        const { x, y, width, height } = boxFor(item)
+        const radius = item.type === 'plot' ? Math.min(width, height) * 0.05 : 3 * k
+        ctx.lineWidth = 2 * k
+        ctx.beginPath()
+        roundedRect(ctx, x - k, y - k, width + 2 * k, height + 2 * k, radius)
+        ctx.stroke()
+      }
+    }
+    ctx.restore()
+  }
   const corner = inset * k
   ctx.beginPath()
   roundedRect(ctx, b.x - corner, b.y - corner, b.width + 2 * corner, b.height + 2 * corner, 5 * k)
   ctx.stroke()
   handle(b.x + b.width + corner, b.y + b.height + corner)
-  if (active.type === 'image') {
+  if (active?.type === 'image') {
     // Short bars trim a single edge. The round corner still resizes the image.
     ctx.fillStyle = inkColor('orange', dark)
     ctx.strokeStyle = dark ? '#302e2c' : '#fff'
