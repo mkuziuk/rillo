@@ -685,6 +685,11 @@ async function shareDiagram(r: ReaderApp) {
     .poll(() => itemsFor(r, id))
     .toMatchObject([{ type: 'image', width: 240, height: 160 }])
   await saved(pad)
+  // Measuring the mirror during its entrance scale can move the simulated
+  // pointer outside the crop handle by the time the drag starts.
+  await r.page.locator('.tablet-mirror').evaluate(async (dialog) => {
+    await Promise.all(dialog.getAnimations().map((animation) => animation.finished))
+  })
   return { id, pad }
 }
 
