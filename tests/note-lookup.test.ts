@@ -26,6 +26,7 @@ const port = {
   pageFor: ({ page, offset }) => (offset === undefined ? page : Math.floor(offset / 100) + 1),
   locationFor: (page) => ({ page, offset: (page - 1) * 100 }),
   getPage: vi.fn(),
+  getArea: vi.fn(),
   search: vi.fn(),
 } satisfies BookPages
 

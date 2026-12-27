@@ -10,12 +10,13 @@ import type {
   TextSpan,
 } from '../../shared/model'
 import { fullImage } from '../../shared/geometry'
-import { resizeImage } from '../books/media'
+import { loadImage, resizeImage } from '../books/media'
 import type { Chapter, FlowSource } from '../books/types'
 import { useCurrent } from '../components/UI'
 import { addHighlight, findInText, noteMatch, passageExcerpt, TextIndex } from './text'
 import type { BookPages, FindOptions, Hit, ViewPort, ViewProps } from './viewer'
 import {
+  cachedArea,
   scrollEdges,
   scrollMotion,
   chapterAt,
@@ -536,6 +537,21 @@ class FlowLayout implements ViewPort {
       }
       return lo
     }
+    // Crop the actual page image sent to Codex. Reflowable books use the
+    // frozen text offset for navigation, never a fixed-page highlight box.
+    let viewed: Clip | undefined
+    const getPage = async (page: number, withImage = false) => {
+      const clip = await this.excerpt(
+        page,
+        offset(page),
+        offset(page + 1),
+        chapters,
+        style,
+        withImage,
+      )
+      if (withImage && clip.image) viewed = clip
+      return clip
+    }
     return {
       locationFor: (page) => ({ page, offset: offset(page) }),
       pageFor,
@@ -554,8 +570,14 @@ class FlowLayout implements ViewPort {
           chapter: chapterAt(chapters, location),
         }
       },
-      getPage: (page, withImage) =>
-        this.excerpt(page, offset(page), offset(page + 1), chapters, style, !!withImage),
+      getPage,
+      getArea: cachedArea(async (page, area) => {
+        const clip = viewed?.page === page ? viewed : await getPage(page, true)
+        if (!clip.image) throw new Error('No page image is available for this area.')
+        const image = await loadImage(clip.image)
+        signal.throwIfAborted()
+        return { image: resizeImage(image, 1750, 0.95, '#ffffff', area) }
+      }),
       search: (query, options = {}) =>
         this.searchText(
           query,

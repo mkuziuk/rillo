@@ -12,6 +12,7 @@ const editRequests = [
   'Apply the previous revision here',
   'Break this book in place',
 ]
+const markers = { page: 3, area: { left: 0.2, top: 0.25, right: 0.8, bottom: 0.55 } }
 let partialSent = false
 const audit = (event) => appendFileSync(process.env.RILLO_TEST_AUDIT, JSON.stringify(event) + '\n')
 // Stand in for a self-updating CLI without changing any system installation.
@@ -97,6 +98,11 @@ createInterface({ input: process.stdin })
         shell: process.argv.includes('features.shell_tool=true'),
         turnsOffShell: process.argv.includes('features.shell_tool=false'),
         methods: p.dynamicTools.map((t) => t.name),
+        areaTools: p.dynamicTools
+          .filter(
+            (t) => t.inputSchema?.properties?.area?.required?.join() === 'left,top,right,bottom',
+          )
+          .map((t) => t.name),
         drawingTools: p.dynamicTools
           .filter((t) =>
             ['plot', 'line', 'arrow', 'crop'].every((name) =>
@@ -212,6 +218,18 @@ createInterface({ input: process.stdin })
       if (question === 'Review my handwritten solution') return tool('list_notes', {})
       if (question === 'Move it to my selection')
         return tool('update_note', { note: savedNotes?.[0]?.number, reference: 1 })
+      if (question === 'Note on the tide markers') return tool('view_page', { page: markers.page })
+      if (question === 'Move to the rotated disk')
+        return tool('update_note', {
+          note: 1,
+          page: 1,
+          area: { left: 0.26, top: 0.65, right: 0.35, bottom: 0.78 },
+        })
+      if (question === 'Move to the equation block')
+        return tool('update_note', {
+          note: 1,
+          area: { left: 0, top: 0, right: 1, bottom: 0.5 },
+        })
       if (question === 'Move to an unknown heading')
         return tool('update_note', { note: 1, page: openPage, quote: 'This heading is absent' })
       if (question === 'Move to a repeated heading')
@@ -419,6 +437,10 @@ $$\underbrace{a_1 + a_2 + a_3 + a_4 + a_5 + a_6 + a_7 + a_8 + a_9 + a_{10} + a_{
           return finish('No canvas found.')
         }
         return finish(hasImage ? 'Received the saved canvas image.' : 'No image received.')
+      }
+      if (question === 'Note on the tide markers' && result.success && hasImage) {
+        if (!text.includes('Area preview')) return tool('view_page', markers)
+        return tool('add_note', { ...markers, text: '**Height** $h(t)$' })
       }
       if (question === 'Repair a plot') {
         if (!result.success && text.includes('Missing series'))

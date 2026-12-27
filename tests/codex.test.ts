@@ -283,6 +283,47 @@ describe('anchored Rillo notes', () => {
       },
     ],
   }
+  it('creates and moves area notes independently of any attached selection', () => {
+    const area = { left: 0, top: 0.25, right: 1, bottom: 0.875 }
+    const anchor = { name: 'add_note', accessId: 'access', area: { x: 0, y: 0.25, w: 1, h: 0.625 } }
+    const text = 'Compare **(2.8)** through **(2.10)** with $x^2$.'
+    expect(noteRequest({ text, area }, signed, 2)).toEqual({ ...anchor, page: 1, text })
+    expect(noteRequest({ note: 1, page: 2, area }, signed, 2, true)).toEqual({
+      ...anchor,
+      page: 2,
+      moveId: 'one',
+    })
+  })
+  it('never falls back to another anchor for invalid, ambiguous or inaccessible page areas', () => {
+    const area = { left: 0.2, top: 0.1, right: 0.8, bottom: 0.5 }
+    const note = { text: 'Keep my equations', area }
+    for (const invalid of [
+      null,
+      [],
+      {},
+      { ...area, page: 3 },
+      { ...area, top: -0.1 },
+      { ...area, right: 1.01 },
+      { ...area, left: area.right },
+      { ...area, bottom: 0 },
+      { ...area, left: '0' },
+      { ...area, bottom: NaN },
+      { ...area, right: Infinity },
+    ])
+      expect(() => noteRequest({ ...note, area: invalid }, signed, 2)).toThrow()
+    for (const extra of [
+      { reference: 1 },
+      { quote: 'Heading' },
+      { occurrence: 1 },
+      { page: 3 },
+      { page: null },
+    ]) {
+      expect(() => noteRequest({ ...note, ...extra }, signed, 2)).toThrow()
+      expect(() => noteRequest({ note: 1, area, ...extra }, signed, 2, true)).toThrow()
+    }
+    expect(() => noteRequest(note, ask, 2)).toThrow()
+    expect(() => noteRequest(note, { ...signed, allowBookSearch: false }, 2)).toThrow('lookups')
+  })
   it('anchors to the exact selected words after reflow without permitting other lookups', () => {
     expect(noteRequest({ text: 'New' }, signed, 2)).toMatchObject({ reference: 1, page: 3 })
     expect(noteRequest({ note: 1, reference: 1 }, signed, 2, true)).toEqual({

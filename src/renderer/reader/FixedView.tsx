@@ -16,8 +16,17 @@ import { fixedCanvas, fixedImage, paintTextLines, rotationStyle, safeScale } fro
 import type { FixedSource, PageSize } from '../books/types'
 import { useCurrent } from '../components/UI'
 import { addHighlight, findInText, noteMatch, passageExcerpt, TextIndex } from './text'
-import type { FindOptions, Hit, ReturnLocation, ScanProgress, ViewPort, ViewProps } from './viewer'
+import type {
+  BookPages,
+  FindOptions,
+  Hit,
+  ReturnLocation,
+  ScanProgress,
+  ViewPort,
+  ViewProps,
+} from './viewer'
 import {
+  cachedArea,
   scrollEdges,
   scrollMotion,
   chapterAt,
@@ -679,17 +688,38 @@ class FixedLayout implements ViewPort {
         rect.bottom > bounds.bottom + 1
       )
         continue
-      const rotation = sheet.geometry.rotation
-      const box = rotateBox(localBox(rect, sheet.paper.getBoundingClientRect(), page), -rotation)
-      const image = await fixedImage(this.source, page, 2050, rotation, box)
-      return { page, image, boxes: [box] }
+      const area = localBox(rect, sheet.paper.getBoundingClientRect(), page)
+      return this.pageArea(page, area, sheet.geometry.rotation)
     }
   }
-  async getPage(page: number, withImage = false): Promise<Clip> {
+  private async pageArea(page: number, area: Box, rotation: number, signal?: AbortSignal) {
+    const box = rotateBox({ ...area, page }, -rotation)
+    const image = await fixedImage(this.source, page, 2050, rotation, { crop: box, signal })
+    return { page, image, boxes: [box] }
+  }
+  snapshot(signal: AbortSignal): BookPages {
+    // Both the full image and its crops must use the orientation Codex saw,
+    // even if the reader turns the page while waiting for the reply.
+    const { rotations } = this.props()
+    return {
+      pageFor: (location) => this.pageFor(location),
+      locationFor: (page) => this.locationFor(page),
+      search: (query, options) => this.search(query, options),
+      noteAnchor: this.noteAnchor.bind(this),
+      getPage: (page, withImage) => this.getPage(page, withImage, rotations[page] ?? 0, signal),
+      getArea: cachedArea((page, area) => this.pageArea(page, area, rotations[page] ?? 0, signal)),
+    }
+  }
+  async getPage(
+    page: number,
+    withImage = false,
+    rotation = this.pageRotation(page),
+    signal?: AbortSignal,
+  ): Promise<Clip> {
     const text = await this.text(page)
     const image =
       withImage || !text.trim()
-        ? await fixedImage(this.source, page, 1750, this.pageRotation(page))
+        ? await fixedImage(this.source, page, 1750, rotation, { signal })
         : undefined
     return {
       kind: 'page',

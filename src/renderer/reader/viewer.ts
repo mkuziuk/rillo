@@ -99,14 +99,38 @@ export interface ScanProgress {
   total: number
   found: number
 }
+type AreaCapture = { image: string; boxes?: Box[] }
 export type BookPages = Pick<
   ViewPort,
   'pageFor' | 'locationFor' | 'getPage' | 'search' | 'noteAnchor'
->
+> & {
+  getArea(page: number, area: Box): Promise<AreaCapture>
+}
+
+// Keep just the last preview for this turn. Saving it should use the exact
+// pixels Codex checked, without rendering a high-resolution page twice.
+export function cachedArea(render: BookPages['getArea']): BookPages['getArea'] {
+  let last: { page: number; area: Box; result: AreaCapture } | undefined
+  return async (page, area) => {
+    if (
+      last?.page === page &&
+      last.area.x === area.x &&
+      last.area.y === area.y &&
+      last.area.w === area.w &&
+      last.area.h === area.h
+    )
+      return last.result
+    const result = await render(page, area)
+    if (!result.image.startsWith('data:image/'))
+      throw new Error('Unable to capture this page area.')
+    last = { page, area, result }
+    return result
+  }
+}
 export type ReturnLocation = Location & { scroll?: number; horizontal?: number }
 export interface ViewPort {
   finishNavigation?(): void
-  snapshot?(signal: AbortSignal, last: number): BookPages
+  snapshot(signal: AbortSignal, last: number): BookPages
   turn(direction: number): void
   go(location: Citation & ReturnLocation, hit?: TextSpan, query?: string): void
   returnLocation?(): ReturnLocation

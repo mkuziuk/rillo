@@ -93,12 +93,14 @@ function orientCanvas(source: HTMLCanvasElement, rotation: number, crop?: Box) {
   source.width = 0
   return result
 }
+type RenderOptions = { crop?: Box; signal?: AbortSignal }
+
 export async function fixedCanvas(
   source: FixedSource,
   page: number,
   edge: number,
   rotation: number,
-  { crop, signal }: { crop?: Box; signal?: AbortSignal } = {},
+  { crop, signal }: RenderOptions = {},
 ) {
   const canvas = document.createElement('canvas')
   const size = await source.size(page)
@@ -118,10 +120,10 @@ export async function fixedImage(
   page: number,
   edge = 1600,
   rotation = 0,
-  crop?: Box,
+  options: RenderOptions = {},
 ) {
-  const result = await fixedCanvas(source, page, edge, rotation, { crop })
-  const data = result.toDataURL('image/jpeg', crop ? 0.95 : 0.9)
+  const result = await fixedCanvas(source, page, edge, rotation, options)
+  const data = result.toDataURL('image/jpeg', options.crop ? 0.95 : 0.9)
   result.width = 0
   return data
 }
