@@ -325,7 +325,7 @@ export function Appearance({
   )
 }
 
-const zoomPresets = [0.75, 1.25, 1.5, 2, 3, 4]
+const zoomPresets = [0.75, 1.25, 1.5, 2]
 
 function CustomZoom({ initial, apply }: { initial: number; apply: (zoom: number) => void }) {
   const [input, setInput] = useState(String(initial))
