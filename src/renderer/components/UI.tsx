@@ -231,6 +231,7 @@ export function Modal({
   onClose,
   inert,
   className,
+  style,
   subtitle,
   initial,
   hideClose,
@@ -243,6 +244,7 @@ export function Modal({
   onClose: () => void
   inert?: boolean
   className?: string
+  style?: React.CSSProperties
   subtitle?: ReactNode
   initial?: React.RefObject<HTMLElement | null>
   hideClose?: boolean
@@ -263,6 +265,7 @@ export function Modal({
           data-rillo-overlay=""
           inert={inert}
           className={usePanelClass('modal', className)}
+          style={style}
           aria-describedby={undefined}
           onKeyDown={onKeyDown}
           onEscapeKeyDown={onEscapeKeyDown}

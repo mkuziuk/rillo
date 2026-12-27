@@ -1,5 +1,84 @@
 import { test, expect } from './app'
 
+test('remembers note width and height in 1% steps and keeps the canvas size independent', async ({
+  reader: r,
+}) => {
+  const size = () =>
+    r.page.locator('.note-editor').evaluate((node) => [node.clientWidth, node.clientHeight])
+  await r.size(1200, 980)
+  await r.pdf()
+  await r.button('Table of contents').click()
+  await r.button('Notes').click()
+  await r.button('Add page note').click()
+  expect(await size()).toEqual([704, 792])
+  await r.button('Cancel').click()
+  await r.button('Close navigation').click()
+
+  await r.button('Settings').click()
+  const wider = r.button('Increase note width')
+  const shorter = r.button('Decrease note height')
+  await wider.click()
+  await shorter.click()
+  await expect(r.label('Note width')).toHaveText('101%')
+  await expect(r.label('Note height')).toHaveText('99%')
+  for (let i = 1; i < 10; i++) {
+    await wider.click()
+    await shorter.click()
+  }
+  await expect(wider).toBeDisabled()
+  await expect(shorter).toBeDisabled()
+  await r.restart()
+  await r.size(1200, 980)
+  await r.open('The Great Gatsby')
+  await r.button('Table of contents').click()
+  await r.button('Notes').click()
+  await r.button('Add page note').click()
+  expect(await size()).toEqual([774, 713])
+  await r.button('Read').click()
+  expect(await size()).toEqual([774, 713])
+  await r.button('Canvas').click()
+  expect(await size()).toEqual([1050, 800])
+  await r.button('Edit').click()
+  expect(await size()).toEqual([774, 713])
+  await r.size(760, 540)
+  await expect.poll(size).toEqual([736, 428])
+  await expect(r.page.locator('.note-editor')).toBeInViewport({ ratio: 1 })
+  await expect(r.button('Save')).toBeInViewport()
+  await r.button('Cancel').click()
+  await r.button('Close navigation').click()
+  await r.button('Settings').click()
+  await r.button('Reset note width').click()
+  await expect(r.label('Note width')).toHaveText('100%')
+  await expect(r.label('Note height')).toHaveText('90%')
+  await r.button('Reset note height').click()
+  await expect(r.label('Note height')).toHaveText('100%')
+})
+
+test('keeps the smallest note usable at maximum app scale', async ({ reader: r }) => {
+  await r.open('Moby Dick')
+  await r.button('Settings').click()
+  await r.page.getByRole('switch', { name: 'Tablet writing' }).click()
+  for (let i = 0; i < 10; i++) {
+    await r.button('Decrease note width').click()
+    await r.button('Decrease note height').click()
+  }
+  await r.page.keyboard.press('Escape')
+  await r.button('Table of contents').click()
+  await r.button('Notes').click()
+  await r.button('Add page note').click()
+  await r.size(760, 540)
+  for (let i = 0; i < 5; i++) await r.page.keyboard.press('Control+=')
+  await expect.poll(() => r.page.evaluate(() => innerWidth)).toBe(Math.round(760 / 1.5))
+  const tools = r.page.getByRole('group', { name: 'Markdown formatting' })
+  expect(await tools.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await expect(r.button('Formula')).toBeInViewport({ ratio: 1 })
+  await expect(r.button('Write on tablet')).toBeInViewport({ ratio: 1 })
+  await r.label('Note').fill('Revisit $x^2$.')
+  await expect(r.button('Save')).toBeInViewport({ ratio: 1 })
+  await r.button('Save').click()
+  await expect(r.page.locator('.note-editor')).toHaveCount(0)
+})
+
 test('typesets the Codex partition proof in a narrow chat and keeps wide math scrollable', async ({
   reader: r,
 }) => {

@@ -56,10 +56,13 @@ export const defaultReader: ReaderSettings = {
 }
 export const chatFontRange = { min: 11, max: 28 }
 export const appScaleRange = { min: 80, max: 150, step: 10 }
+export const noteSizeRange = { min: 90, max: 110, reset: 100 }
 export interface Settings {
   reader: ReaderSettings
   appearance: Appearance
   appScale: number
+  noteWidthPercent: number
+  noteHeightPercent: number
   view: View
   shelf?: { filter: string; top: number }
   sort: Sort
@@ -77,6 +80,8 @@ export const defaultSettings: Settings = {
   reader: defaultReader,
   appearance: 'light',
   appScale: 100,
+  noteWidthPercent: noteSizeRange.reset,
+  noteHeightPercent: noteSizeRange.reset,
   view: 'grid',
   sort: 'manual',
   bookSize: 1,

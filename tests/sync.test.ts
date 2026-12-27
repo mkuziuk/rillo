@@ -76,18 +76,23 @@ describe('encrypted library handoff', () => {
       },
     }
     a.db.update({ type: 'edit', ids: [id], changes: local })
-    a.db.update({ type: 'settings', settings: { tabletWriting: true, appScale: 140 } })
+    const sizes = { appScale: 140, noteWidthPercent: 96, noteHeightPercent: 108 }
+    a.db.update({ type: 'settings', settings: { tabletWriting: true, ...sizes } })
     await a.sync()
     await b.sync()
     for (const key of Object.keys(local)) expect(b.db.book(id)).not.toHaveProperty(key)
     expect(b.db.library.settings.tabletWriting).toBe(false)
-    expect(b.db.library.settings.appScale).toBe(100)
+    expect(b.db.library.settings).toMatchObject({
+      appScale: 100,
+      noteWidthPercent: 100,
+      noteHeightPercent: 100,
+    })
     b.db.update({ type: 'edit', ids: [id], changes: { favorite: true } })
     await b.sync()
     await a.sync()
     expect(a.db.book(id)).toMatchObject({ ...local, favorite: true })
     expect(a.db.library.settings.tabletWriting).toBe(true)
-    expect(a.db.library.settings.appScale).toBe(140)
+    expect(a.db.library.settings).toMatchObject(sizes)
     expect(await remote.list('changes')).toHaveLength(2)
   })
 
