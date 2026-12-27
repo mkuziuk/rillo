@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { test, expect, type ReaderApp } from './app'
 import type { Mark } from '../../src/shared/model'
@@ -823,6 +824,58 @@ test('draws on a selected PDF area, retaining the original clipping and its anch
   await expect(r.page.getByRole('img', { name: 'Selected area' })).toHaveCount(0)
   await r.button('Show clipping').click()
   await expect(r.page.locator('.note-editor > img')).toHaveAttribute('src', mark.image!)
+})
+
+test('Full access finds an existing handwritten solution and reads its image without an attachment', async ({
+  reader: r,
+}) => {
+  const book = await startNote(r)
+  await drag(r, 120, 115, 270, 165)
+  await r.button('Ink color').click()
+  await r.button('Use violet').click()
+  await drag(r, 120, 250, 220, 250)
+  await r.label('Note page number').fill('2')
+  await r.button('Save').click()
+  await expect(r.button('Read note on page 2')).toBeVisible()
+  const [original] = await r.marks(book.id)
+  expect(original.note).toBe('')
+  await r.restart()
+  await r.open(book.title)
+  await r.button('Ask Codex').click()
+  await r.button('Full access').click()
+  await r.ask('Review my handwritten solution')
+  const limited = await r.audit()
+  expect(limited.at(-3).methods).toEqual(expect.arrayContaining(['list_notes', 'read_note']))
+  expect(JSON.parse(limited.at(-1).text).notes).toEqual([])
+
+  await r.allowSpoilers()
+  await r.button('New chat').click()
+  await r.ask('Review my handwritten solution')
+  const audit = await r.audit()
+  expect(audit.at(-3)).toMatchObject({
+    type: 'question',
+    openPage: 1,
+    savedNotes: [],
+    earlierConversation: [],
+    images: 0,
+  })
+  expect(JSON.parse(audit.at(-2).text).notes).toMatchObject([{ page: 2, canvas: 'Drawing' }])
+  expect(audit.at(-2).hasImage).toBe(false)
+  expect(audit.at(-1)).toMatchObject({
+    success: true,
+    text: expect.stringContaining('violet'),
+    imageHash: createHash('sha256').update(original.canvas!.preview).digest('hex'),
+  })
+  expect(JSON.stringify(audit)).not.toContain(original.id)
+  expect(await r.marks(book.id)).toEqual([original])
+  await expect(r.button('Note saved · p. 2')).toHaveCount(0)
+
+  await r.button('Full access').click()
+  await r.ask('Review my handwritten solution')
+  const off = await r.audit()
+  expect(off.at(-3).methods).not.toContain('list_notes')
+  expect(off.at(-3).methods).not.toContain('read_note')
+  expect(off.at(-1)).toMatchObject({ success: false, hasImage: false })
 })
 
 test('Codex can revise a reader drawing after it is attached and preserves the written note', async ({

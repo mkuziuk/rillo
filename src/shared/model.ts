@@ -391,6 +391,9 @@ export type BookTool =
   | { name: 'search_book'; query: string }
   | { name: 'view_page'; page: number }
   | { name: 'book_contents' }
+export type NoteLookup =
+  | { name: 'list_notes'; accessId: string; page?: number; query?: string; offset: number }
+  | { name: 'read_note'; accessId: string; note: number; offset: number }
 export type WritingTool =
   | {
       name: 'add_note'
@@ -414,6 +417,7 @@ export type ToolRequest = {
   callId: string
   tool:
     | BookTool
+    | NoteLookup
     | ReferenceTool
     | WritingTool
     | { name: 'attachment'; reference: number; action: ReferenceAction }

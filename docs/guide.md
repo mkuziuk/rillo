@@ -117,7 +117,9 @@ Reading, search, highlights and scan recognition work locally. Sending a questio
 
 **Full access starts off for each book.** The lock beside **+** enables it immediately and replaces any connected folder. Codex can run commands, use the network and read, change or delete files available to your account without further confirmation. Commands can bypass Rillo’s lookup limits. Files and command output may be sent to Codex. Use this only with trusted material and back up important files.
 
-With Full access, attach an existing note or ask Codex to edit one it saved in this chat. Try “Move this note to the selected heading” or “Correct this chapter in place.” Rillo checks that the edited library copy opens, keeps the initial import and offers one **Undo edit**. Page numbers and highlights can shift. Ask for a separate revision to keep both editions.
+With Full access, Codex can find and read saved notes in the open book without you attaching them. Try “Check the purple term in my handwritten solution on page 44.” An image-capable model can see the saved canvas when it reads the note. **Avoid spoilers** limits note lookups to visible and earlier pages. Turning off **Search the open book** disables page lookups but still permits note lookups with Full access.
+
+To edit a note, attach it or ask Codex to edit one it saved in this chat. Try “Move this note to the selected heading” or “Correct this chapter in place.” Rillo checks that the edited library copy opens, keeps the initial import and offers one **Undo edit**. Page numbers and highlights can shift. Ask for a separate revision to keep both editions.
 
 Click **Full access** again to stop the reply and forget permission. Completed external writes remain. Hiding chat keeps access active. Switching chats or leaving the book ends the session, and returning restores saved permissions. With Full access off, the CLI runs a temporary read-only session with the enabled reader tools.
 
