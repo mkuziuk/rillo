@@ -15,6 +15,36 @@ async function confirmBackup(r: ReaderApp) {
   await expect(r.button('Sync Now')).toBeEnabled()
 }
 
+test('keeps every sync schedule readable and selectable in dark and light mode', async ({
+  reader: r,
+}) => {
+  await mkdir(r.path('Koofr'))
+  await r.page.evaluate(async () => {
+    await window.rillo.syncAction({ type: 'folder', suggested: true })
+    await window.rillo.syncAction({ type: 'backedUp' })
+  })
+  await r.button('Settings').click()
+  await r.button('System').click()
+  await r.button('Manage Sync').click()
+  const schedule = r.label('Sync schedule')
+  for (const scheme of ['dark', 'light'] as const) {
+    await r.page.emulateMedia({ colorScheme: scheme })
+    await expect(schedule).toHaveCSS('color-scheme', scheme)
+    const dark = scheme === 'dark'
+    // Chromium paints the native popup separately from the dialog on Linux.
+    await expect(schedule).toHaveCSS(
+      'background-color',
+      dark ? 'rgb(51, 51, 49)' : 'rgb(239, 237, 233)',
+    )
+    for (const label of ['Every 5 minutes', 'Every 15 minutes', 'Hourly', 'Manual', 'Adaptive']) {
+      const option = schedule.getByRole('option', { name: label, exact: true })
+      await expect(option).toHaveCSS('color', dark ? 'rgb(244, 243, 239)' : 'rgb(39, 38, 34)')
+      await schedule.selectOption({ label })
+      await expect(schedule.locator('option:checked')).toHaveText(label)
+    }
+  }
+})
+
 test('sets up a detected folder and restores an offline library on a second computer', async ({
   reader: r,
 }) => {
