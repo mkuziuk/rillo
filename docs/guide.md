@@ -32,7 +32,9 @@ To read the same column across pages, position the page and click **Lock horizon
 
 Press **⌘N** for a page note or select text and choose **Add note**. To move a page note, edit its page number and save. For PDFs, count from the first page in the file. Notes on text and images stay with the selection.
 
-In [**Settings → Note window**](note-size.webp), adjust width and height independently from 90% to 110% in 1% steps. Click either percentage to reset it to 100%. The [note window](note-window.png) fits smaller screens and remembers your choices across books on this computer. Canvas keeps its own size. [Textbook and license](credits.md#readme-demos)
+In [**Settings → Note window**](note-size.webp), adjust width and height independently from 90% to 110% in 1% steps. Click either percentage to reset it to 100%. Rillo remembers both settings across books on this computer.
+
+The same percentages apply in [Edit](note-window.png), [Read](note-read.png) and Canvas. The window fits smaller screens and gives drawings extra width when space allows. [Watch the same note resize in Read and Canvas](note-views.webp) · [Textbook and license](credits.md#readme-demos)
 
 - Write `$x^2$` inline or `$$x^2$$` for a display equation. **Σ** wraps a selection. The result appears as you type. Notes, chats and Markdown books also accept `\(…\)` and `\[…\]`.
 - **⌘E** switches between Edit and Read. Read renders tables, lists, links, code and math. Click a display equation to enlarge it or copy its LaTeX.

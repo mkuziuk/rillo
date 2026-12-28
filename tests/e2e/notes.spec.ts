@@ -1,8 +1,6 @@
 import { test, expect } from './app'
 
-test('remembers note width and height in 1% steps and keeps the canvas size independent', async ({
-  reader: r,
-}) => {
+test('applies the saved note width and height in Edit, Read and Canvas', async ({ reader: r }) => {
   const size = () =>
     r.page.locator('.note-editor').evaluate((node) => [node.clientWidth, node.clientHeight])
   await r.size(1200, 980)
@@ -11,6 +9,9 @@ test('remembers note width and height in 1% steps and keeps the canvas size inde
   await r.button('Notes').click()
   await r.button('Add page note').click()
   expect(await size()).toEqual([704, 792])
+  await r.button('Cancel').click()
+  await r.button('Add canvas note').click()
+  expect(await size()).toEqual([1050, 800])
   await r.button('Cancel').click()
   await r.button('Close navigation').click()
 
@@ -34,14 +35,26 @@ test('remembers note width and height in 1% steps and keeps the canvas size inde
   await r.button('Notes').click()
   await r.button('Add page note').click()
   expect(await size()).toEqual([774, 713])
+  await r.label('Note').fill('Revisit $x^2$.')
   await r.button('Read').click()
   expect(await size()).toEqual([774, 713])
   await r.button('Canvas').click()
-  expect(await size()).toEqual([1050, 800])
+  expect(await size()).toEqual([1155, 720])
+  await r.page.getByRole('application', { name: 'Drawing canvas' }).click()
+  await r.button('Read').click()
+  await expect(r.button('Edit canvas')).toBeVisible()
+  expect(await size()).toEqual([1155, 720])
+  await r.button('Save').click()
+  await r.page.locator('.saved-note').click()
+  expect(await size()).toEqual([1155, 720])
   await r.button('Edit').click()
   expect(await size()).toEqual([774, 713])
   await r.size(760, 540)
   await expect.poll(size).toEqual([736, 428])
+  await r.button('Read').click()
+  expect(await size()).toEqual([736, 428])
+  await r.button('Edit canvas').click()
+  expect(await size()).toEqual([736, 428])
   await expect(r.page.locator('.note-editor')).toBeInViewport({ ratio: 1 })
   await expect(r.button('Save')).toBeInViewport()
   await r.button('Cancel').click()
@@ -73,6 +86,9 @@ test('keeps the smallest note usable at maximum app scale', async ({ reader: r }
   expect(await tools.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
   await expect(r.button('Formula')).toBeInViewport({ ratio: 1 })
   await expect(r.button('Write on tablet')).toBeInViewport({ ratio: 1 })
+  await r.button('Canvas').click()
+  await expect(r.page.getByRole('group', { name: 'Canvas tools' })).toBeInViewport({ ratio: 1 })
+  await r.button('Edit').click()
   await r.label('Note').fill('Revisit $x^2$.')
   await expect(r.button('Save')).toBeInViewport({ ratio: 1 })
   await r.button('Save').click()
