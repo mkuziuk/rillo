@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { WritingSession, noteRequest } from '../src/main/writing'
 import type { Storage } from '../src/main/storage'
 import { Codex } from '../src/main/codex'
-import type { Ask, Book, ChatEvent } from '../src/shared/model'
+import type { Ask, Book, ChatEvent, Mark } from '../src/shared/model'
 
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }))
 
@@ -77,25 +77,27 @@ function transport() {
         },
       }) + '\n',
     )
-  return { child, kill, hanging, methods, finish }
+  return { child, kill, hanging, methods, finish, stdout }
 }
 
 describe('Codex process recovery', () => {
   let cwd: string
   let codex: Codex
   let events: ChatEvent[]
+  let calls: string[]
   let server: ReturnType<typeof transport>
   beforeEach(() => {
     cwd = mkdtempSync(join(tmpdir(), 'rillo-codex-'))
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     vi.stubEnv('RILLO_CODEX', process.execPath)
     events = []
+    calls = []
     server = transport()
     vi.mocked(spawn).mockReset().mockReturnValue(server.child)
     codex = new Codex(
       cwd,
       (event) => events.push(event),
-      () => {},
+      (request) => calls.push(request.callId),
       async () => ({ height: 200, warnings: [] }),
     )
   })
@@ -134,6 +136,41 @@ describe('Codex process recovery', () => {
     expect(vi.mocked(spawn).mock.calls[1][1]).toContain('features.shell_tool=false')
     replacement.finish(1, 'Limited')
     await expect(codex.ask({ ...ask, fullAccess }, book)).rejects.toThrow('Full access is off')
+  })
+
+  it('requires the latest successful search at commit unless the reader chose the note', async () => {
+    const storage = { chats: () => [{ id: 'chat' }] } as unknown as Storage
+    const fullAccess = codex.enableWriting(
+      new WritingSession(storage, ask.bookId, 'chat', join(cwd, 'draft')),
+    )
+    const note = { page: 1, quote: '', note: 'Lecture 3' }
+    await codex.ask({ ...ask, fullAccess, notes: [note, { ...note, selected: true }] }, book)
+    let sequence = 500
+    const request = (tool: string, args: object) => {
+      const params = { threadId: 'thread-1', tool, arguments: args }
+      const index = calls.length
+      server.stdout.write(
+        JSON.stringify({ id: ++sequence, method: 'item/tool/call', params }) + '\n',
+      )
+      return calls[index]
+    }
+    const edit = (number = 1) => {
+      const id = request('update_note', { note: number, append: 'Solved' })
+      return () => codex.claimNote({ id }, { bookId: ask.bookId } as Mark)
+    }
+    const pending = edit()
+    codex.answer(request('list_notes', { page: 1 }), { text: 'Two matches' })
+    expect(pending).toThrow('list_notes')
+    expect(request('list_notes', { query: 'x'.repeat(257), exact: true })).toBeUndefined()
+    expect(edit()).toThrow('list_notes')
+    expect(edit(2)).not.toThrow()
+    const listing = request('list_notes', { query: 'Lecture' })
+    const premature = edit()
+    codex.answer(listing, { text: 'One match' })
+    expect(premature).toThrow('list_notes')
+    const current = edit()
+    expect(current).not.toThrow()
+    expect(current).toThrow('no longer active')
   })
 
   it.each(['revoke', 'close'])(

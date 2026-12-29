@@ -286,7 +286,7 @@ const makeFullAccessTools = (fields: typeof noteFields & { area?: typeof area })
       query: {
         type: 'string',
         description:
-          'Optional phrase in the text, quote, chapter or labels. With page, also match a distinctive canvas item or ink color from read_note. Handwriting is not transcribed.',
+          'Optional phrase of up to 256 characters in the text, quote, chapter or labels. With page, also match a distinctive canvas item or ink color from read_note. Handwriting is not transcribed.',
       },
       exact: {
         type: 'boolean',
@@ -630,6 +630,8 @@ type Active = {
   timer?: ReturnType<typeof setTimeout>
   toolCount: number
   noteChanges: Set<string>
+  noteSearch?: string
+  completedSearch?: string
   folder?: FolderGrant
   images?: boolean
 }
@@ -643,7 +645,7 @@ type ToolWait = {
   id: string
   timer: ReturnType<typeof setTimeout>
   reference?: boolean
-  note?: boolean
+  note?: 'direct' | { search?: string }
   edit?: { session: WritingSession; id: string }
 }
 
@@ -701,7 +703,12 @@ export class Codex {
       !this.writing?.matches(state.ask)
     )
       throw new Error('This note edit is no longer active.')
-    call.note = false
+    const note = call.note
+    call.note = undefined
+    if (note !== 'direct' && note.search !== state.noteSearch)
+      throw new Error(
+        'The search changed or failed. Run list_notes and read_note again before editing.',
+      )
     if (filter) this.writing.checkNoteChanges(state.noteChanges, target.id, filter)
   }
   // Bind publication to a live, single-use call from the confirmed session.
@@ -1197,8 +1204,14 @@ export class Codex {
     try {
       if (!session.matches(ask)) throw new Error('Full access is no longer active for this chat.')
       if (name === 'list_notes' || name === 'read_note') {
+        // Even a rejected search supersedes an inferred target. A pending
+        // tablet write can still be waiting for the pen to lift.
+        if (name === 'list_notes') state.noteSearch = callId
         const tool = noteLookup(name, args, session.grant.id, limit)
-        if (!tool) throw new Error('Choose an accessible page or note and a valid offset.')
+        if (!tool)
+          throw new Error(
+            'Choose an accessible page or note, a valid offset and at most 256 characters for a query.',
+          )
         this.event({
           id: ask.id,
           type: 'status',
@@ -1238,7 +1251,11 @@ export class Codex {
         return
       }
       if (tool.name === 'save_book_in_place') call.edit = { session, id: tool.info.id }
-      if (tool.name === 'add_note') call.note = true
+      if (tool.name === 'add_note')
+        call.note =
+          tool.note && !ask.notes?.[tool.note - 1]?.selected
+            ? { search: state.completedSearch }
+            : 'direct'
       this.useTool({ requestId: ask.id, bookId: ask.bookId, callId, tool })
     } catch (e) {
       this.answer(callId, { text: errorMessage(e), error: true })
@@ -1308,6 +1325,7 @@ export class Codex {
     if (!call) return
     clearTimeout(call.timer)
     this.calls.delete(callId)
+    if (!result.error && this.active?.noteSearch === callId) this.active.completedSearch = callId
     if (call.edit) void call.edit.session.abandon(call.edit.id).catch(() => {})
     this.respond(call.serverId, result)
   }

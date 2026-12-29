@@ -158,7 +158,7 @@ test('moves only the attached manual note and keeps it editable after a restart'
   await r.page.locator('.attach-marks button').filter({ hasText: 'Правило перехода' }).click()
   await r.ask('Move it to my selection')
   expect((await r.audit()).find((e) => e.type === 'question').savedNotes).toEqual([
-    { number: 1, page: 1, quote: '', text: note },
+    { number: 1, page: 1, quote: '', text: note, selected: true },
   ])
   await r.restart()
   await r.open(book.title)

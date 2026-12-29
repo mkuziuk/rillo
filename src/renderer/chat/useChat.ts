@@ -663,7 +663,7 @@ export function useChat(
       const request: Ask = {
         notes: notes?.map(({ mark, page }) => ({
           page,
-          selected: mark.id === choice || undefined,
+          selected: mark === selected || undefined,
           quote: mark.quote,
           note: mark.note.slice(0, 900),
           canvas: mark.canvas?.description.slice(0, 3200),
