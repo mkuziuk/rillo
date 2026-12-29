@@ -202,7 +202,7 @@ describe('page references', () => {
     expect(data.references).toEqual([
       { reference: 1, name: reply.label, kind: 'reply', text: reply.text },
     ])
-    const history = priorTurns(
+    const { history } = priorTurns(
       [
         {
           role: 'user',
@@ -254,7 +254,7 @@ describe('page references', () => {
         text: 'Explain',
       },
     ]
-    expect(priorTurns(messages, port, 2)[0].text).toBe('Explain')
+    expect(priorTurns(messages, port, 2).history[0].text).toBe('Explain')
   })
   it('validates attachment ranges and limits', () => {
     expect(pageRange('4 – 6', 8, 3).numbers).toEqual([4, 5, 6])
@@ -286,7 +286,7 @@ describe('page references', () => {
     )
     expect(withinLimit({ ...page, span: { start: 211, end: 312 } }, port, 2)).toBe(false)
     const base = { time: 1, bookId: 'b', chatId: 'c', id: 'm' }
-    const history = priorTurns(
+    const { history } = priorTurns(
       [
         { ...base, role: 'user', text: 'Question', clips: [later] },
         { ...base, role: 'assistant', text: 'Something about page three' },
@@ -336,8 +336,9 @@ describe('page references', () => {
       port,
       2,
     )
-    expect(result[0].text).toContain('limestone')
-    expect(result[0].text).not.toContain('Finale')
+    expect(result.history[0].text).toContain('limestone')
+    expect(result.history[0].text).not.toContain('Finale')
+    expect(result.source.endPage).toBe(2)
     const ctx = {
       port,
       last: 3,

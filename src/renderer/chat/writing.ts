@@ -22,7 +22,7 @@ export async function saveNote(
   access: NoteAccess,
   chapters: ReadingState['chapters'],
   put: PutNote,
-  turn: Pick<Message, 'noteSources' | 'lookups'> & { clips: Clip[] },
+  turn: Pick<Message, 'contextSource' | 'lookups'> & { clips: Clip[] },
   signal: AbortSignal,
 ) {
   const {
@@ -99,15 +99,10 @@ export async function saveNote(
       ? { ...previous, ...anchored, id: previous.id, created: previous.created }
       : anchored
   }
-  // A solution copied from a later page can become a saved-note excerpt on
-  // the next turn. Keep any range beyond the note's own sources with the edit.
+  // A note can move before its sources. Keep them with the generated text
+  // and artwork even when the current anchor covers the whole range.
   const sources = replySource(clips, turn)
-  const known = sourceEnd([{ ...mark, canvas: undefined }])
-  const added =
-    (sources.endPage ?? 0) > (known.endPage ?? 0) ||
-    (sources.endOffset ?? 0) > (known.endOffset ?? 0)
-      ? sources
-      : undefined
+  const added = sources.endOffset || (sources.endPage ?? 0) > 1 ? sources : undefined
   if (added && text !== previous?.note && (tool.text || tool.append))
     mark.answerSource = sourceEnd([mark.answerSource ?? {}, added])
   const movingClip = !tool.keepAnchor && previous?.image && previous.canvas

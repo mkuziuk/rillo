@@ -167,7 +167,7 @@ describe('Full access note lookups', () => {
       expect(withinLimit(markClip(drawing, 1), port, 2)).toBe(false)
       expect((await access([drawing]).list()).notes).toEqual([])
       const reply = { ...saved, role: 'assistant' as const, chatId: 'c', text: 'Proof', time: 1 }
-      expect(priorTurns([reply], port, 2)).toEqual([])
+      expect(priorTurns([reply], port, 2).history).toEqual([])
       expect(() => update(1)).toThrow('no longer available')
       expect((await list()).notes).toEqual([])
       expect((await read(1)).error).toBe(true)
@@ -201,10 +201,12 @@ describe('Full access note lookups', () => {
       }
       const history = [
         { ...reply, lookups: [lookup] },
-        { ...reply, noteSources: lookup.locations },
+        { ...reply, contextSource: sourceEnd(lookup.locations) },
       ]
-      expect(priorTurns(history, port, 2)).toEqual([])
-      expect(priorTurns(history, port, 3)).toHaveLength(2)
+      expect(priorTurns(history, port, 2).history).toEqual([])
+      const shared = priorTurns(history, port, 3)
+      expect(shared.history).toHaveLength(2)
+      expect(shared.source).toEqual({ endPage: 3 })
       const summary = mark('summary', { answerSource: sourceEnd(lookup.locations) })
       expect(withinLimit(markClip(summary, 1), port, 2)).toBe(false)
     }

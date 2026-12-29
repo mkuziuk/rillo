@@ -1097,7 +1097,7 @@ test('Full access reads and edits an existing handwritten solution without an at
   await r.restart()
   await r.open(book.title)
   const marks = await r.marks(book.id)
-  expect(marks).toEqual([{ ...original, note: '1. $x=2$\n2. $y=3$' }])
+  expect(marks).toEqual([{ ...original, note: '1. $x=2$\n2. $y=3$', answerSource: { endPage: 2 } }])
   expect(await art(r, marks[0])).toEqual(ink)
   await r.button('Note saved · p. 2').click()
   await expect(r.page.locator('.note-reading .katex')).toHaveCount(2)
@@ -1138,6 +1138,13 @@ for (const answer of ['Use the blue drawing on page 1', '@note2'])
       await r.button('Close navigation').click()
       await r.button('Ask Codex').click()
       await r.button('Full access').click()
+      if (answer === '@note2') {
+        await r.allowSpoilers()
+        await r.button('Add a reference').click()
+        await r.button('Add pages…').click()
+        await r.page.locator('#attach-pages').fill('2')
+        await r.button('Add to question').click()
+      }
       await r.ask('Add both solutions to my note')
       await expect(r.page.locator('.chat-answer').last()).toContainText('Which note should I edit?')
       expect(await r.marks(book.id)).toEqual(before)
@@ -1164,7 +1171,15 @@ for (const answer of ['Use the blue drawing on page 1', '@note2'])
       await r.restart()
       await r.open(book.title)
       expect(await r.marks(book.id)).toEqual(
-        before.map((m) => (m.id === chosen.id ? { ...m, note: '1. $x=2$\n2. $y=3$' } : m)),
+        before.map((m) =>
+          m.id === chosen.id
+            ? {
+                ...m,
+                note: '1. $x=2$\n2. $y=3$',
+                ...(answer === '@note2' && { answerSource: { endPage: 2 } }),
+              }
+            : m,
+        ),
       )
       expect(await art(r, chosen)).toEqual(ink)
     },

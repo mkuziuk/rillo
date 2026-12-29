@@ -373,7 +373,7 @@ export type Message = {
   revisionId?: string
   bookEditId?: string
   noteIds?: string[]
-  noteSources?: Citation[]
+  contextSource?: SourceEnd
   noteChoices?: Record<string, string>
   time: number
   model?: string
@@ -452,11 +452,16 @@ export function sourceEnd(sources: Partial<Source>[]): SourceEnd {
 // A reply can be saved as a new note or written directly into an existing one.
 export function replySource(
   clips: Clip[] = [],
-  { noteSources = [], lookups = [] }: Pick<Message, 'noteSources' | 'lookups'>,
+  {
+    contextSource,
+    lookups = [],
+    citations = [],
+  }: Pick<Message, 'contextSource' | 'lookups' | 'citations'>,
 ) {
   return sourceEnd([
     ...clips.filter(isBookClip),
-    ...noteSources,
+    contextSource ?? {},
+    ...citations,
     ...lookups.flatMap((entry) => entry.locations),
   ])
 }
@@ -468,7 +473,14 @@ export function extendsPastLimit(
   later: (location: Location) => boolean,
 ) {
   if (clip.citations?.some(later)) return true
-  const { endPage, endOffset } = sourceEnd([clip])
+  return sourcePastLimit(sourceEnd([clip]), last, boundary)
+}
+
+export function sourcePastLimit(
+  { endPage, endOffset }: SourceEnd,
+  last: number,
+  boundary: () => number | undefined,
+) {
   if (endPage && endPage > last) return true
   if (!endOffset) return false
   const limit = boundary()

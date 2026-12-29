@@ -14,7 +14,7 @@ import type {
   ReferenceFolder,
   ReferenceSource,
 } from '../../shared/model'
-import { clean, errorMessage, isBookClip, isSelectedText } from '../../shared/model'
+import { clean, errorMessage, isBookClip, isSelectedText, sourceEnd } from '../../shared/model'
 import { useApp } from '../state'
 import { useDraft } from './useDraft'
 import { useCurrent } from '../components/UI'
@@ -27,7 +27,6 @@ import {
   chosenNote,
   consultNotes,
   noteChoices,
-  noteLocation,
   notePage,
   type TurnNote,
 } from './notes'
@@ -54,7 +53,7 @@ type ActiveTurn = {
   lookups: BookLookup[]
   fullId?: string
   notes?: TurnNote[]
-  noteSources?: Message['noteSources']
+  contextSource?: Message['contextSource']
   choice?: string
   revisionId?: string
   bookEditId?: string
@@ -107,7 +106,7 @@ function replyMessage(
     revisionId: turn.revisionId,
     bookEditId: turn.bookEditId,
     noteIds: turn.noteIds,
-    noteSources: turn.noteSources,
+    contextSource: turn.contextSource,
     noteChoices: interrupted || turn.noteIds ? undefined : noteChoices(text, turn.notes),
     lookups: turn.lookups.length ? turn.lookups : undefined,
     referenceSources: turn.referenceSources.length ? turn.referenceSources : undefined,
@@ -662,7 +661,12 @@ export function useChat(
             })
             .slice(0, 12)
         : undefined
-      if (notes?.length) turn.noteSources = notes.map(({ mark, page }) => noteLocation(mark, page))
+      const { history, source } = priorTurns(context, pages, limit, app.opened?.editId)
+      turn.contextSource = sourceEnd([
+        source,
+        ...clips.filter(isBookClip),
+        ...(notes?.map(({ mark }) => mark) ?? []),
+      ])
       if (choice && !notes?.length) throw new Error('The chosen note is no longer available.')
       const selected = choice ?? (attached?.size === 1 ? attached.values().next().value : undefined)
       // The chat may know about only one of several notes in this book.
@@ -700,7 +704,7 @@ export function useChat(
         clips,
         current: reading.position,
         lastVisible: toPage,
-        history: priorTurns(context, pages, limit, app.opened?.editId),
+        history,
         contents: turn.contents,
         preventSpoilers,
         allowBookSearch: turn.sharing,

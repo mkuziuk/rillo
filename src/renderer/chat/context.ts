@@ -7,9 +7,17 @@ import type {
   Mark,
   Message,
   Model,
+  SourceEnd,
   ToolResult,
 } from '../../shared/model'
-import { clean, extendsPastLimit, isBookClip } from '../../shared/model'
+import {
+  clean,
+  extendsPastLimit,
+  isBookClip,
+  replySource,
+  sourceEnd,
+  sourcePastLimit,
+} from '../../shared/model'
 import { labelMap, labelRange } from '../../shared/pageLabels'
 import type { ReadingState, BookPages } from '../reader/viewer'
 
@@ -97,7 +105,9 @@ export function priorTurns(
   currentEdit?: string,
 ) {
   const history: (Pick<Message, 'role' | 'text'> & { saved?: string[] })[] = []
+  const sources: SourceEnd[] = []
   const hidden = (loc: Citation) => accessiblePage(loc, port, last) === undefined
+  const boundary = () => port.locationFor(last + 1).offset
   let skipAnswer = false
   for (const message of messages.slice(-20)) {
     if (message.interrupted) continue
@@ -107,10 +117,11 @@ export function priorTurns(
     } else if (
       skipAnswer ||
       message.citations?.some(hidden) ||
-      message.noteSources?.some(hidden) ||
+      (message.contextSource && sourcePastLimit(message.contextSource, last, boundary)) ||
       message.lookups?.some((entry) => entry.locations.some(hidden))
     )
       continue
+    const shared: Clip[] = []
     const refs = message.clips?.flatMap((clip) => {
       if (!withinLimit(clip, port, last)) {
         skipAnswer = true
@@ -119,6 +130,7 @@ export function priorTurns(
       if (clip.kind === 'reply') return ['[Quoted Codex reply] ' + clip.text.slice(0, 1200)]
       if (clip.kind === 'file')
         return ['[Attachment: ' + clip.label + '] ' + clip.text.slice(0, 1200)]
+      shared.push(clip)
       return ['[p. ' + port.pageFor(clip) + '] ' + (clip.text || clip.label).slice(0, 1200)]
     })
     const saved: string[] = []
@@ -132,6 +144,7 @@ export function priorTurns(
         )
       if (message.noteIds?.length) saved.push('Note saved in Rillo')
     }
+    sources.push(replySource(shared, message))
     history.push({
       ...(saved.length ? { saved } : {}),
       role: message.role,
@@ -144,7 +157,9 @@ export function priorTurns(
         .slice(0, 4000),
     })
   }
-  return history.slice(-18)
+  // A clarification can use the solution from an earlier question. Carry
+  // only the ranges of the messages and excerpts actually sent this turn.
+  return { history: history.slice(-18), source: sourceEnd(sources.slice(-18)) }
 }
 
 // Bind only bracketed page references. The page prefix distinguishes a
