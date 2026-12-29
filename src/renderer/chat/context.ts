@@ -107,6 +107,7 @@ export function priorTurns(
     } else if (
       skipAnswer ||
       message.citations?.some(hidden) ||
+      message.noteSources?.some(hidden) ||
       message.lookups?.some((entry) => entry.locations.some(hidden))
     )
       continue

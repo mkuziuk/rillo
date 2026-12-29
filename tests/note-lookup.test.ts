@@ -64,6 +64,8 @@ describe('Full access note lookups', () => {
     expect(() => noteText(before, { append: 'x=2' })).toThrow('30,000')
     const note = before + '\n\n$x=2$'
     expect(noteText(note, { find: '$x=2$', text: '$x=4$' })).toBe(before + '\n\n$x=4$')
+    expect(noteText('Draft\n', { find: 'Draft', text: '' })).toBe('')
+    expect(noteText('  Draft\n', { find: 'Draft', text: 'Proof' })).toBe('  Proof\n')
     expect(() => noteText(note, { find: '2', text: '42' })).toThrow('30,000')
     for (const find of ['missing', 'aa'])
       expect(() => noteText(note, { find, text: 'x' })).toThrow('exactly once')
@@ -129,7 +131,7 @@ describe('Full access note lookups', () => {
     const { ctx, list, read } = access(marks)
     expect((await list()).notes).toMatchObject([{ number: 1, page: 2, text: 'Solution visible' }])
     expect(ctx.record).toHaveBeenCalledWith(
-      expect.objectContaining({ locations: [{ page: 2, offset: 190 }] }),
+      expect.objectContaining({ locations: [expect.objectContaining({ page: 2, offset: 190 })] }),
     )
     expect((await read(1)).text).toContain('Solution visible')
     expect((await read(2)).error).toBe(true)
@@ -159,6 +161,36 @@ describe('Full access note lookups', () => {
       expect((await list()).notes).toHaveLength(1)
       expect((await read(1)).text).toContain('Solution answer')
       expect(update(1)).toBe(saved)
+    }
+  })
+
+  it('checks every result on a page when sharing a previous reply after tightening the limit', async () => {
+    const saved = mark('answer', {
+      canvas: { ...canvas, items: [{ type: 'pen', points: [1, 2, 3, 4], color: 'ink', size: 2 }] },
+      citations: [{ page: 1, boxes: [{ page: 3, x: 0, y: 0, w: 1, h: 1 }] }],
+    })
+    const { ctx, list, read } = access([mark('plain'), saved])
+    ctx.last = 3
+    await list()
+    await read(2)
+    await read(2, 0, 1)
+    const { calls } = ctx.record.mock
+    expect(calls).toHaveLength(3)
+    for (const [lookup] of calls) {
+      expect(lookup.locations).toHaveLength(1)
+      const reply = {
+        ...mark('m'),
+        role: 'assistant' as const,
+        chatId: 'c',
+        text: 'Proof',
+        time: 1,
+      }
+      const history = [
+        { ...reply, lookups: [lookup] },
+        { ...reply, noteSources: lookup.locations },
+      ]
+      expect(priorTurns(history, port, 2)).toEqual([])
+      expect(priorTurns(history, port, 3)).toHaveLength(2)
     }
   })
 

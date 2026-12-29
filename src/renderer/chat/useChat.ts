@@ -22,7 +22,14 @@ import { useUpdates } from '../components/UpdateCenter'
 import type { BookPages, ReadingState, ViewPort } from '../reader/viewer'
 import { bookPageLimits } from '../reader/viewer'
 import { saveInPlace, saveNote, saveRevision, type PutNote } from './writing'
-import { chosenNote, consultNotes, noteChoices, notePage, type TurnNote } from './notes'
+import {
+  chosenNote,
+  consultNotes,
+  noteChoices,
+  noteLocation,
+  notePage,
+  type TurnNote,
+} from './notes'
 import { consultReference } from './reference'
 import { streamBlocks } from './stream'
 import { visualLayout } from './ChatVisual'
@@ -46,6 +53,7 @@ type ActiveTurn = {
   lookups: BookLookup[]
   fullId?: string
   notes?: TurnNote[]
+  noteSources?: Message['noteSources']
   choice?: string
   revisionId?: string
   bookEditId?: string
@@ -98,6 +106,7 @@ function replyMessage(
     revisionId: turn.revisionId,
     bookEditId: turn.bookEditId,
     noteIds: turn.noteIds,
+    noteSources: turn.noteSources,
     noteChoices: interrupted || turn.noteIds ? undefined : noteChoices(text, turn.notes),
     lookups: turn.lookups.length ? turn.lookups : undefined,
     referenceSources: turn.referenceSources.length ? turn.referenceSources : undefined,
@@ -647,6 +656,7 @@ export function useChat(
             .slice(0, 12)
         : undefined
       const attached = notes?.filter(({ mark }) => clips.some((clip) => clip.markId === mark.id))
+      if (notes?.length) turn.noteSources = notes.map(({ mark, page }) => noteLocation(mark, page))
       if (choice && !notes?.length) throw new Error('The chosen note is no longer available.')
       const selected = choice
         ? notes?.[0].mark

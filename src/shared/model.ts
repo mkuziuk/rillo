@@ -332,10 +332,11 @@ export interface Citation extends Location {
   boxes?: Box[]
   query?: string
 }
+export type NoteLocation = Citation & Pick<Mark, 'citations'>
 export type BookLookup = {
   kind: 'search' | 'visual' | 'text' | 'contents'
   query?: string
-  locations: Citation[]
+  locations: NoteLocation[]
 }
 export type ChatDraft = { text: string; sharePage: boolean; options?: ChatOptions }
 export type ReferenceFolder = { remembered?: boolean; id: string; name: string; chatId: string }
@@ -370,6 +371,7 @@ export type Message = {
   revisionId?: string
   bookEditId?: string
   noteIds?: string[]
+  noteSources?: NoteLocation[]
   noteChoices?: Record<string, string>
   time: number
   model?: string

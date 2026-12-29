@@ -1644,6 +1644,15 @@ for (const action of [
           blue ? [{ type: 'pen', color: 'rose' }] : [{ type: 'pen' }, { type: 'pen' }],
         )
         expect(await r.marks(id)).toMatchObject([{ id: before.id, note: before.note }])
+        if (mixed) {
+          await r.ask('Add both solutions to my note')
+          await tool(pad, 'Undo drawing').click()
+          await saved(pad)
+          expect(await itemsFor(r, id)).toMatchObject([{ color: 'blue' }, { color: 'rose' }])
+          expect(await r.marks(id)).toMatchObject([
+            { id: before.id, note: 'Lecture 3\n\n1. $x=2$\n2. $y=3$' },
+          ])
+        }
       }
     },
   )

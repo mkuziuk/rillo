@@ -1,8 +1,8 @@
 import type {
   BookLookup,
-  Citation,
   Mark,
   NoteFilter,
+  NoteLocation,
   NoteLookup,
   ToolResult,
   WritingTool,
@@ -87,7 +87,7 @@ export function noteText(
   // Match the live editor, including corrections to longer saved answers.
   if (next.length > Math.max(30000, previous.length))
     throw new Error('Keep the note within 30,000 characters or shorten the existing text.')
-  return next
+  return next.trim() ? next : ''
 }
 
 export function noteForUpdate(
@@ -151,6 +151,21 @@ type Lookup = NoteAccess & {
   record: (entry: BookLookup) => void
 }
 
+// Keep a single link per page, but check every range if the reader later
+// narrows the spoiler limit. Never copy a note's text or image into history.
+export function noteLocation(
+  { offset, span, boxes, citations }: Mark,
+  page: number,
+  samePage?: NoteLocation,
+): NoteLocation {
+  const anchor = { page, offset, span, boxes }
+  if (!samePage) return { ...anchor, citations }
+  return {
+    ...samePage,
+    citations: [...(samePage.citations ?? []), anchor, ...(citations ?? [])],
+  }
+}
+
 async function canvasDetails(mark: Mark, target?: TurnNote) {
   if (target?.original === mark && target.details) return target.details
   const { describeCanvas, readCanvas } = await import('../canvas/document')
@@ -180,7 +195,7 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
         return { text: 'Choose a current canvas item.', error: true }
       target.inspected ??= new Set()
       target.inspected.add(tool.item)
-      ctx.record({ kind: 'text', locations: [{ page, offset: mark.offset }] })
+      ctx.record({ kind: 'text', locations: [noteLocation(mark, page)] })
       return { text: header + '\n' + item }
     }
     const details =
@@ -209,7 +224,7 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
     const hint = clip.image && !images ? ' · Image requires an image-capable model' : ''
     ctx.record({
       kind: image ? 'visual' : 'text',
-      locations: [{ page, offset: mark.offset }],
+      locations: [noteLocation(mark, page)],
     })
     return {
       text: header + hint + more + count + '\n' + clip.text.slice(offset, end),
@@ -233,7 +248,7 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
   )
     throw new Error('Notes or filters changed. Restart list_notes without an offset.')
   const results = []
-  const locations = new Map<number, Citation>()
+  const locations = new Map<number, NoteLocation>()
   let matched = 0
   let length = 0
   let nextOffset: number | undefined
@@ -265,7 +280,7 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
       break
     }
     results.push({ hit: mark, byCanvas: match.byCanvas, summary })
-    if (!locations.has(page)) locations.set(page, { page, offset: mark.offset })
+    locations.set(page, noteLocation(mark, page, locations.get(page)))
   }
   // Publish only a completed list. A failed search must not leave a
   // guessable number or make a prior chat note look like the only match.

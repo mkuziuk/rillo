@@ -341,8 +341,6 @@ export class SharedNote {
         (mark.canvas?.key ?? null) === revision
       if (
         textOnly &&
-        // An edit identified by ink must wait for a pending erasure to finish.
-        !call?.canvasKey &&
         !canvasOnly(this.mark) &&
         !canvasOnly(mark) &&
         // In a reflowed book the same text offset can appear on another page.
@@ -351,13 +349,20 @@ export class SharedNote {
         (mark.offset !== undefined || this.mark.page === mark.page)
       ) {
         const { id, note, color } = mark
-        this.mark = await window.rillo.changeTablet(
-          this.id,
-          { type: 'text', id, note, color },
-          call,
-        )
-        this.drafts.delete(id)
-        this.book().reflect(id, this.mark)
+        // Drain an erasure before checking the identifying ink. Replacing
+        // the page for a private text edit would also reset drawing Undo.
+        if (call?.canvasKey) await window.rillo.pauseTablet(this.id, true)
+        try {
+          this.mark = await window.rillo.changeTablet(
+            this.id,
+            { type: 'text', id, note, color },
+            call,
+          )
+          this.drafts.delete(id)
+          this.book().reflect(id, this.mark)
+        } finally {
+          if (call?.canvasKey && !this.closed) await window.rillo.pauseTablet(this.id, false)
+        }
         return
       }
       const page = this.book().pageFor(mark)
