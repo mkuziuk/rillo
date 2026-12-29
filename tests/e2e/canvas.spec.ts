@@ -1100,6 +1100,14 @@ test('Full access reads and edits an existing handwritten solution without an at
   await expect(r.page.locator('.note-reading .katex')).toHaveCount(2)
   await r.button('Done').click()
 
+  await r.button('New chat').click()
+  await r.ask('Make my violet stroke blue')
+  await r.restart()
+  await r.open(book.title)
+  const [changed] = await r.marks(book.id)
+  expect(changed).toMatchObject({ id: original.id, page: 2, note: marks[0].note })
+  expect(await art(r, changed)).toEqual([ink[0], { ...ink[1], color: 'blue' }])
+
   await r.button('Full access').click()
   await r.ask('Review my handwritten solution')
   const off = await r.audit()

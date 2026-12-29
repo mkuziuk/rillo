@@ -6,9 +6,11 @@ import {
   highlightColors,
   isBookClip,
   isSelectedText,
+  noteMatch,
   type Ask,
   type Box,
   type FullAccess,
+  type NoteCall,
   type WritingTool,
   type HighlightColor,
 } from '../shared/model'
@@ -43,6 +45,26 @@ export class WritingSession {
       this.grant.chatId === ask.fullAccess.chatId &&
       this.storage.chats(this.bookId).some((chat) => chat.id === this.grant.chatId)
     )
+  }
+
+  // Check only rows saved since the search. Use the current revision, including
+  // any strokes or labels beyond the compact summary sent to the reader.
+  checkNoteChanges(ids: Set<string>, target: string, filter: NonNullable<NoteCall['filter']>) {
+    for (const id of ids) {
+      if (id === target) continue
+      const mark = this.storage.mark(this.bookId, id)
+      if (!mark) continue
+      let page = mark.page
+      if (mark.offset !== undefined && filter.end !== undefined) {
+        if (mark.offset < (filter.start ?? 0) || mark.offset >= filter.end) continue
+        page = filter.page ?? page
+      } else if (page > filter.last) continue
+      let match = noteMatch(mark, filter, page)
+      if (match === 'expand' && mark.canvas)
+        match = noteMatch(mark, filter, page, this.storage.canvas(this.bookId, id, mark.canvas.key))
+      if (match)
+        throw new Error('Notes changed. Run list_notes and read_note again before editing.')
+    }
   }
 
   private async copy(previous: Promise<string> | undefined, fromRevision: boolean) {

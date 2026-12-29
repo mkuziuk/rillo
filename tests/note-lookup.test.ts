@@ -220,6 +220,47 @@ describe('Full access note lookups', () => {
     expect(() => update(1)).toThrow('list_notes')
   })
 
+  it('requires a new inspection when a repeated page lookup sees new ink', async () => {
+    const drawing = mark('a', { note: '', canvas })
+    const { ctx, list, read, update } = access([drawing])
+    await list({ page: 1 })
+    await read(1)
+    ctx.marks = [{ ...drawing, canvas: { ...canvas, key: 'rose', description: 'rose pen' } }]
+    await list({ page: 1 })
+    expect(() => update(1)).toThrow('changed')
+    await read(1)
+    expect(update(1)).toBe(ctx.marks[0])
+  })
+
+  it('checks late strokes before treating a changed dense canvas as a second match', async () => {
+    const items: CanvasItem[] = Array.from({ length: 500 }, (_, i) => ({
+      type: 'pen',
+      points: [50, i, 80, i + 1],
+      size: 3.2,
+      color: 'ink',
+    }))
+    const first = mark('first', { note: 'Lecture 3 in blue' })
+    const dense = (key: string) =>
+      mark('second', {
+        note: '',
+        canvas: { ...canvas, key, description: 'x'.repeat(12000), items: [...items] },
+      })
+    const { ctx, list, read, update } = access([first, dense('before')])
+    await list({ page: 1, query: 'blue' })
+    await read(1)
+    items.push({ type: 'pen', points: [1, 1, 2, 2], size: 3.2, color: 'rose' })
+    ctx.marks = [first, dense('unrelated')]
+    expect(update(1)).toBe(first)
+    items.push({ type: 'pen', points: [2, 2, 3, 3], size: 3.2, color: 'blue' })
+    ctx.marks = [first, dense('matching')]
+    expect(() => update(1)).toThrow('list_notes')
+    expect((await list({ page: 1, query: 'blue' })).notes[1].matchingItems).toEqual([502])
+    await read(2)
+    const box = (await read(2, 0, 502)).text.split('\n').at(-1)
+    expect(box).toContain('#502 pen')
+    expect((await list({ page: 1, query: box })).notes).toMatchObject([{ number: 2 }])
+  })
+
   it('resolves edits only to supplied or inspected notes, even if a tablet reorders them', async () => {
     const saved = mark('previous')
     const drawing = mark('drawing', { canvas })

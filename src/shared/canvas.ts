@@ -56,6 +56,76 @@ export type CanvasNote = {
   items?: CanvasItem[]
 }
 
+// Painting, hit testing and exported bounds all use the same arrowhead.
+// Trace back through the tip to keep the entire shape a single open path.
+export function strokePath(item: Stroke): number[] {
+  if (item.type !== 'arrow') return item.points
+  const [x1, y1, x2, y2] = item.points
+  const dx = x2 - x1,
+    dy = y2 - y1
+  const length = Math.hypot(dx, dy)
+  if (!length) return item.points
+  const scale = Math.min(0.48, Math.max(10, item.size * 5.25) / length)
+  const x = dx * scale,
+    y = dy * scale
+  return [x1, y1, x2, y2, x2 - x - y / 2, y2 - y + x / 2, x2, y2, x2 - x + y / 2, y2 - y - x / 2]
+}
+
+export function strokeBounds(item: Stroke): Rect {
+  const points = strokePath(item)
+  let x = Infinity,
+    y = Infinity,
+    right = -Infinity,
+    bottom = -Infinity
+  for (let i = 0; i < points.length; i += 2) {
+    x = Math.min(x, points[i])
+    y = Math.min(y, points[i + 1])
+    right = Math.max(right, points[i])
+    bottom = Math.max(bottom, points[i + 1])
+  }
+  const pad = item.size / 2
+  return { x: x - pad, y: y - pad, width: right - x + item.size, height: bottom - y + item.size }
+}
+
+// Search and inspection use the same coordinates. Text widths depend on
+// the renderer's fonts, so only the label's origin is used in a search.
+export function describeCanvas(items: CanvasItem[], bounds?: (item: CanvasItem) => Rect) {
+  const labels: string[] = []
+  const parts: string[] = []
+  for (const [i, item] of items.entries()) {
+    const b = bounds?.(item) ?? ('points' in item ? strokeBounds(item) : item)
+    const coords = 'width' in b ? [b.x, b.y, b.width, b.height] : [b.x, b.y]
+    const box = coords.map(Math.round).join(',')
+    const title =
+      item.type === 'text'
+        ? item.text
+        : item.type === 'plot'
+          ? 'y = ' + item.expression.replace(/^\s*y\s*=\s*/i, '')
+          : ''
+    if (title) labels.push(title)
+    parts.push(
+      '#' +
+        (i + 1) +
+        ' ' +
+        item.type +
+        ' [' +
+        box +
+        ']' +
+        ('color' in item ? ' ' + item.color : '') +
+        ('size' in item ? ' size ' + item.size : '') +
+        (isSegment(item) ? ' points [' + item.points.join(',') + ']' : '') +
+        (item.type === 'image' && item.crop ? ' crop ' + JSON.stringify(item.crop) : '') +
+        (title ? ' ' + title : '') +
+        (item.type === 'plot' ? ' for x in [' + item.from + ',' + item.to + ']' : ''),
+    )
+  }
+  return {
+    label: labels.join(' · '),
+    parts,
+    description: 'Canvas items [x,y,width,height]\n' + parts.join('\n'),
+  }
+}
+
 export const maxItems = 1000
 export const maxImages = 16
 export const maxStroke = 8192
@@ -184,6 +254,7 @@ export type CanvasEdit = { item?: number } & (
   | Plot
   | (Point & { type: 'image'; reference: number; width: number; crop?: Crop })
   | { type: 'crop'; item: number; crop: Crop }
+  | { type: 'style'; item: number; color?: Ink; size?: number }
   | (Point & { type: 'move' })
   | { type: 'transform'; targets: number[]; scale: number; dx: number; dy: number }
   | { type: 'remove' }
@@ -235,6 +306,19 @@ export function canvasEdits(value: unknown, update: boolean, images: boolean[]):
     }
     if (type === 'remove' && item) {
       edits.push({ type, item })
+      continue
+    }
+    if (type === 'style') {
+      const { color, size } = raw
+      if (
+        !item ||
+        points !== undefined ||
+        (color === undefined && size === undefined) ||
+        (color !== undefined && !inks.includes(color)) ||
+        (size !== undefined && !validStrokeSize(size))
+      )
+        throw new Error('Choose a stroke and specify its ink color or width.')
+      edits.push({ type, item, color, size })
       continue
     }
     if (!strokeTypes.includes(type) && (!coordinate(x) || !coordinate(y)))

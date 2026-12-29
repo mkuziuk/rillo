@@ -1,4 +1,10 @@
-import type { CanvasNote, CanvasEdit, Ink, ToolWidths } from './canvas'
+import {
+  describeCanvas,
+  type CanvasNote,
+  type CanvasEdit,
+  type Ink,
+  type ToolWidths,
+} from './canvas'
 
 export type PageMode = 'single' | 'spread' | 'scroll'
 export type Paper = 'paper' | 'cream' | 'white' | 'mist' | 'dusk' | 'night'
@@ -407,8 +413,13 @@ export type NoteCall = {
 }
 
 // Use the same candidate test for the initial list and concurrent saves.
-// Only the reader can expand a truncated description from editable vectors.
-export function noteMatch(mark: Mark, filter: NoteFilter, page: number) {
+// A truncated summary alone cannot establish either a match or a miss.
+export function noteMatch(
+  mark: Mark,
+  filter: NoteFilter,
+  page: number,
+  items = mark.canvas?.items,
+) {
   if (mark.type === 'bookmark' || (!mark.note && !mark.canvas)) return
   if (filter.page && filter.page !== page) return
   if (filter.color && filter.color !== mark.color) return
@@ -423,8 +434,23 @@ export function noteMatch(mark: Mark, filter: NoteFilter, page: number) {
     c &&
     (c.label.length === 2000 ||
       ((filter.page || matches(c.label)) && c.description.length === 12000))
-  if (byCanvas && !expand && !matches(c?.label) && !(filter.page && matches(c?.description))) return
-  return { byCanvas, expand }
+  if (expand && !items) return 'expand' as const
+  const full = expand && items ? describeCanvas(items) : undefined
+  if (
+    byCanvas &&
+    !matches(c?.label) &&
+    !matches(full?.label) &&
+    !(filter.page && (matches(c?.description) || matches(full?.description)))
+  )
+    return
+  const matchingItems: number[] = []
+  if (full) {
+    for (const [i, part] of full.parts.entries()) {
+      if (matches(part)) matchingItems.push(i + 1)
+      if (matchingItems.length === 10) break
+    }
+  }
+  return { byCanvas, matchingItems: matchingItems.length ? matchingItems : undefined }
 }
 export type WritingTool =
   | {

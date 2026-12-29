@@ -16,6 +16,7 @@ const markers = { page: 3, area: { left: 0.2, top: 0.25, right: 0.8, bottom: 0.5
 const solutions = '1. $x=2$\n2. $y=3$'
 const noteEdits = new Map([
   ['Add both solutions to my handwritten note', { append: solutions }],
+  ['Make my violet stroke blue', { canvas: [{ type: 'style', item: 2, color: 'blue' }] }],
   ['Add both solutions to my note', { append: solutions }],
   ['Use the blue drawing on page 1', { append: solutions }],
   ['@note2', { append: solutions }],

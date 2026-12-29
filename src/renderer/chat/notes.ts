@@ -105,11 +105,15 @@ export function noteForUpdate(
     found &&
     found !== 'chosen' &&
     (!sameNote(mark, found.hit) ||
-      (found.byCanvas && mark.canvas?.key !== found.hit.canvas?.key) ||
+      (found.byCanvas &&
+        (mark.canvas?.key !== found.hit.canvas?.key ||
+          mark.canvas?.key !== original.canvas?.key)) ||
       ctx.marks.some((m) => {
         if (m.id === mark.id || found.known.has(m)) return false
         const page = notePage(m, ctx.bookId, ctx.port, ctx.last)
-        return page && noteMatch(m, found.filter, page)
+        const match = page && noteMatch(m, found.filter, page)
+        // The commit check can read vectors omitted from the live marks list.
+        return match && match !== 'expand'
       }))
   )
     throw new Error('Notes changed. Run list_notes and read_note again before editing.')
@@ -212,31 +216,12 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
   for (const mark of marks) {
     const page = notePage(mark, bookId, port, last)
     if (!page) continue
-    const match = noteMatch(mark, filter, page)
-    if (!match) continue
-    // Two drawings can have the same default label. Let a page-specific
-    // search match visible object details without loading every canvas.
-    let matchingItems: number[] | undefined
-    if (match.expand && filter.query) {
-      const needle = filter.query
-      const matches = (text: string) => text.toLowerCase().includes(needle)
-      const full = await canvasDetails(
-        mark,
-        ctx.notes.find((n) => n.id === mark.id),
-      )
-      if (
-        match.byCanvas &&
-        !matches(mark.canvas!.label) &&
-        !matches(full.label) &&
-        !(filter.page && matches(full.description))
-      )
-        continue
-      matchingItems = []
-      for (const [i, part] of full.parts.entries()) {
-        if (matches(part)) matchingItems.push(i + 1)
-        if (matchingItems.length === 10) break
-      }
+    let match = noteMatch(mark, filter, page)
+    if (match === 'expand') {
+      const { readCanvas } = await import('../canvas/document')
+      match = noteMatch(mark, filter, page, await readCanvas(mark))
     }
+    if (!match || match === 'expand') continue
     if (matched++ < offset) continue
     const summary = {
       page,
@@ -245,7 +230,7 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
       quote: (mark.question || mark.quote).slice(0, 160),
       text: mark.note.slice(0, 240),
       canvas: mark.canvas?.label.slice(0, 120),
-      matchingItems: matchingItems?.length ? matchingItems : undefined,
+      matchingItems: match.matchingItems,
       clipping: mark.image ? true : undefined,
     }
     // Escaped strings must still fit in the CLI's 26,000-character response.

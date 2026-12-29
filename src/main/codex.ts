@@ -22,13 +22,7 @@ import type {
   ToolRequest,
   ToolResult,
 } from '../shared/model'
-import {
-  errorMessage,
-  highlightColors,
-  isBookClip,
-  isSelectedText,
-  noteMatch,
-} from '../shared/model'
+import { errorMessage, highlightColors, isBookClip, isSelectedText } from '../shared/model'
 
 const disabled = [
   'apps',
@@ -184,12 +178,22 @@ const noteFields = {
       properties: {
         type: {
           type: 'string',
-          enum: ['text', 'plot', 'image', ...strokeTypes, 'crop', 'move', 'transform', 'remove'],
+          enum: [
+            'text',
+            'plot',
+            'image',
+            ...strokeTypes,
+            'crop',
+            'move',
+            'transform',
+            'remove',
+            'style',
+          ],
         },
         item: {
           type: 'integer',
           description:
-            'Existing object number in the saved canvas. Required for crop, move and remove.',
+            'Existing object number. Required for crop, move, remove and style. Use style to change a stroke’s color or size without redrawing its path.',
         },
         targets: {
           type: 'array',
@@ -625,7 +629,7 @@ type Active = {
   visuals: TurnVisuals
   timer?: ReturnType<typeof setTimeout>
   toolCount: number
-  noteChanges?: Map<string, Mark>
+  noteChanges?: Set<string>
   folder?: FolderGrant
   images?: boolean
 }
@@ -639,7 +643,7 @@ type ToolWait = {
   id: string
   timer: ReturnType<typeof setTimeout>
   reference?: boolean
-  note?: Map<string, Mark>
+  note?: Set<string>
   edit?: { session: WritingSession; id: string }
 }
 
@@ -683,8 +687,8 @@ export class Codex {
   // tablet finishes a stroke. Pending writes keep their own search window.
   markSaved(mark: Mark) {
     if (mark.bookId !== this.active?.ask.bookId) return
-    this.active.noteChanges?.set(mark.id, mark)
-    for (const call of this.calls.values()) call.note?.set(mark.id, mark)
+    this.active.noteChanges?.add(mark.id)
+    for (const call of this.calls.values()) call.note?.add(mark.id)
   }
   // A paired tablet may still be finishing a stroke when the reader stops
   // an answer. Consume the live note call only at the actual write.
@@ -701,17 +705,7 @@ export class Codex {
       throw new Error('This note edit is no longer active.')
     const changes = call.note
     call.note = undefined
-    if (!filter) return
-    for (const mark of changes.values()) {
-      if (mark.id === target.id) continue
-      let page = mark.page
-      if (mark.offset !== undefined && filter.end !== undefined) {
-        if (mark.offset < (filter.start ?? 0) || mark.offset >= filter.end) continue
-        page = filter.page ?? page
-      } else if (page > filter.last) continue
-      if (noteMatch(mark, filter, page))
-        throw new Error('Notes changed. Run list_notes and read_note again before editing.')
-    }
+    if (filter) this.writing.checkNoteChanges(changes, target.id, filter)
   }
   // Bind publication to a live, single-use call from the confirmed session.
   // The renderer cannot select the source file or target book.
@@ -1207,7 +1201,7 @@ export class Codex {
       if (name === 'list_notes' || name === 'read_note') {
         const tool = noteLookup(name, args, session.grant.id, limit)
         if (!tool) throw new Error('Choose an accessible page or note and a valid offset.')
-        if (name === 'list_notes') state.noteChanges = new Map()
+        if (name === 'list_notes') state.noteChanges = new Set()
         this.event({
           id: ask.id,
           type: 'status',
@@ -1247,7 +1241,7 @@ export class Codex {
         return
       }
       if (tool.name === 'save_book_in_place') call.edit = { session, id: tool.info.id }
-      if (tool.name === 'add_note') call.note = state.noteChanges ?? new Map()
+      if (tool.name === 'add_note') call.note = state.noteChanges ?? new Set()
       this.useTool({ requestId: ask.id, bookId: ask.bookId, callId, tool })
     } catch (e) {
       this.answer(callId, { text: errorMessage(e), error: true })
