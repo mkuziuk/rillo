@@ -58,9 +58,11 @@ export function noteChoices(text: string, notes?: TurnNote[]) {
 export function chosenNote(question: string, choices?: Record<string, string>) {
   const [label, other] = labels(question)
   if (!label) return
+  // A longer request can contain a citation like [@note1] or exclude a named note.
+  const reply = /^(?:use\s+)?@note\d+(?:,?\s+please)?[.!]?$/i.test(question.trim())
+  if (!choices && !reply) return
   if (other || !choices?.[label]) throw new Error('Choose a note number from the previous reply.')
-  // A mention in a longer request can exclude the very note it names.
-  if (!/^(?:use\s+)?@note\d+(?:,?\s+please)?[.!]?$/i.test(question.trim()))
+  if (!reply)
     throw new Error('Reply with just the note label, or describe the note without a label.')
   return choices[label]
 }
@@ -152,7 +154,8 @@ async function canvasDetails(mark: Mark, target?: TurnNote) {
 
 // Each question owns one list of handles. Reading a large canvas can let a
 // newer search finish first, even before either has assigned a number.
-const latestSearch = new WeakMap<TurnNote[], NoteFilter>()
+type Search = { next?: { marks: Mark[]; filter: NoteFilter; offset: number } }
+const latestSearch = new WeakMap<TurnNote[], Search>()
 
 export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolResult> {
   const { bookId, marks, port, last, images } = ctx
@@ -211,8 +214,19 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
 
   const { page: requested, query, exact, color } = tool
   const filter = { page: requested, query: query?.toLowerCase(), exact, color }
-  latestSearch.set(ctx.notes, filter)
+  const next = latestSearch.get(ctx.notes)?.next
+  const search: Search = {}
+  latestSearch.set(ctx.notes, search)
   for (const target of ctx.notes) if (target.selection !== 'chosen') target.selection = 'ambiguous'
+  // A tablet save moves a note to the front of a new marks array. Reusing the
+  // old offset there could silently skip the note the reader asked for.
+  if (
+    offset &&
+    (next?.marks !== marks ||
+      next.offset !== offset ||
+      JSON.stringify(next.filter) !== JSON.stringify(filter))
+  )
+    throw new Error('Notes or filters changed. Restart list_notes without an offset.')
   const results = []
   const locations = new Map<number, Citation>()
   let matched = 0
@@ -225,7 +239,7 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
     if (match === 'expand') {
       const { readCanvas } = await import('../canvas/document')
       match = noteMatch(mark, filter, page, await readCanvas(mark))
-      if (latestSearch.get(ctx.notes) !== filter) throw new Error('Use the newer search results.')
+      if (latestSearch.get(ctx.notes) !== search) throw new Error('Use the newer search results.')
     }
     if (!match || match === 'expand') continue
     if (matched++ < offset) continue
@@ -260,5 +274,6 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
     return { number: index + 1, ...summary }
   })
   ctx.record({ kind: 'search', query: tool.query, locations: [...locations.values()] })
+  if (nextOffset) search.next = { marks, filter, offset: nextOffset }
   return { text: JSON.stringify({ notes, nextOffset }) }
 }

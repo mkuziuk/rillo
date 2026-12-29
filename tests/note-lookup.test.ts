@@ -149,6 +149,8 @@ describe('Full access note lookups', () => {
     expect(chosenNote('Use @note2, please.', choices)).toBe('coast')
     expect(chosenNote('@note1.', choices)).toBe('energy')
     expect(chosenNote('reader@note2.org', choices)).toBeUndefined()
+    expect(chosenNote('Add the citation [@note1] to my only note.')).toBeUndefined()
+    expect(() => chosenNote('@note1')).toThrow('Choose a note')
     for (const reply of ['@note3 please', '@note2 or @note1?'])
       expect(() => chosenNote(reply, choices)).toThrow('Choose a note')
     for (const reply of ['Leave @note1 alone. Use the blue one.', 'Не трогай @note2', '@note2?'])
@@ -370,6 +372,21 @@ describe('Full access note lookups', () => {
     expect((await list({ query: 'step 17' })).notes).toMatchObject([{ number: 10, page: 2 }])
     expect((await read(10)).text).toContain('Step 17')
     expect((await read(1)).text).toContain('Step 41')
+  })
+
+  it('restarts pagination if a saved stroke moves the last drawing to the front', async () => {
+    const marks = Array.from({ length: 21 }, (_, i) => mark(String(i), { canvas }))
+    const { ctx, list } = access(marks)
+    const { nextOffset: offset } = await list()
+    await expect(list({ offset, page: 1 })).rejects.toThrow('Restart list_notes')
+    await list()
+    const changed = { ...marks[20], canvas: { ...canvas, key: 'new-ink' } }
+    ctx.marks = [changed, ...marks.slice(0, 20)]
+    await expect(list({ offset })).rejects.toThrow('Restart list_notes')
+    const first = await list()
+    expect(first.notes[0]).toMatchObject({ number: 21, text: changed.note })
+    expect((await list({ offset: first.nextOffset })).notes).toMatchObject([{ number: 20 }])
+    expect(ctx.notes).toHaveLength(21)
   })
 
   it('finds text beyond the summary and continues long Markdown within the tool response limit', async () => {
