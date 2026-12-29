@@ -58,7 +58,10 @@ export async function saveNote(
           if (
             accessiblePage(source, port, access.last) !== attached.page ||
             source.offset !== attached.offset ||
-            !sameClipping(markClip(source, attached.page), attached)
+            !sameClipping(markClip(source, attached.page), {
+              ...attached,
+              image: tool.referenceImage ?? attached.image,
+            })
           )
             throw new Error(
               'This reference has changed or is no longer available. Select it again.',

@@ -503,6 +503,7 @@ export type WritingTool =
       page: number
       text?: string
       reference?: number
+      referenceImage?: string
       quote?: string
       area?: Box
       occurrence?: number

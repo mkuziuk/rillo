@@ -200,10 +200,11 @@ export async function consultBook(tool: BookTool, ctx: BookAccess): Promise<Tool
   signal.throwIfAborted()
   const check = (page: number) => Number.isSafeInteger(page) && page >= 1 && page <= last
   const outOfBounds = { text: 'This page is outside the accessible range.', error: true }
-  const pageLocation = ({ page, offset, endOffset }: Clip) => {
-    const location = { page, offset, endOffset }
+  // Keep the first navigation target and the farthest excerpt seen there.
+  const remember = (location: Citation) => {
+    const { page, endOffset } = location
     const existing = anchors.get(page)
-    if (!existing) anchors.set(page, location)
+    if (!existing || location.boxes) anchors.set(page, location)
     else if (endOffset !== undefined)
       anchors.set(page, {
         ...existing,
@@ -211,6 +212,7 @@ export async function consultBook(tool: BookTool, ctx: BookAccess): Promise<Tool
       })
     return location
   }
+  const pageLocation = ({ page, offset, endOffset }: Clip) => remember({ page, offset, endOffset })
   const describe = (c: Clip) =>
     '[p. ' +
     c.page +
@@ -228,11 +230,18 @@ export async function consultBook(tool: BookTool, ctx: BookAccess): Promise<Tool
     const lines = matches
       .filter((hit) => check(hit.page))
       .map((hit) => {
-        const location = { page: hit.page, offset: hit.offset, span: hit.span, query: tool.query }
-        if (!anchors.has(hit.page)) anchors.set(hit.page, location)
-        if (!locations.has(hit.page)) locations.set(hit.page, location)
+        const location: Citation = locations.get(hit.page) ?? {
+          page: hit.page,
+          offset: hit.offset,
+          span: hit.span,
+          query: tool.query,
+        }
+        if (hit.offset !== undefined)
+          location.endOffset = Math.max(location.endOffset ?? 0, hit.endOffset ?? hit.span.end)
+        locations.set(hit.page, location)
         return '[p. ' + hit.page + '] ' + clean(hit.before + hit.match + hit.after)
       })
+    for (const location of locations.values()) remember(location)
     ctx.record?.({ kind: 'search', query: tool.query, locations: [...locations.values()] })
     return {
       text:
@@ -244,8 +253,11 @@ export async function consultBook(tool: BookTool, ctx: BookAccess): Promise<Tool
     if (tool.area) {
       const { image, boxes } = await port.getArea(tool.page, tool.area)
       signal.throwIfAborted()
-      const location = { ...port.locationFor(tool.page), boxes }
-      anchors.set(tool.page, location)
+      const location = remember({
+        ...port.locationFor(tool.page),
+        boxes,
+        endOffset: boxes ? undefined : port.locationFor(tool.page + 1).offset,
+      })
       ctx.record?.({ kind: 'visual', locations: [location] })
       return {
         text: '[p. ' + tool.page + '] Area preview. Coordinates refer to the full page.',

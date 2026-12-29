@@ -54,7 +54,13 @@ export function pageSwipe() {
   }
 }
 
-export type Hit = Location & { before: string; match: string; after: string; span: TextSpan }
+export type Hit = Location & {
+  before: string
+  match: string
+  after: string
+  span: TextSpan
+  endOffset?: number
+}
 export type SelectionInfo = {
   clip: Clip
   rect: DOMRect

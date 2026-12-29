@@ -10,6 +10,7 @@ import {
 import { SharedNote, tabletNote } from '../src/renderer/reader/tabletSession'
 import { consultBook, priorTurns, withinLimit } from '../src/renderer/chat/context'
 import { markClip } from '../src/renderer/reader/marks'
+import { findInText } from '../src/renderer/reader/text'
 import * as canvasDocument from '../src/renderer/canvas/document'
 import * as geometry from '../src/renderer/canvas/geometry'
 import type { BookPages } from '../src/renderer/reader/viewer'
@@ -197,16 +198,30 @@ describe('Full access note lookups', () => {
     }
   })
 
-  it('keeps the end of a read or viewed page when saving a cited answer after reflow', async () => {
+  it('keeps the farthest source when saving a cited answer before reflow', async () => {
+    const text = 'car ' + 'x'.repeat(160) + ' car ' + 'z'.repeat(32)
     for (const tool of [
       { name: 'read_pages', first: 1 },
       { name: 'view_page', page: 1 },
+      { name: 'view_page', page: 1, area: { x: 0, y: 0.8, w: 1, h: 0.2 } },
+      { name: 'search_book', query: 'car' },
     ] as const) {
       const anchors = new Map([[1, { page: 1, offset: 0 }]])
       const record = vi.fn()
-      const clip = { ...markClip(mark('wide'), 1), offset: 0, endOffset: 201 }
+      const clip = { ...markClip(mark('wide'), 1), offset: 0, endOffset: text.length }
       await consultBook(tool, {
-        port: { ...port, getPage: async () => clip },
+        port: {
+          ...port,
+          getPage: async () => clip,
+          getArea: async () => ({ image: 'preview' }),
+          locationFor: (page) => ({ page, offset: page === 1 ? 0 : text.length }),
+          search: async (query) =>
+            Array.from(findInText(text, query), (hit) => ({
+              ...hit,
+              page: 1,
+              offset: hit.span.start,
+            })),
+        },
         anchors,
         record,
         last: 3,
@@ -214,7 +229,7 @@ describe('Full access note lookups', () => {
         contents: '',
         signal: new AbortController().signal,
       })
-      expect(anchors.get(1)).toMatchObject({ endOffset: 201 })
+      expect(anchors.get(1)).toMatchObject({ offset: 0, endOffset: text.length })
       const summary = mark('summary', sourceEnd(record.mock.calls[0][0].locations))
       expect((await access([summary]).list()).notes).toEqual([])
     }
