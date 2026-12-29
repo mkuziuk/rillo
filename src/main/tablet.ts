@@ -6,11 +6,12 @@ import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import { renderSVG } from 'uqr'
 import { WebSocket, WebSocketServer } from 'ws'
-import { checkCanvas, type CanvasItem } from '../shared/canvas'
+import { checkCanvas } from '../shared/canvas'
 import {
   maxPacket,
   readEdits,
   readTools,
+  tabletItem,
   type Scene,
   type DrawingEdit,
   type PickerReply,
@@ -21,13 +22,6 @@ import {
   type TabletPatch,
 } from '../shared/tablet'
 import { keyString, newKey, readKey, seal, unseal } from '../shared/tabletWire'
-
-// Keep book locations on the desktop, where gestures are applied to the original items.
-function tabletItem(item: CanvasItem) {
-  if (!item.source) return item
-  const { source, ...visible } = item
-  return visible
-}
 
 function privateAddress(ip: string) {
   return isIPv4(ip) && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip)
@@ -315,6 +309,9 @@ export class TabletSession {
         if (seq !== this.saved + 1) throw new Error()
         if (this.writing) return
         const actions = readEdits(message.actions)
+        // A picture added from the tablet is an imported file, never a book clipping.
+        for (const action of actions)
+          if (action.type === 'add' && action.item.type === 'image') action.item.source = {}
         this.writing = true
         this.expires = Date.now() + 2 * 3600_000
         this.notify({ type: 'edit', id: this.id, seq, actions })

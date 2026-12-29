@@ -772,7 +772,7 @@ async function shareDiagram(r: ReaderApp) {
   })
   await expect
     .poll(() => itemsFor(r, id))
-    .toMatchObject([{ type: 'image', width: 240, height: 160 }])
+    .toMatchObject([{ type: 'image', width: 240, height: 160, source: {} }])
   await saved(pad)
   // Measuring the mirror during its entrance scale can move the simulated
   // pointer outside the crop handle by the time the drag starts.

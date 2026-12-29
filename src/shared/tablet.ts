@@ -277,6 +277,13 @@ export function readEdits(value: unknown): DrawingEdit[] {
 
 type Step = { id: number; scene: Scene }
 
+// Book locations and file origin markers stay off the wire in both directions.
+export function tabletItem(item: CanvasItem) {
+  if (!item.source) return item
+  const { source, ...visible } = item
+  return visible
+}
+
 export class TabletDrawing {
   readonly undo: Step[] = []
   readonly redo: Step[] = []
@@ -308,7 +315,10 @@ export class TabletDrawing {
   edit(base: Scene, next: CanvasItem[], tablet: boolean, transform?: CanvasTransform): DrawingEdit {
     const { items, ids } = base
     const id = tablet ? -this.next : this.next
-    if (next.length === items.length + 1) return { type: 'add', id, item: next[next.length - 1] }
+    if (next.length === items.length + 1) {
+      const item = next[next.length - 1]
+      return { type: 'add', id, item: tablet ? tabletItem(item) : item }
+    }
     if (next.length < items.length) {
       const kept = new Set(next)
       return { type: 'remove', id, targets: ids.filter((_, i) => !kept.has(items[i])) }
