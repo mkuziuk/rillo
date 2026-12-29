@@ -105,7 +105,7 @@ const agent = new Codex(
   },
   (request) => {
     calls.push(request.tool.name)
-    if (mode === 'reattach') assert.equal(request.tool.moveId, 'prior-note')
+    if (mode === 'reattach') assert.equal(request.tool.note, 1)
     if (mode === 'reattach' || mode === 'full') assert.equal(request.tool.reference, 1)
     if (mode === 'document') assert.equal(request.tool.action.first, 2)
     agent.answer(request.callId, { text: 'Synthetic response.' })
@@ -198,10 +198,7 @@ try {
                 },
               ]
             : [],
-      notes:
-        mode === 'reattach'
-          ? [{ id: 'prior-note', page: 1, note: 'Synthetic note', quote: '' }]
-          : undefined,
+      notes: mode === 'reattach' ? [{ page: 1, note: 'Synthetic note', quote: '' }] : undefined,
       allowBookSearch: !['attached', 'visual', 'document'].includes(mode),
       preventSpoilers: true,
       options: { model: status.models[0].id, effort: 'low', speed: 'default' },

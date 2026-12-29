@@ -126,7 +126,7 @@ Reading, search, highlights and scan recognition work locally. Sending a questio
 
 With Full access, Codex can find and read saved notes in the open book without you attaching them. Try “Check the purple term in my handwritten solution on page 44.” An image-capable model can see the saved canvas when it reads the note. **Avoid spoilers** limits note lookups to visible and earlier pages. Turning off **Search the open book** disables page lookups but still permits note lookups with Full access.
 
-To edit a note, attach it or ask Codex to edit one it saved in this chat. Try “Move this note to the selected heading.”
+Ask Codex to edit any saved note in the open book, including one you wrote by hand or saved in another chat. Try “Add both solutions to my Lecture 3 note on page 25” or “Move the arrow in my diagram on page 44.” Codex can update the Markdown and individual canvas items in place. If several notes match, it should ask which one you mean.
 
 For **Select area**, enable **Search the open book** and choose a model with image support. Codex can find an equation block, figure or diagram and save a clipping with the note. On [page 367 of *Notes on Diffy Qs*](https://www.jirka.org/diffyqs/diffyqs.pdf#page=367), try “Use Select area to pin a Markdown note to both plots in Figure 8.8. Explain why the period increases.” To move the same note, ask “Reattach it to the last two equations on page 366 and keep the Markdown.”
 

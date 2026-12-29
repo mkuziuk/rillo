@@ -183,6 +183,40 @@ test('moves only the attached manual note and keeps it editable after a restart'
   expect(after.find((m) => m.id !== target.id)).toEqual(original.find((m) => m.id !== target.id))
 })
 
+test('asks which note to edit, then updates only the chosen Markdown note from another chat', async ({
+  reader: r,
+}) => {
+  await r.pdf()
+  const book = (await r.shelf()).books.find((b) => b.title === 'Harbor Almanac')!
+  await r.button('Ask Codex').click()
+  await allow(r)
+  await r.ask('Note on first heading')
+  await r.ask('Save a page note')
+  const before = await r.marks(book.id)
+  expect(before).toHaveLength(2)
+  await r.button('New chat').click()
+  await r.ask('Add both solutions to my note')
+  const audit = await r.audit()
+  expect(audit.at(-3).savedNotes).toEqual([])
+  expect(JSON.parse(audit.at(-2).text).notes).toHaveLength(2)
+  expect(audit.at(-1)).toMatchObject({ success: false })
+  await expect(r.page.locator('.chat-answer').last()).toContainText('Which note should I edit?')
+  expect(await r.marks(book.id)).toEqual(before)
+  await r.ask('Correct the note at the start')
+  const expected = before.map((m) =>
+    m.note === 'At the start' ? { ...m, note: 'At the start of **spring**' } : m,
+  )
+  expect(await r.marks(book.id)).toEqual(expected)
+  await r.button('Full access').click()
+  await r.ask('Recolor my note')
+  expect((await r.audit()).at(-1)).toMatchObject({ success: false })
+  await r.restart()
+  await r.open(book.title)
+  expect(await r.marks(book.id)).toEqual(expected)
+  await r.button('Note saved · p. 1').click()
+  await expect(r.page.locator('.note-reading strong')).toHaveText('spring')
+})
+
 test('locates real PDF text on visible and unmounted pages, then highlights a selection', async ({
   reader: r,
 }) => {

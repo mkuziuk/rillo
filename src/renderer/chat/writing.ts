@@ -1,8 +1,9 @@
 import type { Book, Clip, Mark, WritingTool } from '../../shared/model'
 import { isBookClip } from '../../shared/model'
 import { markFromClip } from '../reader/marks'
-import { chapterAt, type BookPages, type ReadingState } from '../reader/viewer'
+import { chapterAt, type ReadingState } from '../reader/viewer'
 import type { AppState } from '../state'
+import { noteForUpdate, type NoteAccess } from './notes'
 
 export type PutNote = (
   mark: Mark,
@@ -15,23 +16,22 @@ export type PutNote = (
 export async function saveNote(
   tool: Extract<WritingTool, { name: 'add_note' }>,
   app: AppState,
-  port: BookPages,
+  access: NoteAccess,
   chapters: ReadingState['chapters'],
   put: PutNote,
   clips: Clip[],
-  marks: Mark[],
   signal: AbortSignal,
 ) {
   const {
     opened,
     library: { settings },
   } = app
-  if (!opened) throw new Error('The book has closed.')
-  const previous = marks.find((m) => m.id === tool.moveId && m.bookId === opened.id)
-  if (tool.moveId && !previous) throw new Error('This note is no longer available.')
-  const text = tool.text ?? previous?.note ?? ''
-  if (tool.canvas && tool.canvasKey !== previous?.canvas?.key)
-    throw new Error('The canvas changed since this question was sent. Reattach the current note.')
+  if (!opened || opened.id !== access.bookId) throw new Error('The book has closed.')
+  const { marks, port } = access
+  const previous = noteForUpdate(access, tool)
+  const text = tool.append
+    ? [previous?.note, tool.append].filter(Boolean).join('\n\n')
+    : (tool.text ?? previous?.note ?? '')
   const color = tool.color ?? previous?.color ?? settings.highlightColor
   let mark: Mark
   if (tool.keepAnchor && previous) mark = { ...previous, note: text, color }
@@ -92,6 +92,14 @@ export async function saveNote(
   if (!text.trim() && !mark.canvas) throw new Error('Provide the note text or a drawing.')
   if (mark.canvas && !mark.image) mark.type = 'note'
   signal.throwIfAborted()
+  // Rendering a canvas or locating an anchor can take time. Don't publish
+  // a stale copy, or let two concurrent writes use the same read.
+  if (previous && tool.note) {
+    const target = access.notes[tool.note - 1]
+    if (!target.original || !access.marks.includes(previous))
+      throw new Error('The note changed. Use read_note again before editing it.')
+    target.original = undefined
+  }
   // Text and color edits can merge with ink arriving from a paired tablet.
   // Moves and drawing replacements must still check the canvas revision.
   const original = tool.keepAnchor && !tool.canvas ? previous : undefined

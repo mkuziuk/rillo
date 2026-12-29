@@ -387,9 +387,7 @@ export interface Ask {
   allowBookSearch: boolean
   folder?: Pick<ReferenceFolder, 'id' | 'chatId'>
   fullAccess?: FullAccess
-  notes?: Array<
-    Pick<Mark, 'id' | 'page' | 'quote' | 'note'> & { canvas?: string; canvasKey?: string }
-  >
+  notes?: Array<Pick<Mark, 'page' | 'quote' | 'note'> & { canvas?: string }>
 }
 export type BookTool =
   | { name: 'read_pages'; first: number; last?: number }
@@ -410,10 +408,10 @@ export type WritingTool =
       area?: Box
       occurrence?: number
       color?: HighlightColor
-      moveId?: string
+      note?: number
+      append?: string
       keepAnchor?: boolean
       canvas?: CanvasEdit[]
-      canvasKey?: string
     }
   | { name: 'save_book_revision'; accessId: string; info: FileInfo }
   | { name: 'save_book_in_place'; accessId: string; info: FileInfo }

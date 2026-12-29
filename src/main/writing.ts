@@ -158,14 +158,19 @@ export function noteRequest(
 ): WritingTool {
   const valid = (value: unknown): value is number =>
     typeof value === 'number' && Number.isSafeInteger(value) && value >= 1
-  const existing = update && valid(args.note) ? ask.notes?.[args.note - 1] : undefined
-  if (update && !existing)
-    throw new Error('Choose an existing note from savedNotes in this conversation.')
-  const { text, quote, occurrence, color, page: requestedPage = ask.current.page } = args
+  // The reader resolves this turn’s number against the same list used by read_note.
+  const note = update && valid(args.note) ? args.note : undefined
+  if (update && !note) throw new Error('Choose one note by number. If unclear, ask the reader.')
+  if (!update && args.note !== undefined)
+    throw new Error('Use update_note to edit an existing note.')
+  const { text, append, quote, occurrence, color, page: requestedPage = ask.current.page } = args
+  if (append !== undefined && (!update || text !== undefined))
+    throw new Error('Use append only in update_note, without text.')
+  const content = append === undefined ? text : append
   if (
     !ask.fullAccess ||
-    (((!update && args.canvas === undefined) || text !== undefined) &&
-      (typeof text !== 'string' || !text.trim() || text.length > 30000))
+    (((!update && args.canvas === undefined) || content !== undefined) &&
+      (typeof content !== 'string' || !content.trim() || content.length > 30000))
   )
     throw new Error('Use an accessible page and a canvas or note of 1 to 30,000 characters.')
   const canvas =
@@ -216,9 +221,9 @@ export function noteRequest(
       'Choose one book reference, or supply a page and quote. External attachments cannot anchor a book note.',
     )
   const keepAnchor = update && noAnchor
-  if (keepAnchor && text === undefined && color === undefined && !canvas)
+  if (keepAnchor && content === undefined && color === undefined && !canvas)
     throw new Error('Specify a new anchor, note text, canvas or color.')
-  const page = clip?.page ?? (keepAnchor ? existing?.page : requestedPage)
+  const page = clip?.page ?? requestedPage
   if (!valid(page) || (page > limit && !(clip && isSelectedText(clip))))
     throw new Error('Choose an accessible page.')
   if (quote && !ask.allowBookSearch)
@@ -228,8 +233,9 @@ export function noteRequest(
     accessId: ask.fullAccess.id,
     page,
     ...(typeof text === 'string' && { text }),
-    ...(existing && { moveId: existing.id }),
-    ...(canvas && { canvas, canvasKey: existing ? existing.canvasKey : undefined }),
+    ...(typeof append === 'string' && { append }),
+    ...(note && { note }),
+    ...(canvas && { canvas }),
     ...(keepAnchor && { keepAnchor: true }),
     ...(valid(reference) && { reference }),
     ...(typeof quote === 'string' && { quote }),

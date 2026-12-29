@@ -1,4 +1,12 @@
-import type { BookLookup, Citation, Mark, NoteLookup, ToolResult } from '../../shared/model'
+import type {
+  BookLookup,
+  Citation,
+  Mark,
+  NoteLookup,
+  ToolResult,
+  WritingTool,
+} from '../../shared/model'
+import { sameNote } from '../../shared/tablet'
 import { markClip } from '../reader/marks'
 import type { BookPages } from '../reader/viewer'
 import { accessiblePage } from './context'
@@ -9,29 +17,63 @@ export function notePage(mark: Mark, bookId: string, port: BookPages, last: numb
   return accessiblePage(mark, port, last)
 }
 
-type NoteAccess = {
+// A number belongs to one question. Listing assigns a stable ID, but only
+// a note supplied in the prompt or inspected with read_note has a snapshot.
+export type TurnNote = { id: string; original?: Mark; nextOffset?: number }
+export type NoteAccess = {
   bookId: string
   marks: Mark[]
-  ids: string[]
+  notes: TurnNote[]
   port: BookPages
   last: number
+}
+
+export function noteForUpdate(
+  ctx: NoteAccess,
+  tool: Pick<Extract<WritingTool, { name: 'add_note' }>, 'note' | 'canvas' | 'text'>,
+) {
+  if (tool.note === undefined) return
+  const target = ctx.notes[tool.note - 1]
+  const original = target?.original
+  if (!original)
+    throw new Error('Use read_note first. If several notes match, ask the reader which to edit.')
+  const mark = ctx.marks.find((m) => m.id === original.id)
+  if (!mark || !notePage(mark, ctx.bookId, ctx.port, ctx.last))
+    throw new Error('This note is no longer available.')
+  if (!sameNote(mark, original) || (tool.canvas && mark.canvas?.key !== original.canvas?.key))
+    throw new Error('The note changed. Use read_note again before editing it.')
+  if (tool.text !== undefined && target.nextOffset !== undefined)
+    throw new Error(
+      'Read the rest with read_note at offset ' +
+        target.nextOffset +
+        ' before replacing text, or use append.',
+    )
+  return mark
+}
+
+type Lookup = NoteAccess & {
   images: boolean
   record: (entry: BookLookup) => void
 }
 
 // Keep numbers stable across filtered lists, even if a tablet reorders the marks.
-// Only the initial savedNotes are editable. Additional IDs stay in this turn.
-export function consultNotes(tool: NoteLookup, ctx: NoteAccess): ToolResult {
-  const { bookId, marks, ids, port, last, images } = ctx
+export function consultNotes(tool: NoteLookup, ctx: Lookup): ToolResult {
+  const { bookId, marks, port, last, images } = ctx
   const { offset } = tool
   if (tool.name === 'read_note') {
-    const mark = marks.find((m) => m.id === ids[tool.note - 1])
+    const target = ctx.notes[tool.note - 1]
+    const mark = marks.find((m) => m.id === target?.id)
     const page = mark && notePage(mark, bookId, port, last)
     if (!mark || !page) return { text: 'Choose a current note from list_notes.', error: true }
     const clip = markClip(mark, page)
     if (offset > clip.text.length) return { text: 'Invalid note offset.', error: true }
     const image = images && !offset ? clip.image : undefined
     const end = offset + 24000
+    // A summary or a skipped chunk must never authorize replacing unseen Markdown.
+    if (!offset || (target.original === mark && offset === target.nextOffset)) {
+      target.original = mark
+      target.nextOffset = end < clip.text.length ? end : undefined
+    }
     const more = end < clip.text.length ? ' · nextOffset ' + end : ''
     const hint = clip.image && !images ? ' · Image requires an image-capable model' : ''
     ctx.record({
@@ -76,8 +118,8 @@ export function consultNotes(tool: NoteLookup, ctx: NoteAccess): ToolResult {
       nextOffset = offset + notes.length
       break
     }
-    const index = ids.indexOf(mark.id)
-    const number = index < 0 ? ids.push(mark.id) : index + 1
+    const index = ctx.notes.findIndex((n) => n.id === mark.id)
+    const number = index < 0 ? ctx.notes.push({ id: mark.id }) : index + 1
     notes.push({ number, ...summary })
     if (!locations.has(page)) locations.set(page, { page, offset: mark.offset })
   }

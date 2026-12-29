@@ -271,7 +271,7 @@ describe('anchored Rillo notes', () => {
   const signed: Ask = {
     ...ask,
     fullAccess: { full: true, id: 'access', chatId: 'chat' },
-    notes: [{ id: 'one', page: 1, quote: '', note: 'Keep me' }],
+    notes: [{ page: 1, quote: '', note: 'Keep me' }],
     clips: [
       {
         kind: 'text',
@@ -291,7 +291,7 @@ describe('anchored Rillo notes', () => {
     expect(noteRequest({ note: 1, page: 2, area }, signed, 2, true)).toEqual({
       ...anchor,
       page: 2,
-      moveId: 'one',
+      note: 1,
     })
   })
   it('never falls back to another anchor for invalid, ambiguous or inaccessible page areas', () => {
@@ -331,7 +331,7 @@ describe('anchored Rillo notes', () => {
       accessId: 'access',
       reference: 1,
       page: 3,
-      moveId: 'one',
+      note: 1,
     })
     expect(() => noteRequest({ text: 'New', page: 3, quote: 'Heading' }, signed, 2)).toThrow()
     expect(() =>
@@ -353,16 +353,20 @@ describe('anchored Rillo notes', () => {
       noteRequest({ canvas: [{ type: 'image', reference: 1, x: 0, y: 0 }] }, signed, 2),
     ).toThrow()
     expect(noteRequest({ note: 1, canvas }, signed, 2, true)).toMatchObject({
-      moveId: 'one',
+      note: 1,
       keepAnchor: true,
       canvas,
     })
-    expect(() => noteRequest({ note: 2, canvas }, signed, 2, true)).toThrow()
+    expect(() => noteRequest({ note: -1, canvas }, signed, 2, true)).toThrow()
   })
   it('checks note numbers, target kinds, colors and disambiguation before a write', () => {
     for (const args of [
+      { text: 'missing target' },
       { note: 0, text: 'bad' },
-      { note: 2, reference: 1 },
+      { note: 1.5, reference: 1 },
+      { note: 'one', text: 'bad' },
+      { note: 1, append: ' ' },
+      { note: 1, append: 'more', text: 'replacement' },
       { note: 1 },
       { note: 1, occurrence: 2 },
       { note: 1, color: 'orange' },
@@ -372,6 +376,8 @@ describe('anchored Rillo notes', () => {
     ]) {
       expect(() => noteRequest(args, signed, 3, true)).toThrow()
     }
+    expect(() => noteRequest({ note: 1, append: 'more' }, ask, 3, true)).toThrow()
+    expect(() => noteRequest({ append: 'more' }, signed, 3)).toThrow()
     expect(() =>
       noteRequest(
         { text: 'New', reference: 1 },
@@ -381,11 +387,11 @@ describe('anchored Rillo notes', () => {
     ).toThrow()
     expect(noteRequest({ note: 1, color: 'purple' }, signed, 2, true)).toMatchObject({
       keepAnchor: true,
-      moveId: 'one',
+      note: 1,
       color: 'purple',
     })
     expect(
       noteRequest({ note: 1, page: 1, quote: 'Heading', occurrence: 2 }, signed, 2, true),
-    ).toMatchObject({ moveId: 'one', quote: 'Heading', occurrence: 2 })
+    ).toMatchObject({ note: 1, quote: 'Heading', occurrence: 2 })
   })
 })

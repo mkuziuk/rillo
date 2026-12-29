@@ -22,7 +22,7 @@ import { useUpdates } from '../components/UpdateCenter'
 import type { BookPages, ReadingState, ViewPort } from '../reader/viewer'
 import { bookPageLimits } from '../reader/viewer'
 import { saveInPlace, saveNote, saveRevision, type PutNote } from './writing'
-import { consultNotes, notePage } from './notes'
+import { consultNotes, notePage, type TurnNote } from './notes'
 import { consultReference } from './reference'
 import { streamBlocks } from './stream'
 import { visualLayout } from './ChatVisual'
@@ -45,7 +45,7 @@ type ActiveTurn = {
   clips: Clip[]
   lookups: BookLookup[]
   fullId?: string
-  readableNoteIds?: string[]
+  notes?: TurnNote[]
   revisionId?: string
   bookEditId?: string
   noteIds?: string[]
@@ -351,19 +351,24 @@ export function useChat(
         if ('accessId' in tool) {
           if (
             !turn.fullId ||
+            !turn.notes ||
             tool.accessId !== turn.fullId ||
             writing.current.app.opened?.id !== bookId
           )
             return
-          const { app, putNote, marks } = writing.current
+          const { app, putNote } = writing.current
+          const access = {
+            bookId,
+            notes: turn.notes,
+            port,
+            last: limit,
+            get marks() {
+              return writing.current.marks
+            },
+          }
           if (tool.name === 'list_notes' || tool.name === 'read_note') {
-            if (!turn.readableNoteIds) return
             const result = consultNotes(tool, {
-              bookId,
-              marks,
-              ids: turn.readableNoteIds,
-              port,
-              last: limit,
+              ...access,
               images,
               record: (entry) => turn.lookups.push(entry),
             })
@@ -376,16 +381,15 @@ export function useChat(
             const mark = await saveNote(
               tool,
               app,
-              port,
+              access,
               turn.chapters,
               putNote,
               turn.clips,
-              marks,
               controller.signal,
             )
             turn.noteIds = [...new Set([...(turn.noteIds ?? []), mark.id])]
             text =
-              (tool.moveId ? 'Updated the same note' : 'Saved a note') +
+              (tool.note ? 'Updated the same note' : 'Saved a note') +
               ' in Rillo on page ' +
               mark.page +
               (mark.quote
@@ -609,23 +613,22 @@ export function useChat(
             .flatMap((id) => {
               const m = marks.find((m) => m.id === id)
               const page = m && notePage(m, bookId, pages, limit)
-              if (!m || !page) return []
-              return [
-                {
-                  id: m.id,
-                  page,
-                  quote: m.quote,
-                  note: m.note.slice(0, 900),
-                  canvas: m.canvas?.description.slice(0, 3200),
-                  canvasKey: m.canvas?.key,
-                },
-              ]
+              return m && page ? [{ mark: m, page }] : []
             })
             .slice(0, 12)
         : undefined
-      turn.readableNoteIds = notes?.map((m) => m.id)
+      turn.notes = notes?.map(({ mark }) => ({
+        id: mark.id,
+        original: mark,
+        nextOffset: mark.note.length > 900 ? 0 : undefined,
+      }))
       const request: Ask = {
-        notes,
+        notes: notes?.map(({ mark, page }) => ({
+          page,
+          quote: mark.quote,
+          note: mark.note.slice(0, 900),
+          canvas: mark.canvas?.description.slice(0, 3200),
+        })),
         id: turn.id,
         bookId,
         options,

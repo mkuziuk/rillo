@@ -13,6 +13,19 @@ const editRequests = [
   'Break this book in place',
 ]
 const markers = { page: 3, area: { left: 0.2, top: 0.25, right: 0.8, bottom: 0.55 } }
+const solutions = '1. $x=2$\n2. $y=3$'
+const noteEdits = new Map([
+  ['Add both solutions to my handwritten note', { append: solutions }],
+  ['Add both solutions to my note', { append: solutions }],
+  ['Correct the note at the start', { text: 'At the start of **spring**' }],
+  [
+    'Label the disk and add both solutions',
+    {
+      append: solutions,
+      canvas: [{ type: 'text', item: 2, x: 100, y: 200, text: 'Disk' }],
+    },
+  ],
+])
 let partialSent = false
 const audit = (event) => appendFileSync(process.env.RILLO_TEST_AUDIT, JSON.stringify(event) + '\n')
 // Stand in for a self-updating CLI without changing any system installation.
@@ -216,6 +229,11 @@ createInterface({ input: process.stdin })
         return
       }
       if (question === 'Review my handwritten solution') return tool('list_notes', {})
+      if (noteEdits.has(question))
+        return tool(
+          'list_notes',
+          question === 'Correct the note at the start' ? { query: 'At the start' } : {},
+        )
       if (question === 'Move it to my selection')
         return tool('update_note', { note: savedNotes?.[0]?.number, reference: 1 })
       if (question === 'Note on the tide markers') return tool('view_page', { page: markers.page })
@@ -430,6 +448,23 @@ $$\underbrace{a_1 + a_2 + a_3 + a_4 + a_5 + a_6 + a_7 + a_8 + a_9 + a_{10} + a_{
         imageHash: image && createHash('sha256').update(image.imageUrl).digest('hex'),
         success: result.success,
       })
+      if (noteEdits.has(question)) {
+        if (result.success && text.startsWith('{')) {
+          const { notes } = JSON.parse(text)
+          if (!notes.length) return finish('No note found.')
+          const note = notes[0].number
+          // Try an unsafe shortcut on ambiguous results. Rillo must decline it.
+          if (notes.length > 1) return tool('update_note', { note, ...noteEdits.get(question) })
+          return tool('read_note', { note })
+        }
+        if (result.success && text.startsWith('[p.'))
+          return tool('update_note', {
+            note: Number(text.match(/Note (\d+)/)[1]),
+            ...noteEdits.get(question),
+          })
+        if (!result.success && text.includes('ask the reader'))
+          return finish('Which note should I edit?')
+      }
       if (question === 'Review my handwritten solution' && result.success) {
         if (text.startsWith('{')) {
           const drawing = JSON.parse(text).notes.find((note) => note.canvas)
