@@ -481,7 +481,10 @@ describe('local tablet host', () => {
     other.send(seal(invitation, { type: 'join', challenge, key: keyString(newKey()) }))
     expect((await once(other, 'close'))[0]).toBe(4003)
     const snapshot = once(ws, 'message')
-    session.approve(String(request.code), 'note', page)
+    session.approve(String(request.code), 'note', {
+      ...page,
+      items: [{ ...picture, source: { endPage: 623 } }],
+    })
     const [bytes] = await snapshot
     expect(() => unseal(invitation, bytes)).toThrow()
     expect(unseal(key, bytes)).toEqual({ type: 'page', version: 1, ...page })

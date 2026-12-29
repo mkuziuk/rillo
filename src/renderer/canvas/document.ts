@@ -12,7 +12,7 @@ import {
   type Point,
 } from '../../shared/canvas'
 import { scaleRange, transformItems } from '../../shared/canvasTransform'
-import type { Mark } from '../../shared/model'
+import { isBookClip, sourceEnd, type Clip, type Mark } from '../../shared/model'
 import { loadImage } from '../books/media'
 import { boxFor, extent, moveBy, rounded } from './geometry'
 import { darkPaper, paint, type Pictures } from './paint'
@@ -157,8 +157,13 @@ export async function canvasNote(
   }
   const preview = previewOf(items, pictures)
   const { label, description } = describeCanvas(items)
+  // Recompute after removal or Undo so limits follow only the pictures still in the drawing.
+  const sources = items.flatMap((item) =>
+    item.type === 'image' && item.source ? [item.source] : [],
+  )
   return {
     key: crypto.randomUUID(),
+    ...(sources.length && { source: sourceEnd(sources) }),
     items,
     preview,
     label: label.slice(0, 2000) || (pictures.size ? 'Image' : 'Drawing'),
@@ -172,11 +177,7 @@ export function describeCanvas(items: CanvasItem[]) {
 
 /** All targets refer to the layout as it was sent, so a deletion never shifts
  * the number of a subsequent edit. A failed operation leaves the old note intact. */
-export async function applyCanvas(
-  edits: CanvasEdit[],
-  initial: CanvasItem[],
-  images: (string | undefined)[],
-) {
+export async function applyCanvas(edits: CanvasEdit[], initial: CanvasItem[], clips: Clip[]) {
   const next = new Map<number, CanvasItem | undefined>(initial.map((item, i) => [i, item]))
   for (const edit of edits) {
     const { item, ...change } = edit
@@ -208,9 +209,10 @@ export async function applyCanvas(
       if (original?.type !== 'image') throw new Error('Choose an existing image to crop.')
       next.set(index, cropPicture(original, change.crop))
     } else if (change.type === 'image') {
-      const source = images[change.reference - 1]
-      if (!source) throw new Error('Attach the image to the question first.')
-      const picture = await pictureFrom(source, change, change.width)
+      const source = clips[change.reference - 1]
+      if (!source?.image) throw new Error('Attach the image to the question first.')
+      const picture = await pictureFrom(source.image, change, change.width)
+      if (isBookClip(source)) picture.source = sourceEnd([source])
       next.set(index, change.crop ? cropPicture(picture, change.crop) : picture)
     } else next.set(index, change)
   }

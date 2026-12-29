@@ -1,3 +1,4 @@
+import type { SourceEnd } from './model'
 import { samplePlot } from './plot'
 
 export const inks = [
@@ -37,7 +38,7 @@ export type Plot = Rect & { type: 'plot'; expression: string; color: Ink; from: 
 // edges as fractions of the original bitmap so resizing never bakes in a crop.
 export type Crop = { left: number; top: number; right: number; bottom: number }
 export const fullImage: Crop = { left: 0, top: 0, right: 1, bottom: 1 }
-export type Picture = Rect & { type: 'image'; src: string; crop?: Crop }
+export type Picture = Rect & { type: 'image'; src: string; crop?: Crop; source?: SourceEnd }
 export type CanvasItem = Stroke | Label | Plot | Picture
 
 // Keep the two endpoints in drawing order. The arrowhead is derived from the
@@ -50,6 +51,7 @@ export const isSegment = (item: CanvasItem | undefined): item is Segment =>
  * items is present on a write or undo, never on a shelf or reader listing. */
 export type CanvasNote = {
   key: string
+  source?: SourceEnd
   preview: string
   label: string
   description: string

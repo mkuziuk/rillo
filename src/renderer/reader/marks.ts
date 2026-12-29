@@ -40,7 +40,7 @@ export function markFromClip(
 }
 
 export function markClip(mark: Mark, page: number): Clip {
-  const { endPage, endOffset } = mark.answerSource ? sourceEnd([mark]) : mark
+  const { endPage, endOffset } = mark.answerSource || mark.canvas?.source ? sourceEnd([mark]) : mark
   return {
     markId: mark.id,
     citations: mark.citations,

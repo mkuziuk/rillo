@@ -177,9 +177,9 @@ export interface Position extends Location {
 }
 export type Box = { x: number; y: number; w: number; h: number; page?: number }
 export type TextSpan = { start: number; end: number }
-// A reply can depend on several source notes. Only their farthest printed
-// page and text position are needed after the reply is saved as a new note.
-type SourceEnd = { endPage?: number; endOffset?: number }
+// A reply or copied picture can depend on several sources. Keep only the
+// farthest printed page and text position when saving it in another note.
+export type SourceEnd = { endPage?: number; endOffset?: number }
 export interface Clip extends Location, SourceEnd {
   /** Exact text deliberately selected in the reader, without surrounding context. */
   selectedText?: boolean
@@ -420,22 +420,24 @@ export type NoteCall = {
 
 // Flatten repeated lookups and citations. A saved summary of another answer
 // must keep its source limits without copying entire chains of page boxes.
-type Source = Citation & Pick<Mark, 'citations' | 'answerSource'>
-export function sourceEnd(sources: Source[]): SourceEnd {
+type Source = Citation & Pick<Mark, 'citations' | 'answerSource' | 'canvas'>
+export function sourceEnd(sources: Partial<Source>[]): SourceEnd {
   let endPage = 0
   let endOffset = 0
-  const include = (c: Source) => {
+  const include = (c: Partial<Source>) => {
     endPage = Math.max(
       endPage,
       c.endPage ?? 0,
       c.answerSource?.endPage ?? 0,
-      c.offset === undefined ? c.page : 0,
+      c.canvas?.source?.endPage ?? 0,
+      c.offset === undefined ? (c.page ?? 0) : 0,
     )
-    for (const box of c.boxes ?? []) endPage = Math.max(endPage, box.page ?? c.page)
+    for (const box of c.boxes ?? []) endPage = Math.max(endPage, box.page ?? c.page ?? 0)
     endOffset = Math.max(
       endOffset,
       c.endOffset ?? 0,
       c.answerSource?.endOffset ?? 0,
+      c.canvas?.source?.endOffset ?? 0,
       c.span?.end ?? 0,
       (c.offset ?? -1) + 1,
     )

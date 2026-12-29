@@ -163,6 +163,9 @@ describe('Full access note lookups', () => {
       const crop = { ...markClip(saved, 1), markId: undefined, kind: 'area' as const }
       const copy = markFromClip('book', crop, 'blue', 'Detail')
       expect(withinLimit(markClip(copy, 1), port, 2)).toBe(false)
+      const drawing = mark('mixed', { canvas: { ...canvas, source: sourceEnd([crop]) } })
+      expect(withinLimit(markClip(drawing, 1), port, 2)).toBe(false)
+      expect((await access([drawing]).list()).notes).toEqual([])
       const reply = { ...saved, role: 'assistant' as const, chatId: 'c', text: 'Proof', time: 1 }
       expect(priorTurns([reply], port, 2)).toEqual([])
       expect(() => update(1)).toThrow('no longer available')

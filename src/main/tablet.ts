@@ -6,7 +6,7 @@ import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import { renderSVG } from 'uqr'
 import { WebSocket, WebSocketServer } from 'ws'
-import { checkCanvas } from '../shared/canvas'
+import { checkCanvas, type CanvasItem } from '../shared/canvas'
 import {
   maxPacket,
   readEdits,
@@ -21,6 +21,14 @@ import {
   type TabletPatch,
 } from '../shared/tablet'
 import { keyString, newKey, readKey, seal, unseal } from '../shared/tabletWire'
+
+// A paired drawing editor only needs the pixels. Keep book locations on the
+// desktop, where move and crop gestures are applied to the original picture.
+function tabletItem(item: CanvasItem) {
+  if (item.type !== 'image' || !item.source) return item
+  const { source, ...picture } = item
+  return picture
+}
 
 function privateAddress(ip: string) {
   return isIPv4(ip) && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip)
@@ -235,7 +243,7 @@ export class TabletSession {
                   type: 'restore',
                   revision: this.revision,
                   seq: this.saved,
-                  scene: { items, ids: ids ?? items.map((_, i) => i + 1) },
+                  scene: { items: items.map(tabletItem), ids: ids ?? items.map((_, i) => i + 1) },
                 })
               } else {
                 for (const patch of this.pending) if (patch.revision > revision) this.send(patch)
@@ -347,6 +355,7 @@ export class TabletSession {
     this.send({
       type: 'page',
       ...this.content!,
+      items: this.content!.items.map(tabletItem),
       version: this.version,
       revision: this.revision || undefined,
     })
@@ -432,7 +441,9 @@ export class TabletSession {
         type: 'patch',
         revision: ++this.revision,
         seq: this.saved,
-        actions: edit.actions,
+        actions: edit.actions.map((action) =>
+          'item' in action ? { ...action, item: tabletItem(action.item) } : action,
+        ),
       }
       this.pending.push(patch)
       if (this.pending.length > 60) this.pending.shift()

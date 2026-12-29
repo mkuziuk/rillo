@@ -102,11 +102,7 @@ export async function saveNote(
     const { applyCanvas, readCanvas } = await import('../canvas/document')
     const initial = previous ? await readCanvas(previous) : []
     signal.throwIfAborted()
-    mark.canvas = await applyCanvas(
-      tool.canvas,
-      initial,
-      clips.map((clip) => clip.image),
-    )
+    mark.canvas = await applyCanvas(tool.canvas, initial, clips)
   }
   if (!text.trim() && !mark.canvas) throw new Error('Provide the note text or a drawing.')
   if (mark.canvas && !mark.image) mark.type = 'note'
