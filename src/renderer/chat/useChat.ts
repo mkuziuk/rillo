@@ -390,7 +390,8 @@ export function useChat(
               ...search,
               last: limit,
               start: search.page && port.locationFor(search.page).offset,
-              end: port.locationFor((search.page ?? limit) + 1).offset,
+              end: search.page && port.locationFor(search.page + 1).offset,
+              boundary: port.locationFor(limit + 1).offset,
             }
             const mark = await saveNote(
               tool,

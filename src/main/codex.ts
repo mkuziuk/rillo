@@ -629,7 +629,7 @@ type Active = {
   visuals: TurnVisuals
   timer?: ReturnType<typeof setTimeout>
   toolCount: number
-  noteChanges?: Set<string>
+  noteChanges: Set<string>
   folder?: FolderGrant
   images?: boolean
 }
@@ -643,7 +643,7 @@ type ToolWait = {
   id: string
   timer: ReturnType<typeof setTimeout>
   reference?: boolean
-  note?: Set<string>
+  note?: boolean
   edit?: { session: WritingSession; id: string }
 }
 
@@ -683,29 +683,26 @@ export class Codex {
     if (this.active) this.stop(this.active.ask.id)
     return this.close()
   }
-  // A new match can appear before the renderer sees a save, or while a
-  // tablet finishes a stroke. Pending writes keep their own search window.
+  // Keep the whole turn's saves. A second search can fail or overlap a
+  // pending write before the renderer sees a new matching note.
   markSaved(mark: Mark) {
-    if (mark.bookId !== this.active?.ask.bookId) return
-    this.active.noteChanges?.add(mark.id)
-    for (const call of this.calls.values()) call.note?.add(mark.id)
+    if (mark.bookId === this.active?.ask.bookId) this.active.noteChanges.add(mark.id)
   }
   // A paired tablet may still be finishing a stroke when the reader stops
   // an answer. Consume the live note call only at the actual write.
   claimNote({ id, filter }: NoteCall, target: Mark) {
     const call = this.calls.get(id)
-    const ask = this.active?.ask
+    const state = this.active
     if (
       !call?.note ||
-      !ask ||
-      call.id !== ask.id ||
-      ask.bookId !== target.bookId ||
-      !this.writing?.matches(ask)
+      !state ||
+      call.id !== state.ask.id ||
+      state.ask.bookId !== target.bookId ||
+      !this.writing?.matches(state.ask)
     )
       throw new Error('This note edit is no longer active.')
-    const changes = call.note
-    call.note = undefined
-    if (filter) this.writing.checkNoteChanges(changes, target.id, filter)
+    call.note = false
+    if (filter) this.writing.checkNoteChanges(state.noteChanges, target.id, filter)
   }
   // Bind publication to a live, single-use call from the confirmed session.
   // The renderer cannot select the source file or target book.
@@ -882,6 +879,7 @@ export class Codex {
       stream: '',
       commentary: new Set(),
       toolCount: 0,
+      noteChanges: new Set(),
       visuals: new TurnVisuals(ask.visualLayout, this.previewVisual, (visual) =>
         this.event({ type: 'visual', id: ask.id, visual }),
       ),
@@ -1201,7 +1199,6 @@ export class Codex {
       if (name === 'list_notes' || name === 'read_note') {
         const tool = noteLookup(name, args, session.grant.id, limit)
         if (!tool) throw new Error('Choose an accessible page or note and a valid offset.')
-        if (name === 'list_notes') state.noteChanges = new Set()
         this.event({
           id: ask.id,
           type: 'status',
@@ -1241,7 +1238,7 @@ export class Codex {
         return
       }
       if (tool.name === 'save_book_in_place') call.edit = { session, id: tool.info.id }
-      if (tool.name === 'add_note') call.note = state.noteChanges ?? new Set()
+      if (tool.name === 'add_note') call.note = true
       this.useTool({ requestId: ask.id, bookId: ask.bookId, callId, tool })
     } catch (e) {
       this.answer(callId, { text: errorMessage(e), error: true })

@@ -15,7 +15,6 @@ import { accessiblePage } from './context'
 
 export function notePage(mark: Mark, bookId: string, port: BookPages, last: number) {
   if (mark.bookId !== bookId || mark.type === 'bookmark' || (!mark.note && !mark.canvas)) return
-  if (mark.citations?.some((location) => port.pageFor(location) > last)) return
   return accessiblePage(mark, port, last)
 }
 

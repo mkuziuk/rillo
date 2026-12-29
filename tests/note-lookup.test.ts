@@ -261,6 +261,36 @@ describe('Full access note lookups', () => {
     expect((await list({ page: 1, query: box })).notes).toMatchObject([{ number: 2 }])
   })
 
+  it('finds a measured label even beyond the description cutoff, including during a save', async () => {
+    using _bounds = vi
+      .spyOn(geometry, 'boxFor')
+      .mockReturnValue({ x: 10, y: 15, width: 74, height: 20 })
+    const label = {
+      type: 'text',
+      x: 10,
+      y: 15,
+      size: 15,
+      color: 'rose',
+      text: 'Lecture 3',
+    } as const
+    const query = 'text [10,15,74,20] rose size 15 Lecture 3'
+    const first = mark('a', { canvas: { ...canvas, description: '#1 ' + query } })
+    const items = [...Array(400).fill({ ...label, text: 'Draft' }), label]
+    const second = mark('b', { canvas: { ...canvas, description: 'x'.repeat(12000), items } })
+    const { ctx, list, read, update } = access([first])
+    await list({ page: 1, query })
+    expect((await read(1)).text).toContain(query)
+    ctx.marks.push(second)
+    expect(() => update(1)).toThrow('list_notes')
+    expect((await list({ page: 1, query })).notes).toMatchObject([
+      { number: 1 },
+      { matchingItems: [401] },
+    ])
+    await read(2)
+    expect((await read(2, 0, 401)).text).toContain(query)
+    expect(() => update(1)).toThrow('ask the reader')
+  })
+
   it('resolves edits only to supplied or inspected notes, even if a tablet reorders them', async () => {
     const saved = mark('previous')
     const drawing = mark('drawing', { canvas })

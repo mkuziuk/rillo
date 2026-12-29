@@ -409,8 +409,29 @@ export type NoteLookup =
 export type NoteCall = {
   id: string
   canvasKey?: string
-  filter?: NoteFilter & { start?: number; end?: number; last: number }
+  filter?: NoteFilter & { start?: number; end?: number; last: number; boundary?: number }
 }
+
+// A clip or saved answer can extend beyond its own page. Reflowed pages
+// use the offset of the first character outside the reader's limit.
+export function extendsPastLimit(
+  clip: Clip | Mark,
+  last: number,
+  boundary: () => number | undefined,
+  later: (location: Location) => boolean,
+) {
+  if ('citations' in clip && clip.citations?.some(later)) return true
+  if (clip.boxes?.some((b) => (b.page ?? clip.page) > last)) return true
+  const end = ('endOffset' in clip ? clip.endOffset : undefined) ?? clip.span?.end
+  if (end === undefined) return false
+  const limit = boundary()
+  return limit !== undefined && end > limit
+}
+
+// Inspection includes the measured text box for placement. Only the origin
+// is stable across fonts and available when searching the stored vectors.
+const labelOrigins = (text: string) =>
+  text.replace(/((?:^|\btext )\[-?\d+,-?\d+),\d+,\d+\]/g, '$1]')
 
 // Use the same candidate test for the initial list and concurrent saves.
 // A truncated summary alone cannot establish either a match or a miss.
@@ -430,23 +451,27 @@ export function noteMatch(
   if (!query) return { byCanvas: !!c }
   const matches = (text?: string) => text?.toLowerCase().includes(query)
   const byCanvas = ![mark.chapter, mark.quote, mark.question, mark.note].some(matches)
+  if (!c) return byCanvas ? undefined : { byCanvas }
   const expand =
-    c &&
-    (c.label.length === 2000 ||
-      ((filter.page || matches(c.label)) && c.description.length === 12000))
+    c.label.length === 2000 || ((filter.page || matches(c.label)) && c.description.length === 12000)
   if (expand && !items) return 'expand' as const
   const full = expand && items ? describeCanvas(items) : undefined
+  const itemQuery = labelOrigins(query)
+  const matchesItem = (text: string) => {
+    const stable = labelOrigins(text.toLowerCase())
+    return stable.includes(query) || (itemQuery !== query && stable.includes(itemQuery))
+  }
   if (
     byCanvas &&
-    !matches(c?.label) &&
+    !matches(c.label) &&
     !matches(full?.label) &&
-    !(filter.page && (matches(c?.description) || matches(full?.description)))
+    !(filter.page && matchesItem(full?.description ?? c.description))
   )
     return
   const matchingItems: number[] = []
   if (full) {
     for (const [i, part] of full.parts.entries()) {
-      if (matches(part)) matchingItems.push(i + 1)
+      if (matchesItem(part)) matchingItems.push(i + 1)
       if (matchingItems.length === 10) break
     }
   }

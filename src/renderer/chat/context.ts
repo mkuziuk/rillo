@@ -9,7 +9,7 @@ import type {
   Model,
   ToolResult,
 } from '../../shared/model'
-import { clean, isBookClip } from '../../shared/model'
+import { clean, extendsPastLimit, isBookClip } from '../../shared/model'
 import { labelMap, labelRange } from '../../shared/pageLabels'
 import type { ReadingState, BookPages } from '../reader/viewer'
 
@@ -78,12 +78,15 @@ export function withinLimit(clip: Clip, port: BookPages, last: number) {
 export function accessiblePage(clip: Clip | Mark, port: BookPages, last: number) {
   const page = port.pageFor(clip)
   if (!Number.isSafeInteger(page) || page < 1 || page > last) return
-  if (clip.boxes?.some((b) => (b.page ?? clip.page) > last)) return
-  const end = ('endOffset' in clip ? clip.endOffset : undefined) ?? clip.span?.end
-  if (end !== undefined) {
-    const boundary = port.locationFor(last + 1).offset
-    if (boundary !== undefined && end > boundary) return
-  }
+  if (
+    extendsPastLimit(
+      clip,
+      last,
+      () => port.locationFor(last + 1).offset,
+      (loc) => port.pageFor(loc) > last,
+    )
+  )
+    return
   return page
 }
 

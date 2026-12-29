@@ -3,6 +3,7 @@ import { copyFile, lstat, mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { canvasEdits, validCrop } from '../shared/canvas'
 import {
+  extendsPastLimit,
   highlightColors,
   isBookClip,
   isSelectedText,
@@ -10,6 +11,7 @@ import {
   type Ask,
   type Box,
   type FullAccess,
+  type Location,
   type NoteCall,
   type WritingTool,
   type HighlightColor,
@@ -47,18 +49,21 @@ export class WritingSession {
     )
   }
 
-  // Check only rows saved since the search. Use the current revision, including
+  // Check only rows saved during this turn. Use the current revision, including
   // any strokes or labels beyond the compact summary sent to the reader.
   checkNoteChanges(ids: Set<string>, target: string, filter: NonNullable<NoteCall['filter']>) {
+    const { last, boundary, start, end } = filter
+    const later = ({ page, offset }: Location) =>
+      offset !== undefined && boundary !== undefined ? offset >= boundary : page > last
     for (const id of ids) {
       if (id === target) continue
       const mark = this.storage.mark(this.bookId, id)
-      if (!mark) continue
+      if (!mark || later(mark) || extendsPastLimit(mark, last, () => boundary, later)) continue
       let page = mark.page
-      if (mark.offset !== undefined && filter.end !== undefined) {
-        if (mark.offset < (filter.start ?? 0) || mark.offset >= filter.end) continue
-        page = filter.page ?? page
-      } else if (page > filter.last) continue
+      if (mark.offset !== undefined && start !== undefined && end !== undefined && filter.page) {
+        if (mark.offset < start || mark.offset >= end) continue
+        page = filter.page
+      }
       let match = noteMatch(mark, filter, page)
       if (match === 'expand' && mark.canvas)
         match = noteMatch(mark, filter, page, this.storage.canvas(this.bookId, id, mark.canvas.key))

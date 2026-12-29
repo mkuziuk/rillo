@@ -58,6 +58,37 @@ describe('library storage', () => {
     expect(db.marks(bookId)).toEqual([])
   })
 
+  it('rechecks competing edits within the searched page and the frozen spoiler limit', async () => {
+    const { id: bookId } = await add()
+    const session = new WritingSession(db, bookId, 'chat', join(temp, 'draft'))
+    const note: Mark = {
+      bookId,
+      id: 'b',
+      type: 'note',
+      page: 1,
+      offset: 45,
+      chapter: '',
+      quote: '',
+      color: 'blue',
+      note: 'Lecture 3',
+      created: 1,
+    }
+    const filter = { page: 1, query: 'lecture', start: 0, end: 100, last: 2, boundary: 200 }
+    const check = () => session.checkNoteChanges(new Set([note.id]), 'a', filter)
+    for (const hidden of [
+      { offset: 100 },
+      { citations: [{ page: 3 }] },
+      { citations: [{ page: 1, offset: 200 }] },
+      { boxes: [{ page: 3, x: 0, y: 0, w: 1, h: 1 }] },
+      { span: { start: 45, end: 201 } },
+    ]) {
+      db.putMark({ ...note, ...hidden })
+      expect(check).not.toThrow()
+    }
+    db.putMark({ ...note, page: 8, citations: [{ page: 3, offset: 190 }] })
+    expect(check).toThrow('list_notes')
+  })
+
   it('stores canvas objects separately, protects newer saves and removes them with the note', async () => {
     const { id: bookId } = await add()
     const mark: Mark = {
