@@ -77,7 +77,7 @@ export default function SharedEditor({
       <SharedCanvas
         ref={ref}
         key={session.mark.id}
-        image={session.mark.image}
+        clipping={session.mark}
         live={{
           drawing: session.drawing,
           paused: session.changing,

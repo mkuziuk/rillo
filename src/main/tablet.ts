@@ -22,12 +22,11 @@ import {
 } from '../shared/tablet'
 import { keyString, newKey, readKey, seal, unseal } from '../shared/tabletWire'
 
-// A paired drawing editor only needs the pixels. Keep book locations on the
-// desktop, where move and crop gestures are applied to the original picture.
+// Keep book locations on the desktop, where gestures are applied to the original items.
 function tabletItem(item: CanvasItem) {
-  if (item.type !== 'image' || !item.source) return item
-  const { source, ...picture } = item
-  return picture
+  if (!item.source) return item
+  const { source, ...visible } = item
+  return visible
 }
 
 function privateAddress(ip: string) {

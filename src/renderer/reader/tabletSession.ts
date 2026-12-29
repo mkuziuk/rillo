@@ -60,7 +60,7 @@ export async function prepareTablet(target: TabletHandoff) {
   if (mark.image && !target.original?.revision) {
     const { pictureFrom, canvasNote } = await import('../canvas/document')
     const { center } = await import('../canvas/geometry')
-    const clipping = await pictureFrom(mark.image, center)
+    const clipping = await pictureFrom(mark, center)
     const items = [clipping]
     // Keep a saved clipping as an image until it gains ink, even if its
     // private text was edited just before sharing.
@@ -348,14 +348,14 @@ export class SharedNote {
         this.mark.offset === mark.offset &&
         (mark.offset !== undefined || this.mark.page === mark.page)
       ) {
-        const { id, note, color } = mark
+        const { id, note, color, answerSource } = mark
         // Drain an erasure before checking the identifying ink. Replacing
         // the page for a private text edit would also reset drawing Undo.
         if (call?.canvasKey) await window.rillo.pauseTablet(this.id, true)
         try {
           this.mark = await window.rillo.changeTablet(
             this.id,
-            { type: 'text', id, note, color },
+            { type: 'text', id, note, color, answerSource },
             call,
           )
           this.drafts.delete(id)
@@ -387,7 +387,7 @@ export class SharedNote {
     })
   }
 
-  async clip(source: string) {
+  async clip(source: Mark) {
     await this.transition(async () => {
       const { pictureFrom } = await import('../canvas/document')
       const { center, extent, rounded } = await import('../canvas/geometry')

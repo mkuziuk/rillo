@@ -411,7 +411,7 @@ export function useChat(
               turn.chapters,
               (mark, expected, original) =>
                 putNote(mark, expected, original, { id: request.callId, canvasKey, filter }),
-              turn.clips,
+              turn,
               controller.signal,
             )
             turn.noteIds = [...new Set([...(turn.noteIds ?? []), mark.id])]

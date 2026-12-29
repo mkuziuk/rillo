@@ -252,7 +252,7 @@ export function useTablet(
             send: (mark: Mark) => {
               if (mark.image)
                 void session
-                  .clip(mark.image)
+                  .clip(mark)
                   .then(() => alert('Added to tablet canvas on page ' + session.page))
                   .catch(error)
             },

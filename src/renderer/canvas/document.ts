@@ -12,7 +12,7 @@ import {
   type Point,
 } from '../../shared/canvas'
 import { scaleRange, transformItems } from '../../shared/canvasTransform'
-import { isBookClip, sourceEnd, type Clip, type Mark } from '../../shared/model'
+import { isBookClip, sourceEnd, type Clip, type Mark, type SourceEnd } from '../../shared/model'
 import { loadImage } from '../books/media'
 import { boxFor, extent, moveBy, rounded } from './geometry'
 import { darkPaper, paint, type Pictures } from './paint'
@@ -80,11 +80,13 @@ function artworkUrl(canvas: HTMLCanvasElement, quality: number) {
 }
 
 export async function pictureFrom(
-  source: File | string,
+  input: File | Clip | Mark,
   point: Point,
   width?: number,
 ): Promise<Picture> {
   const error = 'Choose a PNG, JPEG, GIF, AVIF or WebP image up to 24 MB.'
+  const source = input instanceof File ? input : input.image
+  if (!source) throw new Error('Attach the image to the question first.')
   if (typeof source === 'string') {
     if (!/^(data:image\/(?:jpeg|png|webp);base64,|rillo:\/\/app\/media\/)/.test(source))
       throw new Error('Attach a screenshot or image to use it on the canvas.')
@@ -114,6 +116,10 @@ export async function pictureFrom(
   const displayHeight = displayWidth / aspect
   return {
     type: 'image',
+    ...(!(input instanceof File) &&
+      (!('kind' in input) || isBookClip(input)) && {
+        source: sourceEnd([input]),
+      }),
     src,
     width: rounded(displayWidth),
     height: rounded(displayHeight),
@@ -157,10 +163,8 @@ export async function canvasNote(
   }
   const preview = previewOf(items, pictures)
   const { label, description } = describeCanvas(items)
-  // Recompute after removal or Undo so limits follow only the pictures still in the drawing.
-  const sources = items.flatMap((item) =>
-    item.type === 'image' && item.source ? [item.source] : [],
-  )
+  // Recompute after removal or Undo so limits follow only items still in the drawing.
+  const sources = items.flatMap((item) => (item.source ? [item.source] : []))
   return {
     key: crypto.randomUUID(),
     ...(sources.length && { source: sourceEnd(sources) }),
@@ -177,7 +181,12 @@ export function describeCanvas(items: CanvasItem[]) {
 
 /** All targets refer to the layout as it was sent, so a deletion never shifts
  * the number of a subsequent edit. A failed operation leaves the old note intact. */
-export async function applyCanvas(edits: CanvasEdit[], initial: CanvasItem[], clips: Clip[]) {
+export async function applyCanvas(
+  edits: CanvasEdit[],
+  initial: CanvasItem[],
+  clips: Clip[],
+  added?: SourceEnd,
+) {
   const next = new Map<number, CanvasItem | undefined>(initial.map((item, i) => [i, item]))
   for (const edit of edits) {
     const { item, ...change } = edit
@@ -211,10 +220,9 @@ export async function applyCanvas(edits: CanvasEdit[], initial: CanvasItem[], cl
     } else if (change.type === 'image') {
       const source = clips[change.reference - 1]
       if (!source?.image) throw new Error('Attach the image to the question first.')
-      const picture = await pictureFrom(source.image, change, change.width)
-      if (isBookClip(source)) picture.source = sourceEnd([source])
+      const picture = await pictureFrom(source, change, change.width)
       next.set(index, change.crop ? cropPicture(picture, change.crop) : picture)
-    } else next.set(index, change)
+    } else next.set(index, added ? { ...change, source: added } : change)
   }
   return canvasNote([...next.values()].filter((item): item is CanvasItem => !!item))
 }

@@ -215,11 +215,21 @@ test('asks which note to edit, then updates only the chosen Markdown note from a
   })
   await expect(r.page.locator('.chat-answer').last()).toContainText('Which note should I edit?')
   expect(await r.marks(book.id)).toEqual(before)
+  // Use a later page as the source for the correction. Moving back to page 1
+  // must not send the correction as automatic context for another question.
+  await r.go(2)
+  await r.attachPageImage()
   await r.ask('Correct the note at the start')
   const expected = before.map((m) =>
-    m.note === 'At the start' ? { ...m, note: 'At the start of **spring**' } : m,
+    m.note === 'At the start'
+      ? { ...m, note: 'At the start of **spring**', answerSource: { endPage: 2 } }
+      : m,
   )
   expect(await r.marks(book.id)).toEqual(expected)
+  await r.go(1)
+  await r.ask('Math sample')
+  const question = (await r.audit()).findLast((e) => e.type === 'question')
+  expect(question.savedNotes).toEqual([])
   await r.button('Full access').click()
   await r.ask('Recolor my note')
   expect((await r.audit()).at(-1)).toMatchObject({ success: false })

@@ -8,6 +8,7 @@ import type {
   Mark,
   Position,
   ReaderSettings,
+  SourceEnd,
   TextSpan,
 } from '../../shared/model'
 import type { Chapter } from '../books/types'
@@ -143,7 +144,7 @@ export interface ViewPort {
   keep?(location: Location): void
   pageFor(location: Location): number
   locationFor(page: number): Location
-  pageAt(x: number, y: number): Location
+  areaLocation(rect: DOMRect): Location & SourceEnd
   preview(page: number, signal: AbortSignal): Promise<HTMLCanvasElement | DocumentFragment>
   getPage(page: number, withImage?: boolean): Promise<Clip>
   passage(hit: Hit, lastPage: number): Promise<Clip | undefined>

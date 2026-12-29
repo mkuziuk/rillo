@@ -222,7 +222,7 @@ export interface Mark extends Location, SourceEnd {
   note: string
   canvas?: CanvasNote
   answerId?: string
-  // The sources of a saved reply stay fixed even when its clipping changes.
+  // The sources of a saved reply or added Markdown stay fixed when the clipping changes.
   answerSource?: SourceEnd
   citations?: Citation[]
   question?: string
@@ -447,6 +447,18 @@ export function sourceEnd(sources: Partial<Source>[]): SourceEnd {
     source.citations?.forEach(include)
   }
   return { endPage: endPage || undefined, endOffset: endOffset || undefined }
+}
+
+// A reply can be saved as a new note or written directly into an existing one.
+export function replySource(
+  clips: Clip[] = [],
+  { noteSources = [], lookups = [] }: Pick<Message, 'noteSources' | 'lookups'>,
+) {
+  return sourceEnd([
+    ...clips.filter(isBookClip),
+    ...noteSources,
+    ...lookups.flatMap((entry) => entry.locations),
+  ])
 }
 
 export function extendsPastLimit(

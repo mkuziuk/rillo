@@ -63,7 +63,7 @@ export default function CanvasEditor(props: CanvasProps) {
   return (
     <DesktopBoard
       {...props}
-      image={props.initial.image}
+      clipping={props.initial}
       start={loaded.items}
       initialImages={loaded.pictures}
     />
@@ -72,14 +72,16 @@ export default function CanvasEditor(props: CanvasProps) {
 
 export function SharedCanvas({
   live,
-  image,
+  clipping,
   ref,
 }: {
   live: LiveCanvas
-  image?: string
+  clipping: Mark
   ref?: Ref<CanvasHandle>
 }) {
-  return <DesktopBoard live={live} image={image} ref={ref} visible start={live.drawing.items} />
+  return (
+    <DesktopBoard live={live} clipping={clipping} ref={ref} visible start={live.drawing.items} />
+  )
 }
 
 function DesktopBoard(props: Omit<ComponentProps<typeof CanvasBoard>, 'controls'>) {

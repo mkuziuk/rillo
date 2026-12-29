@@ -35,7 +35,7 @@ import {
   type ToolWidths,
 } from '../../shared/canvas'
 import { transformItems, translation, type CanvasTransform } from '../../shared/canvasTransform'
-import { errorMessage, type TabletTools } from '../../shared/model'
+import { errorMessage, type Mark, type TabletTools } from '../../shared/model'
 import type { TabletDrawing, DrawingEdit, Scene } from '../../shared/tablet'
 import { cx, isTyping, useCurrent } from '../components/interactions'
 import { pictureFrom, picturesFor, trimPictures } from './document'
@@ -157,7 +157,7 @@ export function CanvasBoard({
   onBusy,
   start,
   initialImages,
-  image,
+  clipping,
   live,
   initialWidths,
   onWidths,
@@ -170,7 +170,7 @@ export function CanvasBoard({
   onBusy?: (busy: boolean) => void
   start: CanvasItem[]
   initialImages?: Pictures
-  image?: string
+  clipping?: Mark
   live?: LiveCanvas
   initialWidths?: ToolWidths
   onWidths?: (widths: ToolWidths) => void
@@ -600,7 +600,7 @@ export function CanvasBoard({
     setPlot(undefined)
     focus()
   }
-  async function addImage(source: File | string, at?: Point) {
+  async function addImage(source: File | Mark, at?: Point) {
     if (importing || pointer.gesture.current) return
     // Pasting from inside a label must finish that edit before the async decode.
     focus()
@@ -903,10 +903,10 @@ export function CanvasBoard({
           highlighting,
           paletteColors,
           setColor,
-          image,
+          image: clipping?.image,
           items,
           insertClip: () => {
-            if (image) void addImage(image)
+            if (clipping?.image) void addImage(clipping)
           },
           canUndo: !!(live ? live.drawing.undo : undo.current).length,
           canRedo: !!(live ? live.drawing.redo : redo.current).length,

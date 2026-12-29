@@ -420,13 +420,7 @@ export function AreaPicker({
       rect.width,
       rect.height,
     )
-    const { page, offset } = port.pageAt(
-      absolute.left + rect.width / 2,
-      absolute.top + rect.height / 2,
-    )
-    // Keep the captured page range even after a change of text size.
-    const last = port.pageAt(absolute.right - 0.5, absolute.bottom - 0.5).page
-    const endOffset = offset === undefined ? undefined : port.locationFor(last + 1).offset
+    const location = port.areaLocation(absolute)
     setBusy(true)
     try {
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
@@ -447,13 +441,10 @@ export function AreaPicker({
           clip: {
             kind: 'area',
             image,
-            page,
-            offset,
-            endOffset,
-            endPage: offset === undefined && last > page ? last : undefined,
+            ...location,
             boxes: original?.boxes,
             chapter: position.chapter,
-            label: 'Area · p. ' + page,
+            label: 'Area · p. ' + location.page,
             text: '',
           },
         })

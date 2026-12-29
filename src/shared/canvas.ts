@@ -39,7 +39,7 @@ export type Plot = Rect & { type: 'plot'; expression: string; color: Ink; from: 
 export type Crop = { left: number; top: number; right: number; bottom: number }
 export const fullImage: Crop = { left: 0, top: 0, right: 1, bottom: 1 }
 export type Picture = Rect & { type: 'image'; src: string; crop?: Crop; source?: SourceEnd }
-export type CanvasItem = Stroke | Label | Plot | Picture
+export type CanvasItem = (Stroke | Label | Plot | Picture) & { source?: SourceEnd }
 
 // Keep the two endpoints in drawing order. The arrowhead is derived from the
 // second endpoint, so reversing or resizing the shaft never leaves it behind.

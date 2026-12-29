@@ -1026,7 +1026,10 @@ test('draws on a selected PDF area, retaining the original clipping and its anch
   expect(mark.type).toBe('clip')
   expect(mark.image).toMatch(/^data:image/)
   expect(mark.image).not.toEqual(mark.canvas?.preview)
-  expect(await art(r, mark)).toMatchObject([{ type: 'image' }, { type: 'highlighter' }])
+  expect(await art(r, mark)).toMatchObject([
+    { type: 'image', source: { endPage: 1 } },
+    { type: 'highlighter' },
+  ])
   await r.button('Table of contents').click()
   await r.button('Notes').click()
   await r.button('Read note on page 1').click()

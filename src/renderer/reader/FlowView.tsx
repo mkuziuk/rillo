@@ -348,7 +348,12 @@ class FlowLayout implements ViewPort {
     // Use the live column/scroll boundaries, including pages that end early.
     return this.index.openingLines(this.offset(page), this.offset(page + 1))
   }
-  pageAt(x: number, y: number) {
+  areaLocation(rect: DOMRect) {
+    const center = this.pageAt(rect.left + rect.width / 2, rect.top + rect.height / 2)
+    const last = this.pageAt(rect.right - 0.5, rect.bottom - 0.5)
+    return { ...center, endOffset: this.offset(last.page + 1) }
+  }
+  private pageAt(x: number, y: number) {
     const { clip } = this.frames
     const rect = clip.getBoundingClientRect()
     if (this.scroll) {
