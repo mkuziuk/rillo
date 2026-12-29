@@ -22,7 +22,7 @@ import { useUpdates } from '../components/UpdateCenter'
 import type { BookPages, ReadingState, ViewPort } from '../reader/viewer'
 import { bookPageLimits } from '../reader/viewer'
 import { saveInPlace, saveNote, saveRevision, type PutNote } from './writing'
-import { consultNotes, noteChoices, notePage, type TurnNote } from './notes'
+import { chosenNote, consultNotes, noteChoices, notePage, type TurnNote } from './notes'
 import { consultReference } from './reference'
 import { streamBlocks } from './stream'
 import { visualLayout } from './ChatVisual'
@@ -385,13 +385,20 @@ export function useChat(
             const match = tool.note && turn.notes[tool.note - 1]?.selection
             const canvasKey =
               typeof match === 'object' && match.byCanvas ? match.hit.canvas?.key : undefined
+            const search = typeof match === 'object' ? match.filter : undefined
+            const filter = search && {
+              ...search,
+              last: limit,
+              start: search.page && port.locationFor(search.page).offset,
+              end: port.locationFor((search.page ?? limit) + 1).offset,
+            }
             const mark = await saveNote(
               tool,
               app,
               access,
               turn.chapters,
               (mark, expected, original) =>
-                putNote(mark, expected, original, { id: request.callId, canvasKey }),
+                putNote(mark, expected, original, { id: request.callId, canvasKey, filter }),
               turn.clips,
               controller.signal,
             )
@@ -611,10 +618,11 @@ export function useChat(
       // Only include chosen or chat-saved notes up front. Full access can
       // look up other notes on demand without sending them on every question.
       const previous = context.at(-1)
-      if (fullAccess && /^@note\d+$/.test(question)) {
-        turn.choice = previous?.role === 'assistant' ? previous.noteChoices?.[question] : undefined
-        if (!turn.choice) throw new Error('Choose a note number from the previous reply.')
-      }
+      if (fullAccess)
+        turn.choice = chosenNote(
+          question,
+          previous?.role === 'assistant' ? previous.noteChoices : undefined,
+        )
       const { choice } = turn
       const ids = new Set(
         choice

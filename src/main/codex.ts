@@ -14,13 +14,21 @@ import type {
   BookTool,
   ChatEvent,
   CodexStatus,
+  Mark,
   Model,
+  NoteCall,
   NoteLookup,
   ReferenceAction,
   ToolRequest,
   ToolResult,
 } from '../shared/model'
-import { errorMessage, isBookClip, isSelectedText } from '../shared/model'
+import {
+  errorMessage,
+  highlightColors,
+  isBookClip,
+  isSelectedText,
+  noteMatch,
+} from '../shared/model'
 
 const disabled = [
   'apps',
@@ -270,6 +278,7 @@ const makeFullAccessTools = (fields: typeof noteFields & { area?: typeof area })
     'Find existing notes in the open book, including handwritten canvases. Omit filters to browse. Use read_note on a result to inspect it.',
     {
       page: { type: 'integer', description: 'Optional one-based book page.' },
+      color: fields.color,
       query: {
         type: 'string',
         description:
@@ -453,7 +462,7 @@ export function noteLookup(
   accessId: string,
   limit: number,
 ): NoteLookup | undefined {
-  const { offset = 0, page, query, note, item, exact } = args
+  const { offset = 0, page, query, note, item, exact, color } = args
   const valid = (n: unknown): n is number =>
     typeof n === 'number' && Number.isSafeInteger(n) && n >= 1
   if (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0) return
@@ -465,7 +474,17 @@ export function noteLookup(
   if (page !== undefined && (!valid(page) || page > limit)) return
   if (query !== undefined && (typeof query !== 'string' || query.length > 256)) return
   if (exact !== undefined && (typeof exact !== 'boolean' || (exact && !query?.trim()))) return
-  return { name, accessId, page, query: query?.trim(), offset, ...(exact && { exact }) }
+  const highlight = highlightColors.find((c) => c === color)
+  if (color !== undefined && !highlight) return
+  return {
+    name,
+    accessId,
+    page,
+    query: query?.trim(),
+    offset,
+    ...(exact && { exact }),
+    color: highlight,
+  }
 }
 export function validateTool(
   name: string,
@@ -606,6 +625,7 @@ type Active = {
   visuals: TurnVisuals
   timer?: ReturnType<typeof setTimeout>
   toolCount: number
+  noteChanges?: Map<string, Mark>
   folder?: FolderGrant
   images?: boolean
 }
@@ -619,7 +639,7 @@ type ToolWait = {
   id: string
   timer: ReturnType<typeof setTimeout>
   reference?: boolean
-  note?: boolean
+  note?: Map<string, Mark>
   edit?: { session: WritingSession; id: string }
 }
 
@@ -659,20 +679,39 @@ export class Codex {
     if (this.active) this.stop(this.active.ask.id)
     return this.close()
   }
+  // A new match can appear before the renderer sees a save, or while a
+  // tablet finishes a stroke. Pending writes keep their own search window.
+  markSaved(mark: Mark) {
+    if (mark.bookId !== this.active?.ask.bookId) return
+    this.active.noteChanges?.set(mark.id, mark)
+    for (const call of this.calls.values()) call.note?.set(mark.id, mark)
+  }
   // A paired tablet may still be finishing a stroke when the reader stops
   // an answer. Consume the live note call only at the actual write.
-  claimNote(callId: string, bookId: string) {
-    const call = this.calls.get(callId)
+  claimNote({ id, filter }: NoteCall, target: Mark) {
+    const call = this.calls.get(id)
     const ask = this.active?.ask
     if (
       !call?.note ||
       !ask ||
       call.id !== ask.id ||
-      ask.bookId !== bookId ||
+      ask.bookId !== target.bookId ||
       !this.writing?.matches(ask)
     )
       throw new Error('This note edit is no longer active.')
-    call.note = false
+    const changes = call.note
+    call.note = undefined
+    if (!filter) return
+    for (const mark of changes.values()) {
+      if (mark.id === target.id) continue
+      let page = mark.page
+      if (mark.offset !== undefined && filter.end !== undefined) {
+        if (mark.offset < (filter.start ?? 0) || mark.offset >= filter.end) continue
+        page = filter.page ?? page
+      } else if (page > filter.last) continue
+      if (noteMatch(mark, filter, page))
+        throw new Error('Notes changed. Run list_notes and read_note again before editing.')
+    }
   }
   // Bind publication to a live, single-use call from the confirmed session.
   // The renderer cannot select the source file or target book.
@@ -1168,6 +1207,7 @@ export class Codex {
       if (name === 'list_notes' || name === 'read_note') {
         const tool = noteLookup(name, args, session.grant.id, limit)
         if (!tool) throw new Error('Choose an accessible page or note and a valid offset.')
+        if (name === 'list_notes') state.noteChanges = new Map()
         this.event({
           id: ask.id,
           type: 'status',
@@ -1207,7 +1247,7 @@ export class Codex {
         return
       }
       if (tool.name === 'save_book_in_place') call.edit = { session, id: tool.info.id }
-      if (tool.name === 'add_note') call.note = true
+      if (tool.name === 'add_note') call.note = state.noteChanges ?? new Map()
       this.useTool({ requestId: ask.id, bookId: ask.bookId, callId, tool })
     } catch (e) {
       this.answer(callId, { text: errorMessage(e), error: true })

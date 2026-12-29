@@ -110,6 +110,7 @@ export class Storage {
   private pending = new Map<string, FileInfo>()
   private edits = new Map<string, { bookId: string; expected?: string }>()
   readonly sync: SyncStore
+  onMarkSaved?: (mark: Mark) => void
   private editingCover = 0
   library: Library
 
@@ -800,6 +801,7 @@ export class Storage {
       this.db.exec('ROLLBACK')
       throw error
     }
+    this.onMarkSaved?.(mark)
   }
   removeMark(id: string) {
     this.sync.invalidateRecords()

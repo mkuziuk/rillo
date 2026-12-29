@@ -645,9 +645,9 @@ function installHandlers() {
       },
       getMarks: async (id) => storage.marks(id),
       getCanvas: async (book, mark, key) => storage.canvas(book, mark, key),
-      putMark: async (mark, expected, original, callId) => {
+      putMark: async (mark, expected, original, call) => {
         tablet?.checkWriter(mark.id)
-        if (callId !== undefined) codex.claimNote(callId, mark.bookId)
+        if (call) codex.claimNote(call, mark)
         storage.putMark(mark, expected, original)
       },
       removeMark: async (id) => {
@@ -662,7 +662,7 @@ function installHandlers() {
           change,
           call &&
             ((current) => {
-              codex.claimNote(call.id, current.bookId)
+              codex.claimNote(call, current)
               if (call.canvasKey && call.canvasKey !== current.canvas?.key)
                 throw new Error('The drawing changed. Find the note again before editing it.')
             }),
@@ -909,6 +909,7 @@ if (claimLibrary()) {
       (request) => send('tool', request),
       previewVisual,
     )
+    storage.onMarkSaved = (mark) => codex.markSaved(mark)
     protocol.handle('rillo', localResource)
     protocol.handle(visualScheme, visualResource)
     session.defaultSession.setPermissionRequestHandler((_, permission, cb, details) =>

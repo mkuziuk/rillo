@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import { noteLookup } from '../src/main/codex'
-import { consultNotes, noteChoices, noteForUpdate, noteText } from '../src/renderer/chat/notes'
+import {
+  chosenNote,
+  consultNotes,
+  noteChoices,
+  noteForUpdate,
+  noteText,
+} from '../src/renderer/chat/notes'
 import { SharedNote, tabletNote } from '../src/renderer/reader/tabletSession'
 import * as geometry from '../src/renderer/canvas/geometry'
 import type { BookPages } from '../src/renderer/reader/viewer'
@@ -89,6 +95,7 @@ describe('Full access note lookups', () => {
     }
     expect(list({ page: 3 })).toBeUndefined()
     expect(list({ query: 32 })).toBeUndefined()
+    expect(list({ color: 'ink' })).toBeUndefined()
     expect(list({ exact: true })).toBeUndefined()
     expect(list({ query: 'Work', exact: 'yes' })).toBeUndefined()
     expect(list({ query: 'a'.repeat(257) })).toBeUndefined()
@@ -136,10 +143,13 @@ describe('Full access note lookups', () => {
     await list({ page: 1 })
     await list({ page: 2 })
     expect(noteChoices('Move stroke #1 or #2?', ctx.notes)).toBeUndefined()
-    expect(noteChoices('Choose @note1 or @note2.', ctx.notes)).toEqual({
-      '@note1': 'energy',
-      '@note2': 'coast',
-    })
+    const choices = noteChoices('Choose @note1 or @note2.', ctx.notes)
+    expect(choices).toEqual({ '@note1': 'energy', '@note2': 'coast' })
+    expect(chosenNote('Use @note2, please.', choices)).toBe('coast')
+    expect(chosenNote('@note1.', choices)).toBe('energy')
+    expect(chosenNote('reader@note2.org', choices)).toBeUndefined()
+    for (const reply of ['@note3 please', '@note2 or @note1?'])
+      expect(() => chosenNote(reply, choices)).toThrow('Choose a note')
   })
 
   it('does not treat reading two identical notes as choosing one', async () => {
@@ -147,6 +157,18 @@ describe('Full access note lookups', () => {
     await list({ page: 1, query: 'Lecture 3' })
     for (const n of [1, 2]) expect((await read(n)).text).toContain('Lecture 3')
     for (const n of [1, 2]) expect(() => update(n)).toThrow('ask the reader')
+  })
+
+  it('distinguishes identical notes by highlight color independently of ink', async () => {
+    const first = mark('a', { note: 'Lecture 3', color: 'rose', canvas })
+    const second = { ...first, id: 'b', color: 'blue' as const }
+    const { ctx, list, read, update } = access([first, second])
+    expect((await list()).notes).toMatchObject([{ color: 'rose' }, { color: 'blue' }])
+    expect((await read(2)).text).toContain('highlight blue')
+    await list({ color: 'blue' })
+    expect(update(2)).toBe(second)
+    ctx.marks = [first, { ...second, canvas: { ...canvas, key: 'other' } }]
+    expect(() => update(2)).toThrow('list_notes')
   })
 
   it('keeps Drawing in searches for both compact and dense handwritten notes', async () => {
@@ -172,7 +194,8 @@ describe('Full access note lookups', () => {
     await list({ query: 'Lecture 3' })
     await read(1)
     expect(() => update(1)).toThrow('ask the reader')
-    await list({ query: 'Lecture 3', exact: true })
+    await list({ page: 1, query: 'Lecture 3', exact: true })
+    ctx.marks = [first, { ...ctx.marks[1], canvas }, { ...first, id: 'another page', page: 2 }]
     expect(update(1)).toBe(first)
     ctx.marks = [...ctx.marks, { ...first, id: 'later' }]
     expect(() => update(1)).toThrow('list_notes')

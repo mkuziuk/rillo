@@ -2,10 +2,12 @@ import type {
   BookLookup,
   Citation,
   Mark,
+  NoteFilter,
   NoteLookup,
   ToolResult,
   WritingTool,
 } from '../../shared/model'
+import { noteMatch } from '../../shared/model'
 import { sameNote } from '../../shared/tablet'
 import { markClip } from '../reader/marks'
 import type { BookPages } from '../reader/viewer'
@@ -26,7 +28,8 @@ export type TurnNote = {
   unreadText?: boolean
   details?: ReturnType<typeof import('../canvas/document').describeCanvas>
   inspected?: Set<number>
-  selection?: 'chosen' | 'ambiguous' | { hit: Mark; byCanvas: boolean; known: Set<Mark> }
+  selection?:
+    'chosen' | 'ambiguous' | { hit: Mark; byCanvas: boolean; known: Set<Mark>; filter: NoteFilter }
 }
 export type NoteAccess = {
   bookId: string
@@ -40,14 +43,24 @@ type NoteEdit = Extract<WritingTool, { name: 'add_note' }>
 
 // Keep offered note numbers stable even across separate searches and
 // restarts. Canvas object numbers (#1, #2, …) never select a note.
+const labels = (text: string) =>
+  new Set(text.toLowerCase().match(/(?<![\p{L}\p{N}_])@note\d+(?![\p{L}\p{N}_])/gu))
+
 export function noteChoices(text: string, notes?: TurnNote[]) {
   if (!notes?.length) return
   const choices: Record<string, string> = {}
-  for (const [label, n] of text.matchAll(/@note([1-9]\d*)\b/g)) {
-    const target = notes[Number(n) - 1]
+  for (const label of labels(text)) {
+    const target = notes[Number(label.slice(5)) - 1]
     if (target) choices[label] = target.id
   }
   return Object.keys(choices).length ? choices : undefined
+}
+
+export function chosenNote(question: string, choices?: Record<string, string>) {
+  const [label, other] = labels(question)
+  if (!label) return
+  if (other || !choices?.[label]) throw new Error('Choose a note number from the previous reply.')
+  return choices[label]
 }
 
 export function noteText(
@@ -93,10 +106,11 @@ export function noteForUpdate(
     found !== 'chosen' &&
     (!sameNote(mark, found.hit) ||
       (found.byCanvas && mark.canvas?.key !== found.hit.canvas?.key) ||
-      ctx.marks.some(
-        (m) =>
-          m.id !== mark.id && !found.known.has(m) && notePage(m, ctx.bookId, ctx.port, ctx.last),
-      ))
+      ctx.marks.some((m) => {
+        if (m.id === mark.id || found.known.has(m)) return false
+        const page = notePage(m, ctx.bookId, ctx.port, ctx.last)
+        return page && noteMatch(m, found.filter, page)
+      }))
   )
     throw new Error('Notes changed. Run list_notes and read_note again before editing.')
   if (target.nextOffset !== undefined) {
@@ -139,7 +153,7 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
     const mark = marks.find((m) => m.id === target?.id)
     const page = mark && notePage(mark, bookId, port, last)
     if (!mark || !page) return { text: 'Choose a current note from list_notes.', error: true }
-    const header = '[p. ' + page + '] Note ' + tool.note
+    const header = '[p. ' + page + '] Note ' + tool.note + ' · highlight ' + mark.color
     // A dense canvas may span more pages than the turn's entire lookup budget.
     if (tool.item !== undefined) {
       if (!mark.canvas || target.original !== mark)
@@ -186,7 +200,8 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
     }
   }
 
-  const query = tool.query?.toLowerCase()
+  const { page: requested, query, exact, color } = tool
+  const filter = { page: requested, query: query?.toLowerCase(), exact, color }
   const notes = []
   let hit: Mark | undefined
   let byCanvas = false
@@ -196,47 +211,36 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
   let nextOffset: number | undefined
   for (const mark of marks) {
     const page = notePage(mark, bookId, port, last)
-    if (!page || (tool.page !== undefined && tool.page !== page)) continue
+    if (!page) continue
+    const match = noteMatch(mark, filter, page)
+    if (!match) continue
     // Two drawings can have the same default label. Let a page-specific
     // search match visible object details without loading every canvas.
     let matchingItems: number[] | undefined
-    let canvasMatch = false
-    if (tool.exact) {
-      if (mark.note.trim().toLowerCase() !== query) continue
-    } else if (query) {
-      const matches = (text?: string) => text?.toLowerCase().includes(query)
-      const c = mark.canvas
-      canvasMatch = ![mark.chapter, mark.quote, mark.question, mark.note].some(matches)
-      // Check truncated labels before assuming a unique match. Return item
-      // numbers so a hit deep in a drawing can be inspected in one call.
+    if (match.expand && filter.query) {
+      const needle = filter.query
+      const matches = (text: string) => text.toLowerCase().includes(needle)
+      const full = await canvasDetails(
+        mark,
+        ctx.notes.find((n) => n.id === mark.id),
+      )
       if (
-        c &&
-        (c.label.length === 2000 ||
-          ((tool.page || matches(c.label)) && c.description.length === 12000))
-      ) {
-        const full = await canvasDetails(
-          mark,
-          ctx.notes.find((n) => n.id === mark.id),
-        )
-        if (
-          canvasMatch &&
-          !matches(c.label) &&
-          !matches(full.label) &&
-          !(tool.page && matches(full.description))
-        )
-          continue
-        matchingItems = []
-        for (const [i, part] of full.parts.entries()) {
-          if (matches(part)) matchingItems.push(i + 1)
-          if (matchingItems.length === 10) break
-        }
-      } else if (canvasMatch && !matches(c?.label) && !(tool.page && matches(c?.description))) {
+        match.byCanvas &&
+        !matches(mark.canvas!.label) &&
+        !matches(full.label) &&
+        !(filter.page && matches(full.description))
+      )
         continue
+      matchingItems = []
+      for (const [i, part] of full.parts.entries()) {
+        if (matches(part)) matchingItems.push(i + 1)
+        if (matchingItems.length === 10) break
       }
     }
     if (matched++ < offset) continue
     const summary = {
       page,
+      color: mark.color,
       chapter: mark.chapter.slice(0, 100),
       quote: (mark.question || mark.quote).slice(0, 160),
       text: mark.note.slice(0, 240),
@@ -253,7 +257,7 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
     const index = ctx.notes.findIndex((n) => n.id === mark.id)
     const number = index < 0 ? ctx.notes.push({ id: mark.id }) : index + 1
     hit = mark
-    byCanvas = canvasMatch
+    byCanvas = match.byCanvas
     notes.push({ number, ...summary })
     if (!locations.has(page)) locations.set(page, { page, offset: mark.offset })
   }
@@ -263,7 +267,9 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
   for (const target of ctx.notes) {
     if (target.selection === 'chosen') continue
     target.selection =
-      unique && hit?.id === target.id ? { hit, byCanvas, known: new Set(marks) } : 'ambiguous'
+      unique && hit?.id === target.id
+        ? { hit, byCanvas, known: new Set(marks), filter }
+        : 'ambiguous'
   }
   ctx.record({ kind: 'search', query: tool.query, locations: [...locations.values()] })
   return { text: JSON.stringify({ notes, nextOffset }) }

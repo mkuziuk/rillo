@@ -395,18 +395,37 @@ export type BookTool =
   | { name: 'search_book'; query: string }
   | { name: 'view_page'; page: number; area?: Box }
   | { name: 'book_contents' }
+export type NoteFilter = { page?: number; query?: string; exact?: boolean; color?: HighlightColor }
 export type NoteLookup =
-  | {
-      name: 'list_notes'
-      accessId: string
-      page?: number
-      query?: string
-      exact?: boolean
-      offset: number
-    }
+  | ({ name: 'list_notes'; accessId: string; offset: number } & NoteFilter)
   | { name: 'read_note'; accessId: string; note: number; offset: number; item?: number }
-// Desktop-only context for a Codex save, including ink used to identify a note.
-export type NoteCall = { id: string; canvasKey?: string }
+// Desktop-only context for a Codex save. Reflowed pages use the turn's frozen offsets.
+export type NoteCall = {
+  id: string
+  canvasKey?: string
+  filter?: NoteFilter & { start?: number; end?: number; last: number }
+}
+
+// Use the same candidate test for the initial list and concurrent saves.
+// Only the reader can expand a truncated description from editable vectors.
+export function noteMatch(mark: Mark, filter: NoteFilter, page: number) {
+  if (mark.type === 'bookmark' || (!mark.note && !mark.canvas)) return
+  if (filter.page && filter.page !== page) return
+  if (filter.color && filter.color !== mark.color) return
+  const query = filter.query?.toLowerCase()
+  const c = mark.canvas
+  if (filter.exact)
+    return mark.note.trim().toLowerCase() === query ? { byCanvas: false } : undefined
+  if (!query) return { byCanvas: !!c }
+  const matches = (text?: string) => text?.toLowerCase().includes(query)
+  const byCanvas = ![mark.chapter, mark.quote, mark.question, mark.note].some(matches)
+  const expand =
+    c &&
+    (c.label.length === 2000 ||
+      ((filter.page || matches(c.label)) && c.description.length === 12000))
+  if (byCanvas && !expand && !matches(c?.label) && !(filter.page && matches(c?.description))) return
+  return { byCanvas, expand }
+}
 export type WritingTool =
   | {
       name: 'add_note'

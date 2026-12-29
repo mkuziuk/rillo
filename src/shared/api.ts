@@ -101,7 +101,7 @@ export interface Rillo {
     mark: Mark,
     expectedCanvas?: string | null,
     original?: Mark,
-    callId?: string,
+    call?: NoteCall,
   ): Promise<void>
   removeMark(id: string): Promise<void>
   startTablet(address?: string): Promise<TabletInvitation>

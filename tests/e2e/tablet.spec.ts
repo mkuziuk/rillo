@@ -1569,7 +1569,7 @@ test('Codex color edits preserve the active clipping', async ({ reader: r }) => 
   await saved(pad)
 })
 
-for (const action of ['stop', 'erase last stroke', 'erase blue stroke'])
+for (const action of ['stop', 'erase last stroke', 'erase blue stroke', 'another match'])
   test(
     'rechecks a pending Codex edit after a tablet gesture · ' + action,
     async ({ reader: r }) => {
@@ -1594,23 +1594,37 @@ for (const action of ['stop', 'erase last stroke', 'erase blue stroke'])
       await r.button('Full access').click()
       // Hold the gesture until Codex is waiting on this tablet's acknowledgement.
       const stop = action === 'stop'
+      const competing = action === 'another match'
       if (!stop) await tool(pad, 'Eraser').click()
-      await pad.mouse.move(stop ? 240 : 155, 300)
+      await pad.mouse.move(stop || competing ? 240 : 155, 300)
       await pad.mouse.down()
-      await pad.mouse.move(stop ? 290 : 220, 345, { steps: 8 })
-      await r
-        .label('Question for Codex')
-        .fill(blue ? 'Use the blue drawing on page 1' : 'Add both solutions to my handwritten note')
+      await pad.mouse.move(stop || competing ? 290 : 220, 345, { steps: 8 })
+      await r.label('Question for Codex').fill('Add both solutions to my handwritten note')
       await r.button('Send question').click()
       await expect(pad.locator('header [role=status]')).toHaveText('Updating canvas…')
       if (stop) {
         await r.button('Stop answer').click()
         await expect(r.button('Stop answer')).toHaveCount(0)
       }
+      if (competing)
+        await r.page.evaluate(
+          (m) =>
+            window.rillo.putMark({
+              ...m,
+              id: crypto.randomUUID(),
+              canvas: undefined,
+              note: 'New match',
+              created: m.created + 1,
+            }),
+          before,
+        )
       await pad.mouse.up()
       await expect(r.button('Stop answer')).toHaveCount(0)
       if (!stop) expect((await r.audit()).at(-1).success).toBe(false)
-      if (action === 'erase last stroke') {
+      if (competing) {
+        expect((await r.audit()).at(-1).text).toContain('list_notes')
+        expect(await r.marks(id)).toMatchObject([{ note: 'New match' }, before])
+      } else if (action === 'erase last stroke') {
         expect(await r.marks(id)).toEqual([])
       } else {
         await saved(pad)

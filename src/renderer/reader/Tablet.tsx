@@ -194,6 +194,7 @@ export function useTablet(
       await current.revise(mark, expected ?? null, original, call)
       return true
     } catch (e) {
+      if (call) throw e
       callbacks.current.error(e)
       return false
     }

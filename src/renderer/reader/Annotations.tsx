@@ -59,12 +59,13 @@ export function useMarks(book: Book) {
         mark,
         expectedCanvas,
         original && { ...original, canvas: undefined },
-        call?.id,
+        call,
       )
       if (mark.canvas?.items) mark = { ...mark, canvas: { ...mark.canvas, items: undefined } }
       reflect(mark.id, mark)
       return true
     } catch (e) {
+      if (call) throw e
       error(e)
       return false
     }
