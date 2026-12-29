@@ -40,6 +40,7 @@ import {
   contentsFor,
   priorTurns,
   resolveOptions,
+  withReplySource,
   withinLimit,
 } from './context'
 
@@ -61,7 +62,7 @@ type ActiveTurn = {
   folderId?: string
   referenceSources: ReferenceSource[]
   limit: number
-  contents: string
+  contents?: ReturnType<typeof contentsFor>
   controller: AbortController
   port: BookPages
   chapters: ReadingState['chapters']
@@ -486,10 +487,12 @@ export function useChat(
           return
         }
         if (!turn.sharing) return
+        if (tool.name === 'book_contents' && contents)
+          turn.contextSource = sourceEnd([turn.contextSource ?? {}, contents.source])
         const result = await consultBook(tool, {
           port,
           last: limit,
-          contents,
+          contents: contents?.text ?? '',
           signal: controller.signal,
           images,
           anchors,
@@ -559,6 +562,9 @@ export function useChat(
         }
     const controller = new AbortController()
     const pages = port.snapshot(controller.signal, limit)
+    // Include the visible outline up front. Later chapters remain available
+    // through book_contents without tying every saved note to the last chapter.
+    const outline = settings.allowBookSearch ? contentsFor(reading, toPage) : undefined
     const turn: ActiveTurn = {
       id: crypto.randomUUID(),
       chatId: next.id,
@@ -574,7 +580,7 @@ export function useChat(
       limit,
       port: pages,
       chapters: reading.chapters,
-      contents: settings.allowBookSearch ? contentsFor(reading, limit) : '',
+      contents: outline && limit > toPage ? contentsFor(reading, limit) : outline,
       sharing: settings.allowBookSearch,
       sent: false,
       answer: '',
@@ -593,7 +599,7 @@ export function useChat(
       // Pins belong to the composer. History keeps the source with each
       // question without silently pinning it again when it is reused later.
       const clips = attachments.map(({ pinned, ...clip }) =>
-        isBookClip(clip) ? clipAt(clip, pages.pageFor(clip)) : clip,
+        isBookClip(clip) ? clipAt(clip, pages.pageFor(clip)) : withReplySource(clip, messages),
       )
       if (usePage && !clips.length) {
         for (let n = page; n <= toPage; n++) {
@@ -662,9 +668,13 @@ export function useChat(
             .slice(0, 12)
         : undefined
       const { history, source } = priorTurns(context, pages, limit, app.opened?.editId)
+      const chapter = reading.chapters.findLast(
+        (c) => c.page <= page && c.label === reading.position.chapter,
+      )
       turn.contextSource = sourceEnd([
         source,
-        ...clips.filter(isBookClip),
+        outline?.source ?? chapter ?? {},
+        ...clips,
         ...(notes?.map(({ mark }) => mark) ?? []),
       ])
       if (choice && !notes?.length) throw new Error('The chosen note is no longer available.')
@@ -705,7 +715,7 @@ export function useChat(
         current: reading.position,
         lastVisible: toPage,
         history,
-        contents: turn.contents,
+        contents: outline?.text ?? '',
         preventSpoilers,
         allowBookSearch: turn.sharing,
         folder: folder && { id: folder.id, chatId: next.id },

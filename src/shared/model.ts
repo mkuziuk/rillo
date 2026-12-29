@@ -459,7 +459,7 @@ export function replySource(
   }: Pick<Message, 'contextSource' | 'lookups' | 'citations'>,
 ) {
   return sourceEnd([
-    ...clips.filter(isBookClip),
+    ...clips,
     contextSource ?? {},
     ...citations,
     ...lookups.flatMap((entry) => entry.locations),

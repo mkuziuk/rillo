@@ -1182,6 +1182,14 @@ for (const answer of ['Use the blue drawing on page 1', '@note2'])
         ),
       )
       expect(await art(r, chosen)).toEqual(ink)
+      if (answer === '@note2') {
+        await r.button('Note saved · p. 1').click()
+        await r.button('Edit').click()
+        await r.label('Note').fill('')
+        await r.button('Save').click()
+        await expect(r.page.locator('.note-editor')).toHaveCount(0)
+        expect(await r.marks(book.id)).toEqual(before)
+      }
     },
   )
 

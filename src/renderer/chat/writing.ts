@@ -103,7 +103,8 @@ export async function saveNote(
   // and artwork even when the current anchor covers the whole range.
   const sources = replySource(clips, turn)
   const added = sources.endOffset || (sources.endPage ?? 0) > 1 ? sources : undefined
-  if (added && text !== previous?.note && (tool.text || tool.append))
+  if (!text && !mark.answerId) delete mark.answerSource
+  else if (added && text !== previous?.note && (tool.text || tool.append))
     mark.answerSource = sourceEnd([mark.answerSource ?? {}, added])
   const movingClip = !tool.keepAnchor && previous?.image && previous.canvas
   if (tool.canvas || movingClip) {

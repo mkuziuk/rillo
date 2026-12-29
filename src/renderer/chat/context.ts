@@ -67,14 +67,32 @@ function pageNumbers(first: number, last: number, pages: number, available: numb
 }
 
 export function contentsFor(reading: ReadingState, last: number) {
-  const chapters = reading.chapters
-    .filter((c) => c.page <= last)
+  const labels = labelMap(reading.pageLabels, last)
+  const chapters = reading.chapters.filter((c) => c.page <= last)
+  const outline = chapters
     .map(
       ({ page, label, depth }) =>
         '  '.repeat(Math.min(4, Math.max(0, depth ?? 0))) + page + ' · ' + clean(label),
     )
     .join('\n')
-  return [labelMap(reading.pageLabels, last), chapters].filter(Boolean).join('\n')
+  return {
+    text: [labels, outline].filter(Boolean).join('\n'),
+    source: sourceEnd(labels ? [...chapters, { page: last }] : chapters),
+  }
+}
+
+// A deliberately quoted reply is not a book anchor. Its sources still
+// matter if the quote is copied into a note or included in later history.
+export function withReplySource(clip: Clip, messages: Message[]): Clip {
+  const { reply } = clip
+  if (!reply || clip.endPage || clip.endOffset) return clip
+  const i = messages.findIndex((m) => m.id === reply.id && m.role === 'assistant')
+  if (i < 0) return clip
+  const question = messages[i - 1]
+  return {
+    ...clip,
+    ...replySource(question?.role === 'user' ? question.clips : undefined, messages[i]),
+  }
 }
 
 // A pinned page can become several pages after a change of type size. A
@@ -122,15 +140,16 @@ export function priorTurns(
     )
       continue
     const shared: Clip[] = []
-    const refs = message.clips?.flatMap((clip) => {
-      if (!withinLimit(clip, port, last)) {
+    const refs = message.clips?.flatMap((ref) => {
+      const clip = withReplySource(ref, messages)
+      if (!withinLimit(clip, port, last) || (clip.reply && sourcePastLimit(clip, last, boundary))) {
         skipAnswer = true
         return []
       }
-      if (clip.kind === 'reply') return ['[Quoted Codex reply] ' + clip.text.slice(0, 1200)]
       if (clip.kind === 'file')
         return ['[Attachment: ' + clip.label + '] ' + clip.text.slice(0, 1200)]
       shared.push(clip)
+      if (clip.kind === 'reply') return ['[Quoted Codex reply] ' + clip.text.slice(0, 1200)]
       return ['[p. ' + port.pageFor(clip) + '] ' + (clip.text || clip.label).slice(0, 1200)]
     })
     const saved: string[] = []
