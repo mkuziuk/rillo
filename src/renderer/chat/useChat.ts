@@ -46,6 +46,7 @@ type ActiveTurn = {
   lookups: BookLookup[]
   fullId?: string
   notes?: TurnNote[]
+  choice?: string
   revisionId?: string
   bookEditId?: string
   noteIds?: string[]
@@ -85,6 +86,14 @@ function replyMessage(
         ? 'Note saved in Rillo.'
         : '')
   if (!text && !turn.visuals?.length) return
+  // Keep the identities behind offered numbers local to this reply. The
+  // reader can choose a drawing even when all searchable labels coincide.
+  const choices: Record<string, string> = {}
+  if (!interrupted && !turn.noteIds)
+    for (const [label, n] of text.matchAll(/#([1-9]\d*)\b/g)) {
+      const target = turn.notes?.[Number(n) - 1]
+      if (target?.selection === 'ambiguous') choices[label] = target.id
+    }
   return {
     role: 'assistant',
     id: turn.id,
@@ -97,6 +106,7 @@ function replyMessage(
     revisionId: turn.revisionId,
     bookEditId: turn.bookEditId,
     noteIds: turn.noteIds,
+    noteChoices: Object.keys(choices).length ? choices : undefined,
     lookups: turn.lookups.length ? turn.lookups : undefined,
     referenceSources: turn.referenceSources.length ? turn.referenceSources : undefined,
     interrupted,
@@ -378,12 +388,14 @@ export function useChat(
           let text: string
           let image: string | undefined
           if (tool.name === 'add_note') {
+            if (turn.choice && (!tool.note || turn.notes[tool.note - 1]?.id !== turn.choice))
+              throw new Error('Use update_note on the reader’s selected note.')
             const mark = await saveNote(
               tool,
               app,
               access,
               turn.chapters,
-              putNote,
+              (mark, expected, original) => putNote(mark, expected, original, request.callId),
               turn.clips,
               controller.signal,
             )
@@ -600,15 +612,30 @@ export function useChat(
             messages.findIndex((m) => m.id === retry.id),
           )
         : messages
-      // Only include attached or chat-saved notes up front. Full access can
+      // Only include chosen or chat-saved notes up front. Full access can
       // look up other notes on demand without sending them on every question.
-      const ids = new Set([
-        ...clips.map((c) => c.markId),
-        ...context
-          .slice()
-          .reverse()
-          .flatMap((m) => m.noteIds ?? []),
-      ])
+      const previous = context.at(-1)
+      if (
+        fullAccess &&
+        previous?.role === 'assistant' &&
+        previous.noteChoices &&
+        /^#\d+$/.test(question)
+      ) {
+        turn.choice = previous.noteChoices[question]
+        if (!turn.choice) throw new Error('Choose a note number from the previous reply.')
+      }
+      const { choice } = turn
+      const ids = new Set(
+        choice
+          ? [choice]
+          : [
+              ...clips.map((c) => c.markId),
+              ...context
+                .slice()
+                .reverse()
+                .flatMap((m) => m.noteIds ?? []),
+            ],
+      )
       const notes = fullAccess
         ? [...ids]
             .flatMap((id) => {
@@ -619,12 +646,16 @@ export function useChat(
             .slice(0, 12)
         : undefined
       const attached = notes?.filter(({ mark }) => clips.some((clip) => clip.markId === mark.id))
-      const selected = attached?.length === 1 ? attached[0].mark : undefined
+      if (choice && !notes?.length) throw new Error('The chosen note is no longer available.')
+      const selected = choice
+        ? notes?.[0].mark
+        : attached?.length === 1
+          ? attached[0].mark
+          : undefined
       turn.notes = notes?.map(({ mark }) => ({
         id: mark.id,
         original: mark,
-        attached: mark === selected,
-        ambiguous: notes.length > 1 && mark !== selected,
+        selection: mark === selected ? 'chosen' : notes.length > 1 ? 'ambiguous' : undefined,
         unreadText: mark.note.length > 900,
         nextOffset:
           mark.note.length > 900 || (mark.canvas?.description.length ?? 0) > 3200 ? 0 : undefined,
@@ -632,6 +663,7 @@ export function useChat(
       const request: Ask = {
         notes: notes?.map(({ mark, page }) => ({
           page,
+          selected: mark.id === choice || undefined,
           quote: mark.quote,
           note: mark.note.slice(0, 900),
           canvas: mark.canvas?.description.slice(0, 3200),

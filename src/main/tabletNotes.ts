@@ -137,7 +137,7 @@ export class TabletNotes {
     return empty ? undefined : target.mark
   }
 
-  async change(id: string, change: TabletChange) {
+  async change(id: string, change: TabletChange, authorize?: (book: string) => void) {
     const session = this.current(id)
     const target = this.target
     if (!target) throw new Error('Allow the tablet first.')
@@ -148,6 +148,7 @@ export class TabletNotes {
       const next = withNoteType({ ...target.mark, note: change.note, color: change.color })
       if (change.id !== target.mark.id || canvasOnly(target.mark) || canvasOnly(next))
         throw new Error('Choose the active note to edit its text.')
+      authorize?.(book)
       this.storage.putMark(next, target.mark.canvas?.key ?? null)
       target.mark = next
       target.createdOnTablet = false
@@ -155,6 +156,7 @@ export class TabletNotes {
     }
     const { mark, pdf, page } = change
     await session.change(mark.id, () => {
+      authorize?.(book)
       if (change.type === 'handoff') {
         if (mark.bookId !== book || mark.id === target.mark.id)
           throw new Error('Choose another note in this book.')

@@ -9,6 +9,7 @@ export type PutNote = (
   mark: Mark,
   expectedCanvas?: string | null,
   original?: Mark,
+  callId?: string,
 ) => Promise<boolean>
 
 // Reuse the normal note editor's store and the regular, sandboxed import path.

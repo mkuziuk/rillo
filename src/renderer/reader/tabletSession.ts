@@ -320,7 +320,12 @@ export class SharedNote {
   // Keep the tablet's viewport and undo history when only the private
   // text changes. A move, a replacement drawing or removing the last
   // bit of text changes the shared page or its blank-canvas rules.
-  async revise(mark: Mark, revision: string | null, original?: NoteSnapshot | Mark) {
+  async revise(
+    mark: Mark,
+    revision: string | null,
+    original?: NoteSnapshot | Mark,
+    callId?: string,
+  ) {
     await this.transition(async () => {
       // The tablet may have picked an open editor's note in the meantime.
       // New ink is independent of private text, color and placement.
@@ -344,20 +349,28 @@ export class SharedNote {
         (mark.offset !== undefined || this.mark.page === mark.page)
       ) {
         const { id, note, color } = mark
-        this.mark = await window.rillo.changeTablet(this.id, { type: 'text', id, note, color })
+        this.mark = await window.rillo.changeTablet(
+          this.id,
+          { type: 'text', id, note, color },
+          callId,
+        )
         this.drafts.delete(id)
         this.book().reflect(id, this.mark)
         return
       }
       const page = this.book().pageFor(mark)
-      const next = await window.rillo.changeTablet(this.id, {
-        type: 'revise',
-        mark,
-        revision,
-        page,
-        pdf: this.pdf,
-        textOnly,
-      })
+      const next = await window.rillo.changeTablet(
+        this.id,
+        {
+          type: 'revise',
+          mark,
+          revision,
+          page,
+          pdf: this.pdf,
+          textOnly,
+        },
+        callId,
+      )
       const items = next.canvas ? (mark.canvas?.items ?? this.drawing.items) : []
       this.mark = next
       this.page = page

@@ -1569,6 +1569,32 @@ test('Codex color edits preserve the active clipping', async ({ reader: r }) => 
   await saved(pad)
 })
 
+test('stopping an edit while the tablet finishes a stroke cancels the pending note save', async ({
+  reader: r,
+}) => {
+  const id = await enable(r)
+  const pad = await tablet(r)
+  await pair(r, pad)
+  await draw(pad, 160)
+  await saved(pad)
+  const [before] = await r.marks(id)
+  await r.button('Ask Codex').click()
+  await r.button('Full access').click()
+  // Keep the tablet's pause acknowledgement pending until the reply stops.
+  await pad.mouse.move(240, 300)
+  await pad.mouse.down()
+  await pad.mouse.move(290, 345, { steps: 8 })
+  await r.label('Question for Codex').fill('Add both solutions to my handwritten note')
+  await r.button('Send question').click()
+  await expect(pad.locator('header [role=status]')).toHaveText('Updating canvas…')
+  await r.button('Stop answer').click()
+  await expect(r.button('Stop answer')).toHaveCount(0)
+  await pad.mouse.up()
+  await saved(pad)
+  expect(await itemsFor(r, id)).toMatchObject([{ type: 'pen' }, { type: 'pen' }])
+  expect(await r.marks(id)).toMatchObject([{ id: before.id, note: before.note }])
+})
+
 test('an authorized Codex drawing revision updates the paired page and preserves later pen edits', async ({
   reader: r,
 }) => {

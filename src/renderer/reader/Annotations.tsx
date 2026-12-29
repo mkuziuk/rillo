@@ -1,4 +1,5 @@
 import { markClip, markFromClip } from './marks'
+import type { PutNote } from '../chat/writing'
 import { isMac } from '../platform'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { PointerEvent } from 'react'
@@ -52,12 +53,13 @@ export function useMarks(book: Book) {
       return mark ? [mark, ...rest] : rest
     })
   }
-  const put = async (mark: Mark, expectedCanvas?: string | null, original?: Mark) => {
+  const put: PutNote = async (mark, expectedCanvas, original, callId) => {
     try {
       await window.rillo.putMark(
         mark,
         expectedCanvas,
         original && { ...original, canvas: undefined },
+        callId,
       )
       if (mark.canvas?.items) mark = { ...mark, canvas: { ...mark.canvas, items: undefined } }
       reflect(mark.id, mark)

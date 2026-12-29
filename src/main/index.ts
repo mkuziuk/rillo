@@ -645,8 +645,9 @@ function installHandlers() {
       },
       getMarks: async (id) => storage.marks(id),
       getCanvas: async (book, mark, key) => storage.canvas(book, mark, key),
-      putMark: async (mark, expected, original) => {
+      putMark: async (mark, expected, original, callId) => {
         tablet?.checkWriter(mark.id)
+        if (callId !== undefined) codex.claimNote(callId, mark.bookId)
         storage.putMark(mark, expected, original)
       },
       removeMark: async (id) => {
@@ -655,7 +656,12 @@ function installHandlers() {
       },
       startTablet: (address) => tablet.start(address),
       allowTablet: async (...args) => tablet.approve(...args),
-      changeTablet: (...args) => tablet.change(...args),
+      changeTablet: (id, change, callId) =>
+        tablet.change(
+          id,
+          change,
+          callId === undefined ? undefined : (book) => codex.claimNote(callId, book),
+        ),
       pauseTablet: async (...args) => tablet.pause(...args),
       tabletPicker: async (...args) => tablet.picker(...args),
       saveTablet: async (...args) => tablet.save(...args),

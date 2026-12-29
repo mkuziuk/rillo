@@ -89,6 +89,8 @@ describe('Full access note lookups', () => {
     }
     expect(list({ page: 3 })).toBeUndefined()
     expect(list({ query: 32 })).toBeUndefined()
+    expect(list({ exact: true })).toBeUndefined()
+    expect(list({ query: 'Work', exact: 'yes' })).toBeUndefined()
     expect(list({ query: 'a'.repeat(257) })).toBeUndefined()
     expect(read({})).toBeUndefined()
     expect(read({ note: 1, item: 0 })).toBeUndefined()
@@ -136,19 +138,35 @@ describe('Full access note lookups', () => {
     for (const n of [1, 2]) expect(() => update(n)).toThrow('ask the reader')
   })
 
+  it('distinguishes a complete note from a prefix and rechecks the match before saving', async () => {
+    const first = mark('a', { note: 'Lecture 3' })
+    const { ctx, list, read, update } = access([first, mark('b', { note: 'Lecture 30' })])
+    await list({ query: 'Lecture 3' })
+    await read(1)
+    expect(() => update(1)).toThrow('ask the reader')
+    await list({ query: 'Lecture 3', exact: true })
+    expect(update(1)).toBe(first)
+    ctx.marks = [...ctx.marks, { ...first, id: 'later' }]
+    expect(() => update(1)).toThrow('list_notes')
+  })
+
   it('can distinguish two untitled drawings on the same page by their ink', async () => {
     const first = mark('first', { note: '', canvas })
     const second = mark('second', {
       note: '',
       canvas: { ...canvas, key: 'other', description: canvas.description.replace('violet', 'ink') },
     })
-    const { list, read, update } = access([first, second])
+    const { ctx, list, read, update } = access([first, second])
     await list({ page: 1 })
     for (const n of [1, 2]) await read(n)
     expect(() => update(1)).toThrow('ask the reader')
     expect((await list({ page: 1, query: 'violet' })).notes).toMatchObject([{ number: 1 }])
     expect(update(1, true)).toBe(first)
     expect(() => update(2, true)).toThrow('ask the reader')
+    ctx.marks = [{ ...first, canvas: second.canvas }, second]
+    expect(() => update(1)).toThrow('list_notes')
+    await read(1)
+    expect(() => update(1)).toThrow('list_notes')
   })
 
   it('resolves edits only to supplied or inspected notes, even if a tablet reorders them', async () => {
@@ -186,10 +204,12 @@ describe('Full access note lookups', () => {
     const marks = Array.from({ length: 42 }, (_, i) =>
       mark('local-' + i, { page: (i % 2) + 1, note: 'Step ' + i }),
     )
-    const { ctx, list, read } = access(marks, [marks[41].id])
+    const { ctx, list, read, update } = access(marks, [marks[41].id])
     const first = await list({ page: 2 })
     expect(first.notes).toHaveLength(20)
     expect(first.nextOffset).toBe(20)
+    await read(1)
+    expect(() => update(1)).toThrow('ask the reader')
     expect(JSON.stringify(first)).not.toContain('local-')
     const last = await list({ page: 2, offset: first.nextOffset })
     expect(last.nextOffset).toBeUndefined()
@@ -239,14 +259,16 @@ describe('Full access note lookups', () => {
       canvas: { ...canvas, label: text, description: text.repeat(6), items },
     })
     const { ctx, list, read, update } = access([mark('one', { note: 'Lecture 3' }), dense])
-    expect((await list({ query: 'Lecture 3' })).notes).toHaveLength(2)
+    const { notes } = await list({ query: 'Lecture 3' })
+    expect(notes).toHaveLength(2)
+    expect(notes[1].matchingItems).toEqual([271])
     expect((await read(2)).text).toContain('nextOffset')
     expect(() => update(2)).toThrow('ask the reader')
     await list({ query: 'xxxx' })
     const move = (item: number) =>
       noteForUpdate(ctx, { note: 2, canvas: [{ type: 'move', item, x: 3, y: 4 }] })
     expect(() => move(271)).toThrow('item number')
-    expect((await read(2, 0, 271)).text).toContain('Lecture 3')
+    expect((await read(2, 0, notes[1].matchingItems[0])).text).toContain('Lecture 3')
     expect(move(271)).toBe(dense)
     expect(() => move(270)).toThrow('item number')
   })

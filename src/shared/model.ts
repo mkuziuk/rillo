@@ -362,6 +362,7 @@ export type Message = {
   revisionId?: string
   bookEditId?: string
   noteIds?: string[]
+  noteChoices?: Record<string, string>
   time: number
   model?: string
   interrupted?: boolean
@@ -387,7 +388,7 @@ export interface Ask {
   allowBookSearch: boolean
   folder?: Pick<ReferenceFolder, 'id' | 'chatId'>
   fullAccess?: FullAccess
-  notes?: Array<Pick<Mark, 'page' | 'quote' | 'note'> & { canvas?: string }>
+  notes?: Array<Pick<Mark, 'page' | 'quote' | 'note'> & { canvas?: string; selected?: boolean }>
 }
 export type BookTool =
   | { name: 'read_pages'; first: number; last?: number }
@@ -395,7 +396,14 @@ export type BookTool =
   | { name: 'view_page'; page: number; area?: Box }
   | { name: 'book_contents' }
 export type NoteLookup =
-  | { name: 'list_notes'; accessId: string; page?: number; query?: string; offset: number }
+  | {
+      name: 'list_notes'
+      accessId: string
+      page?: number
+      query?: string
+      exact?: boolean
+      offset: number
+    }
   | { name: 'read_note'; accessId: string; note: number; offset: number; item?: number }
 export type WritingTool =
   | {

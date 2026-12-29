@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent } from 'react'
+import type { PutNote } from '../chat/writing'
 import {
   ArrowUpRight,
   Bold,
@@ -145,7 +146,7 @@ export function NoteEditor({
   port: ViewPort
   initialMode: NoteMode
   existing: boolean
-  onSave: (mark: Mark, expectedCanvas?: string | null, original?: Mark) => Promise<boolean>
+  onSave: PutNote
   writeOnTablet?: WriteOnTablet
   sharedId?: string
   onRemove: () => void

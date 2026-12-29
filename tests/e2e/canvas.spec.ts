@@ -1108,36 +1108,46 @@ test('Full access reads and edits an existing handwritten solution without an at
   expect(off.at(-1)).toMatchObject({ success: false, hasImage: false })
 })
 
-test('chooses between two handwritten notes on the same page after clarification', async ({
-  reader: r,
-}) => {
-  const book = await startNote(r)
-  for (const color of ['blue', 'rose']) {
-    if (color === 'rose') await r.button('Add canvas note').click()
-    await r.button('Ink color').click()
-    await r.button('Use ' + color).click()
-    await drag(r, 120, 115, 270, 165)
-    await r.button('Save').click()
-    await expect(board(r)).toHaveCount(0)
-  }
-  const before = await r.marks(book.id)
-  expect(before.map((m) => m.canvas?.label)).toEqual(['Drawing', 'Drawing'])
-  const blue = before.find((m) => m.canvas?.description.includes('blue'))!
-  const ink = await art(r, blue)
-  await r.button('Close navigation').click()
-  await r.button('Ask Codex').click()
-  await r.button('Full access').click()
-  await r.ask('Add both solutions to my note')
-  await expect(r.page.locator('.chat-answer').last()).toContainText('Which note should I edit?')
-  expect(await r.marks(book.id)).toEqual(before)
-  await r.ask('Use the blue drawing on page 1')
-  await r.restart()
-  await r.open(book.title)
-  expect(await r.marks(book.id)).toEqual(
-    before.map((m) => (m.id === blue.id ? { ...m, note: '1. $x=2$\n2. $y=3$' } : m)),
+for (const answer of ['Use the blue drawing on page 1', '#2'])
+  test(
+    'chooses between two handwritten notes on the same page after clarification with ' + answer,
+    async ({ reader: r }) => {
+      const book = await startNote(r)
+      for (const second of [false, true]) {
+        if (second) await r.button('Add canvas note').click()
+        const color = second && answer !== '#2' ? 'rose' : 'blue'
+        await r.button('Ink color').click()
+        await r.button('Use ' + color).click()
+        await drag(r, 120, second ? 165 : 115, 270, second ? 115 : 165)
+        await r.button('Save').click()
+        await expect(board(r)).toHaveCount(0)
+      }
+      const before = await r.marks(book.id)
+      expect(before.map((m) => m.canvas?.label)).toEqual(['Drawing', 'Drawing'])
+      await r.button('Close navigation').click()
+      await r.button('Ask Codex').click()
+      await r.button('Full access').click()
+      await r.ask('Add both solutions to my note')
+      await expect(r.page.locator('.chat-answer').last()).toContainText('Which note should I edit?')
+      expect(await r.marks(book.id)).toEqual(before)
+      const listed = JSON.parse((await r.audit()).at(-3).text).notes
+      expect(listed.map((n: { number: number }) => n.number)).toEqual([1, 2])
+      const chosen =
+        answer === '#2' ? before[1] : before.find((m) => m.canvas?.description.includes('blue'))!
+      const ink = await art(r, chosen)
+      if (answer === '#2') {
+        await r.restart()
+        await r.open(book.title)
+      }
+      await r.ask(answer)
+      await r.restart()
+      await r.open(book.title)
+      expect(await r.marks(book.id)).toEqual(
+        before.map((m) => (m.id === chosen.id ? { ...m, note: '1. $x=2$\n2. $y=3$' } : m)),
+      )
+      expect(await art(r, chosen)).toEqual(ink)
+    },
   )
-  expect(await art(r, blue)).toEqual(ink)
-})
 
 test('edits a mixed note on a rotated, trimmed PDF without moving the clipping or changing ink', async ({
   reader: r,

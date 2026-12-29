@@ -26,8 +26,7 @@ export type TurnNote = {
   unreadText?: boolean
   details?: ReturnType<typeof import('../canvas/document').describeCanvas>
   inspected?: Set<number>
-  attached?: boolean
-  ambiguous?: boolean
+  selection?: 'chosen' | 'ambiguous' | { hit: Mark; byCanvas: boolean; known: Set<Mark> }
 }
 export type NoteAccess = {
   bookId: string
@@ -65,15 +64,29 @@ export function noteForUpdate(
   const target = ctx.notes[tool.note - 1]
   const original = target?.original
   if (!original) throw new Error('Use read_note on a result from list_notes first.')
-  if (target.ambiguous)
+  const found = target.selection
+  if (found === 'ambiguous')
     throw new Error(
-      'Several notes matched. If the request is unclear, ask the reader which to edit. Otherwise narrow list_notes by page or query.',
+      'Several notes matched. If unclear, ask the reader to choose by #number. Otherwise narrow list_notes by page, query or exact text.',
     )
   const mark = ctx.marks.find((m) => m.id === original.id)
   if (!mark || !notePage(mark, ctx.bookId, ctx.port, ctx.last))
     throw new Error('This note is no longer available.')
   if (!sameNote(mark, original) || (tool.canvas && mark.canvas?.key !== original.canvas?.key))
     throw new Error('The note changed. Use read_note again before editing it.')
+  // An edit to a different note can make the original search ambiguous.
+  // A new stroke on a note identified by its text need not block an append.
+  if (
+    found &&
+    found !== 'chosen' &&
+    (!sameNote(mark, found.hit) ||
+      (found.byCanvas && mark.canvas?.key !== found.hit.canvas?.key) ||
+      ctx.marks.some(
+        (m) =>
+          m.id !== mark.id && !found.known.has(m) && notePage(m, ctx.bookId, ctx.port, ctx.last),
+      ))
+  )
+    throw new Error('Notes changed. Run list_notes and read_note again before editing.')
   if (target.nextOffset !== undefined) {
     const unseen = (n: number) => !target.inspected?.has(n)
     if (tool.text !== undefined && !tool.find && target.unreadText)
@@ -163,6 +176,8 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
 
   const query = tool.query?.toLowerCase()
   const notes = []
+  let hit: Mark | undefined
+  let byCanvas = false
   const locations = new Map<number, Citation>()
   let matched = 0
   let length = 0
@@ -172,20 +187,34 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
     if (!page || (tool.page !== undefined && tool.page !== page)) continue
     // Two drawings can have the same default label. Let a page-specific
     // search match visible object details without loading every canvas.
-    if (query) {
+    let matchingItems: number[] | undefined
+    let canvasMatch = false
+    if (tool.exact) {
+      if (mark.note.trim().toLowerCase() !== query) continue
+    } else if (query) {
       const matches = (text?: string) => text?.toLowerCase().includes(query)
       const c = mark.canvas
+      canvasMatch = ![mark.chapter, mark.quote, mark.question, mark.note].some(matches)
+      // Check truncated labels before assuming a unique match. Return item
+      // numbers so a hit deep in a drawing can be inspected in one call.
       if (
-        ![mark.chapter, mark.quote, mark.question, mark.note, c?.label].some(matches) &&
-        !(tool.page && matches(c?.description))
+        c &&
+        (c.label.length === 2000 ||
+          ((tool.page || matches(c.label)) && c.description.length === 12000))
       ) {
-        // A truncated label must not make another note look like the only match.
-        if (!c || (c.label.length < 2000 && (!tool.page || c.description.length < 12000))) continue
         const full = await canvasDetails(
           mark,
           ctx.notes.find((n) => n.id === mark.id),
         )
-        if (!matches(full.label) && !(tool.page && matches(full.description))) continue
+        if (canvasMatch && !matches(full.label) && !(tool.page && matches(full.description)))
+          continue
+        matchingItems = []
+        for (const [i, part] of full.parts.entries()) {
+          if (matches(part)) matchingItems.push(i + 1)
+          if (matchingItems.length === 10) break
+        }
+      } else if (canvasMatch && !matches(c?.label) && !(tool.page && matches(c?.description))) {
+        continue
       }
     }
     if (matched++ < offset) continue
@@ -195,6 +224,7 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
       quote: (mark.question || mark.quote).slice(0, 160),
       text: mark.note.slice(0, 240),
       canvas: mark.canvas?.label.slice(0, 120),
+      matchingItems: matchingItems?.length ? matchingItems : undefined,
       clipping: mark.image ? true : undefined,
     }
     // Escaped strings must still fit in the CLI's 26,000-character response.
@@ -205,15 +235,18 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
     }
     const index = ctx.notes.findIndex((n) => n.id === mark.id)
     const number = index < 0 ? ctx.notes.push({ id: mark.id }) : index + 1
+    hit = mark
+    byCanvas = canvasMatch
     notes.push({ number, ...summary })
     if (!locations.has(page)) locations.set(page, { page, offset: mark.offset })
   }
-  // Reading is not a selection. A filtered search can resolve a broad one,
-  // but a single result on the last page of a list is still ambiguous.
-  for (const { number } of notes) {
-    const target = ctx.notes[number - 1]
-    target.ambiguous =
-      !target.attached && (notes.length > 1 || offset > 0 || nextOffset !== undefined)
+  // A new search supersedes the last one, including prior chat handles on
+  // unreturned pages. A reader's explicit choice survives a broad lookup.
+  const unique = !offset && notes.length === 1 && nextOffset === undefined
+  for (const target of ctx.notes) {
+    if (target.selection === 'chosen') continue
+    target.selection =
+      unique && hit?.id === target.id ? { hit, byCanvas, known: new Set(marks) } : 'ambiguous'
   }
   ctx.record({ kind: 'search', query: tool.query, locations: [...locations.values()] })
   return { text: JSON.stringify({ notes, nextOffset }) }

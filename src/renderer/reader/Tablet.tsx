@@ -8,6 +8,7 @@ import {
   type CanvasList as Choices,
 } from '../../shared/tablet'
 import { CanvasList } from '../canvas/CanvasList'
+import type { PutNote } from '../chat/writing'
 import { Busy, Modal, Pop, useCurrent } from '../components/UI'
 import { useApp } from '../state'
 import { prepareTablet, SharedNote, type BookCanvases } from './tabletSession'
@@ -68,7 +69,7 @@ function SwitchCanvas({ session, compact = false }: { session: SharedNote; compa
 export function useTablet(
   book: BookCanvases & {
     readText: (mark: Mark) => void
-    put: (mark: Mark, expected?: string | null, original?: Mark) => Promise<boolean>
+    put: PutNote
   },
 ) {
   const { alert, error, opened, update } = useApp()
@@ -185,12 +186,12 @@ export function useTablet(
         .catch(error)
     } else setMirror(true)
   }
-  async function save(mark: Mark, expected?: string | null, original?: Mark) {
+  const save: PutNote = async (mark, expected, original, callId) => {
     const current = live.current
     if (!current || current.mark.id !== mark.id)
-      return callbacks.current.book.put(mark, expected, original)
+      return callbacks.current.book.put(mark, expected, original, callId)
     try {
-      await current.revise(mark, expected ?? null, original)
+      await current.revise(mark, expected ?? null, original, callId)
       return true
     } catch (e) {
       callbacks.current.error(e)

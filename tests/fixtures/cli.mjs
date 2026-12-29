@@ -18,6 +18,7 @@ const noteEdits = new Map([
   ['Add both solutions to my handwritten note', { append: solutions }],
   ['Add both solutions to my note', { append: solutions }],
   ['Use the blue drawing on page 1', { append: solutions }],
+  ['#2', { append: solutions }],
   ['Correct the note at the start', { find: 'start', text: 'start of **spring**' }],
   [
     'Label the disk and add both solutions',
@@ -231,6 +232,8 @@ createInterface({ input: process.stdin })
         return
       }
       if (question === 'Review my handwritten solution') return tool('list_notes', {})
+      if (question === '#2')
+        return tool('read_note', { note: savedNotes?.find((n) => n.selected)?.number })
       if (noteEdits.has(question))
         return tool(
           'list_notes',
@@ -467,7 +470,7 @@ $$\underbrace{a_1 + a_2 + a_3 + a_4 + a_5 + a_6 + a_7 + a_8 + a_9 + a_{10} + a_{
             ...noteEdits.get(question),
           })
         if (!result.success && text.includes('ask the reader'))
-          return finish('Which note should I edit?')
+          return finish('Which note should I edit? Reply #1 or #2.')
       }
       if (question === 'Review my handwritten solution' && result.success) {
         if (text.startsWith('{')) {
