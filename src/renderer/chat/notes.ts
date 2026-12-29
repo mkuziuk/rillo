@@ -59,6 +59,9 @@ export function chosenNote(question: string, choices?: Record<string, string>) {
   const [label, other] = labels(question)
   if (!label) return
   if (other || !choices?.[label]) throw new Error('Choose a note number from the previous reply.')
+  // A mention in a longer request can exclude the very note it names.
+  if (!/^(?:use\s+)?@note\d+(?:,?\s+please)?[.!]?$/i.test(question.trim()))
+    throw new Error('Reply with just the note label, or describe the note without a label.')
   return choices[label]
 }
 

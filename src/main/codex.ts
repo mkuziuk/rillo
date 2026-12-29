@@ -630,7 +630,7 @@ type Active = {
   timer?: ReturnType<typeof setTimeout>
   toolCount: number
   noteChanges: Set<string>
-  noteSearch?: string
+  noteSearch?: string | null
   completedSearch?: string
   folder?: FolderGrant
   images?: boolean
@@ -1088,6 +1088,8 @@ export class Codex {
   }
   private toolRequest(serverId: string | number, state: Active, p: NonNullable<Wire['params']>) {
     const { ask } = state
+    // Even a rejected search supersedes inferred writes waiting for a tablet.
+    if (p.tool === 'list_notes') state.noteSearch = null
     if (++state.toolCount > 24) {
       this.respond(serverId, {
         text: 'Lookup limit reached. Use the context already available.',
@@ -1204,8 +1206,6 @@ export class Codex {
     try {
       if (!session.matches(ask)) throw new Error('Full access is no longer active for this chat.')
       if (name === 'list_notes' || name === 'read_note') {
-        // Even a rejected search supersedes an inferred target. A pending
-        // tablet write can still be waiting for the pen to lift.
         if (name === 'list_notes') state.noteSearch = callId
         const tool = noteLookup(name, args, session.grant.id, limit)
         if (!tool)

@@ -740,6 +740,12 @@ export class Storage {
       ? { ...mark, image: this.readImage(mark.image, mark.bookId) }
       : mark
   }
+  private checkOriginal(bookId: string, id: string, original: Mark) {
+    const stored = this.mark(bookId, id)
+    if (!stored || !sameNote(stored, this.resolveMarkImage(original)))
+      throw new Error('This note changed or was removed. Reopen it to continue.')
+    return stored
+  }
   putMark(mark: Mark, expectedCanvas?: string | null, original?: Mark) {
     this.sync.invalidateRecords()
     this.book(mark.bookId)
@@ -772,11 +778,7 @@ export class Storage {
     try {
       // The editor and Codex can be working from the same saved note.
       // Check inside the transaction even if the renderer still shows the old text.
-      if (original) {
-        const stored = this.mark(mark.bookId, mark.id)
-        if (!stored || !sameNote(stored, this.resolveMarkImage(original)))
-          throw new Error('This note changed or was removed. Reopen it before saving.')
-      }
+      if (original) this.checkOriginal(mark.bookId, mark.id, original)
       const current =
         this.db.prepare('SELECT revision FROM canvases WHERE mark=?').get(mark.id)?.revision ?? null
       if (
@@ -803,8 +805,13 @@ export class Storage {
     }
     this.onMarkSaved?.(mark)
   }
-  removeMark(id: string) {
+  removeMark(id: string, original?: Mark) {
     this.sync.invalidateRecords()
+    if (original) {
+      const stored = this.checkOriginal(original.bookId, id, original)
+      if (stored.canvas?.key !== original.canvas?.key)
+        throw new Error('This canvas has changed. Reopen the note before removing it.')
+    }
     this.db.prepare('DELETE FROM marks WHERE id=?').run(id)
   }
   // New chats inherit preferences from the selected conversation in this

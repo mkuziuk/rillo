@@ -1148,6 +1148,9 @@ for (const answer of ['Use the blue drawing on page 1', '@note2'])
       if (answer === '@note2') {
         await r.restart()
         await r.open(book.title)
+        await r.label('Question for Codex').fill('Leave @note1 alone.')
+        await r.button('Send question').click()
+        await expect(r.page.getByText(/Reply with just the note label/)).toBeVisible()
         await r.label('Question for Codex').fill('@note3, please.')
         await r.button('Send question').click()
         await expect(

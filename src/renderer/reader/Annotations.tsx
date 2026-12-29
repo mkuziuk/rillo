@@ -72,11 +72,12 @@ export function useMarks(book: Book) {
   }
   const remove = async (mark: Mark, undo = true) => {
     try {
+      const original = mark
       if (undo && mark.canvas) {
         const items = await window.rillo.getCanvas(mark.bookId, mark.id, mark.canvas.key)
         mark = { ...mark, canvas: { ...mark.canvas, items } }
       }
-      await window.rillo.removeMark(mark.id)
+      await window.rillo.removeMark(mark.id, original)
       reflect(mark.id)
       if (undo)
         alert({

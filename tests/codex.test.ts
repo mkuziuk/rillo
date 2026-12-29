@@ -145,12 +145,12 @@ describe('Codex process recovery', () => {
     )
     const note = { page: 1, quote: '', note: 'Lecture 3' }
     await codex.ask({ ...ask, fullAccess, notes: [note, { ...note, selected: true }] }, book)
-    let sequence = 500
+    let sequence = 0
     const request = (tool: string, args: object) => {
       const params = { threadId: 'thread-1', tool, arguments: args }
       const index = calls.length
       server.stdout.write(
-        JSON.stringify({ id: ++sequence, method: 'item/tool/call', params }) + '\n',
+        JSON.stringify({ id: 500 + ++sequence, method: 'item/tool/call', params }) + '\n',
       )
       return calls[index]
     }
@@ -171,6 +171,13 @@ describe('Codex process recovery', () => {
     const current = edit()
     expect(current).not.toThrow()
     expect(current).toThrow('no longer active')
+
+    while (sequence < 22) request('read_note', { note: 1 })
+    const chosen = edit(2)
+    const last = edit()
+    expect(request('list_notes', {})).toBeUndefined()
+    expect(last).toThrow('list_notes')
+    expect(chosen).not.toThrow()
   })
 
   it.each(['revoke', 'close'])(

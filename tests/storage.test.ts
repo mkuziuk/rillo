@@ -50,6 +50,7 @@ describe('library storage', () => {
     expect(() => db.putMark({ ...original, note: 'Lecture 3\n\ny=3' }, null, original)).toThrow(
       'changed',
     )
+    expect(() => db.removeMark(original.id, original)).toThrow('changed')
     expect(db.marks(bookId)).toEqual([saved])
     db.putMark({ ...saved, quote: 'Water' }, null, saved)
     expect(() => db.putMark(original, null, saved)).toThrow('changed')
@@ -123,11 +124,12 @@ describe('library storage', () => {
     expect(() => db.putMark({ ...mark, canvas: undefined })).toThrow('changed')
     expect(() => db.putMark(mark)).toThrow('changed')
     db.putMark({ ...mark, canvas: { ...mark.canvas!, key: 'version2' } }, 'version1')
+    expect(() => db.removeMark(mark.id, listed)).toThrow('changed')
     expect(() => db.putMark(mark, 'version1')).toThrow('changed')
     expect(() => db.putMark(listed)).toThrow('changed')
     expect(() => db.putMark({ ...mark, canvas: { ...mark.canvas!, items: [] } })).toThrow()
     expect(db.canvas(bookId, mark.id, 'version2')).toEqual(mark.canvas?.items)
-    db.removeMark(mark.id)
+    db.removeMark(mark.id, db.marks(bookId)[0])
     expect(() => db.canvas(bookId, mark.id, 'version2')).toThrow()
     db.putMark(mark, null)
     db.putMark({ ...listed, canvas: undefined }, 'version1')

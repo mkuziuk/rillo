@@ -151,6 +151,8 @@ describe('Full access note lookups', () => {
     expect(chosenNote('reader@note2.org', choices)).toBeUndefined()
     for (const reply of ['@note3 please', '@note2 or @note1?'])
       expect(() => chosenNote(reply, choices)).toThrow('Choose a note')
+    for (const reply of ['Leave @note1 alone. Use the blue one.', 'Не трогай @note2', '@note2?'])
+      expect(() => chosenNote(reply, choices)).toThrow('Reply with just the note label')
   })
 
   it('does not treat reading two identical notes as choosing one', async () => {

@@ -103,7 +103,7 @@ export interface Rillo {
     original?: Mark,
     call?: NoteCall,
   ): Promise<void>
-  removeMark(id: string): Promise<void>
+  removeMark(id: string, original?: Mark): Promise<void>
   startTablet(address?: string): Promise<TabletInvitation>
   allowTablet(id: string, code: string, target: TabletHandoff): Promise<Mark>
   changeTablet(id: string, change: TabletChange, call?: NoteCall): Promise<Mark>

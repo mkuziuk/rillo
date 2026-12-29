@@ -650,9 +650,9 @@ function installHandlers() {
         if (call) codex.claimNote(call, mark)
         storage.putMark(mark, expected, original)
       },
-      removeMark: async (id) => {
+      removeMark: async (id, original) => {
         tablet?.checkWriter(id)
-        storage.removeMark(id)
+        storage.removeMark(id, original)
       },
       startTablet: (address) => tablet.start(address),
       allowTablet: async (...args) => tablet.approve(...args),
