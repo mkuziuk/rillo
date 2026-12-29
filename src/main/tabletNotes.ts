@@ -146,7 +146,11 @@ export class TabletNotes {
       // Merge into the most recently committed mark. Neither the old
       // drawing from the editor nor the private text reaches the tablet.
       const next = withNoteType({ ...target.mark, note: change.note, color: change.color })
-      if (change.id !== target.mark.id || canvasOnly(target.mark) || canvasOnly(next))
+      if (
+        change.id !== target.mark.id ||
+        (!target.createdOnTablet && canvasOnly(target.mark)) ||
+        canvasOnly(next)
+      )
         throw new Error('Choose the active note to edit its text.')
       authorize?.(target.mark)
       this.storage.putMark(next, target.mark.canvas?.key ?? null, authorize && target.mark)

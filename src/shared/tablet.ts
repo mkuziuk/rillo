@@ -1,4 +1,4 @@
-import type { Mark, TabletTools } from './model'
+import type { Clip, Mark, TabletTools } from './model'
 import {
   checkCanvas,
   cropPicture,
@@ -34,9 +34,10 @@ export type TabletInvitation = {
 export type NoteSnapshot = Pick<Mark, 'note' | 'color' | 'page' | 'offset'>
 
 // A clipping can change without moving to another page.
-export function sameClipping(current: Mark, original: Mark) {
+export function sameClipping(current: Mark | Clip, original: Mark | Clip) {
   return (
-    current.quote === original.quote &&
+    ('quote' in current ? current.quote : current.text) ===
+      ('quote' in original ? original.quote : original.text) &&
     current.image === original.image &&
     current.span?.start === original.span?.start &&
     current.span?.end === original.span?.end &&

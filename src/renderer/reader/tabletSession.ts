@@ -341,7 +341,7 @@ export class SharedNote {
         (mark.canvas?.key ?? null) === revision
       if (
         textOnly &&
-        !canvasOnly(this.mark) &&
+        !this.drawing.keepInk &&
         !canvasOnly(mark) &&
         // In a reflowed book the same text offset can appear on another page.
         // Keep the live clipping and undo history when its anchor has not moved.

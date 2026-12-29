@@ -1,13 +1,13 @@
 import type {
   BookLookup,
+  Citation,
   Mark,
   NoteFilter,
-  NoteLocation,
   NoteLookup,
   ToolResult,
   WritingTool,
 } from '../../shared/model'
-import { noteMatch } from '../../shared/model'
+import { noteMatch, sourceEnd } from '../../shared/model'
 import { sameNote } from '../../shared/tablet'
 import { markClip } from '../reader/marks'
 import type { BookPages } from '../reader/viewer'
@@ -153,16 +153,11 @@ type Lookup = NoteAccess & {
 
 // Keep a single link per page, but check every range if the reader later
 // narrows the spoiler limit. Never copy a note's text or image into history.
-export function noteLocation(
-  { offset, span, boxes, citations }: Mark,
-  page: number,
-  samePage?: NoteLocation,
-): NoteLocation {
-  const anchor = { page, offset, span, boxes }
-  if (!samePage) return { ...anchor, citations }
+export function noteLocation(mark: Mark, page: number, samePage?: Citation): Citation {
   return {
-    ...samePage,
-    citations: [...(samePage.citations ?? []), anchor, ...(citations ?? [])],
+    page,
+    offset: samePage?.offset ?? mark.offset,
+    ...sourceEnd(samePage ? [samePage, mark] : [mark]),
   }
 }
 
@@ -248,7 +243,7 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
   )
     throw new Error('Notes or filters changed. Restart list_notes without an offset.')
   const results = []
-  const locations = new Map<number, NoteLocation>()
+  const locations = new Map<number, Citation>()
   let matched = 0
   let length = 0
   let nextOffset: number | undefined

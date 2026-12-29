@@ -1584,7 +1584,7 @@ for (const action of [
       const mixed = action === 'erase mixed stroke'
       if (mixed) {
         await r.button('Edit').click()
-        await r.label('Note').fill('Lecture 3')
+        await r.label('Note').fill('Blue arrow')
         await r.button('Canvas').click()
       }
       await pair(r, pad, mixed)
@@ -1611,7 +1611,9 @@ for (const action of [
       await pad.mouse.move(stop || competing ? 240 : 155, 300)
       await pad.mouse.down()
       await pad.mouse.move(stop || competing ? 290 : 220, 345, { steps: 8 })
-      await r.label('Question for Codex').fill('Add both solutions to my handwritten note')
+      await r
+        .label('Question for Codex')
+        .fill(blue ? 'Use the blue drawing on page 1' : 'Add both solutions to my handwritten note')
       await r.button('Send question').click()
       await expect(pad.locator('header [role=status]')).toHaveText('Updating canvas…')
       if (stop) {
@@ -1644,13 +1646,15 @@ for (const action of [
           blue ? [{ type: 'pen', color: 'rose' }] : [{ type: 'pen' }, { type: 'pen' }],
         )
         expect(await r.marks(id)).toMatchObject([{ id: before.id, note: before.note }])
-        if (mixed) {
+        if (mixed || stop) {
           await r.ask('Add both solutions to my note')
           await tool(pad, 'Undo drawing').click()
           await saved(pad)
-          expect(await itemsFor(r, id)).toMatchObject([{ color: 'blue' }, { color: 'rose' }])
+          expect(await itemsFor(r, id)).toMatchObject(
+            mixed ? [{ color: 'blue' }, { color: 'rose' }] : [{ type: 'pen' }],
+          )
           expect(await r.marks(id)).toMatchObject([
-            { id: before.id, note: 'Lecture 3\n\n1. $x=2$\n2. $y=3$' },
+            { id: before.id, note: (mixed ? 'Blue arrow\n\n' : '') + '1. $x=2$\n2. $y=3$' },
           ])
         }
       }

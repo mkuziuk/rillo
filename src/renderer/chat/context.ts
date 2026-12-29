@@ -200,16 +200,23 @@ export async function consultBook(tool: BookTool, ctx: BookAccess): Promise<Tool
   signal.throwIfAborted()
   const check = (page: number) => Number.isSafeInteger(page) && page >= 1 && page <= last
   const outOfBounds = { text: 'This page is outside the accessible range.', error: true }
-  const describe = (c: Clip) => {
-    if (!anchors.has(c.page)) anchors.set(c.page, { page: c.page, offset: c.offset })
-    return (
-      '[p. ' +
-      c.page +
-      '] ' +
-      (c.chapter ? c.chapter + '\n' : '') +
-      (c.text || 'No text layer on this page.')
-    )
+  const pageLocation = ({ page, offset, endOffset }: Clip) => {
+    const location = { page, offset, endOffset }
+    const existing = anchors.get(page)
+    if (!existing) anchors.set(page, location)
+    else if (endOffset !== undefined)
+      anchors.set(page, {
+        ...existing,
+        endOffset: Math.max(existing.endOffset ?? existing.span?.end ?? 0, endOffset),
+      })
+    return location
   }
+  const describe = (c: Clip) =>
+    '[p. ' +
+    c.page +
+    '] ' +
+    (c.chapter ? c.chapter + '\n' : '') +
+    (c.text || 'No text layer on this page.')
   if (tool.name === 'book_contents') {
     ctx.record?.({ kind: 'contents', locations: [] })
     return { text: ctx.contents || 'This book has no table of contents.' }
@@ -247,9 +254,10 @@ export async function consultBook(tool: BookTool, ctx: BookAccess): Promise<Tool
     }
     const clip = await port.getPage(tool.page, true)
     signal.throwIfAborted()
+    const location = pageLocation(clip)
     ctx.record?.({
       kind: clip.image ? 'visual' : 'text',
-      locations: [{ page: clip.page, offset: clip.offset }],
+      locations: [location],
     })
     return {
       text: describe(clip) + (clip.image ? '' : '\nThis page has no illustrations.'),
@@ -264,7 +272,7 @@ export async function consultBook(tool: BookTool, ctx: BookAccess): Promise<Tool
   for (let page = tool.first; page <= end; page++) {
     const clip = await port.getPage(page)
     signal.throwIfAborted()
-    locations.push({ page: clip.page, offset: clip.offset })
+    locations.push(pageLocation(clip))
     result.push(describe(clip).slice(0, Math.floor(25500 / (end - tool.first + 1))))
   }
   ctx.record?.({ kind: 'text', locations })

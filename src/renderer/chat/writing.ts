@@ -1,8 +1,10 @@
 import type { Book, Clip, Mark, NoteCall, WritingTool } from '../../shared/model'
 import { isBookClip } from '../../shared/model'
-import { markFromClip } from '../reader/marks'
+import { sameClipping } from '../../shared/tablet'
+import { markClip, markFromClip } from '../reader/marks'
 import { chapterAt, type ReadingState } from '../reader/viewer'
 import type { AppState } from '../state'
+import { accessiblePage } from './context'
 import { noteForUpdate, noteText, type NoteAccess } from './notes'
 
 export type PutNote = (
@@ -52,6 +54,15 @@ export async function saveNote(
         if (attached.markId) {
           const source = marks.find((m) => m.id === attached.markId && m.bookId === opened.id)
           if (!source) throw new Error('This selection has been removed.')
+          // A pin can outlive a move, a new clipping or a change of spoiler limit.
+          if (
+            accessiblePage(source, port, access.last) !== attached.page ||
+            source.offset !== attached.offset ||
+            !sameClipping(markClip(source, attached.page), attached)
+          )
+            throw new Error(
+              'This reference has changed or is no longer available. Select it again.',
+            )
           clip = {
             ...attached,
             kind: source.image ? 'image' : 'text',

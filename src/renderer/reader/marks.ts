@@ -27,6 +27,8 @@ export function markClip(mark: Mark, page: number): Clip {
   return {
     markId: mark.id,
     citations: mark.citations,
+    endPage: mark.endPage,
+    endOffset: mark.endOffset,
     kind: mark.image || mark.canvas ? 'image' : 'text',
     label:
       (mark.canvas ? 'Canvas' : mark.image ? 'Image' : mark.note ? 'Note' : 'Highlight') +

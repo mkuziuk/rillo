@@ -8,12 +8,13 @@ import {
   noteText,
 } from '../src/renderer/chat/notes'
 import { SharedNote, tabletNote } from '../src/renderer/reader/tabletSession'
-import { priorTurns, withinLimit } from '../src/renderer/chat/context'
+import { consultBook, priorTurns, withinLimit } from '../src/renderer/chat/context'
 import { markClip } from '../src/renderer/reader/marks'
 import * as canvasDocument from '../src/renderer/canvas/document'
 import * as geometry from '../src/renderer/canvas/geometry'
 import type { BookPages } from '../src/renderer/reader/viewer'
 import type { Mark, NoteLookup } from '../src/shared/model'
+import { sourceEnd } from '../src/shared/model'
 import type { CanvasItem } from '../src/shared/canvas'
 
 const mark = (id: string, changes: Partial<Mark> = {}): Mark => ({
@@ -191,6 +192,31 @@ describe('Full access note lookups', () => {
       ]
       expect(priorTurns(history, port, 2)).toEqual([])
       expect(priorTurns(history, port, 3)).toHaveLength(2)
+      const summary = mark('summary', sourceEnd(lookup.locations))
+      expect(withinLimit(markClip(summary, 1), port, 2)).toBe(false)
+    }
+  })
+
+  it('keeps the end of a read or viewed page when saving a cited answer after reflow', async () => {
+    for (const tool of [
+      { name: 'read_pages', first: 1 },
+      { name: 'view_page', page: 1 },
+    ] as const) {
+      const anchors = new Map([[1, { page: 1, offset: 0 }]])
+      const record = vi.fn()
+      const clip = { ...markClip(mark('wide'), 1), offset: 0, endOffset: 201 }
+      await consultBook(tool, {
+        port: { ...port, getPage: async () => clip },
+        anchors,
+        record,
+        last: 3,
+        images: true,
+        contents: '',
+        signal: new AbortController().signal,
+      })
+      expect(anchors.get(1)).toMatchObject({ endOffset: 201 })
+      const summary = mark('summary', sourceEnd(record.mock.calls[0][0].locations))
+      expect((await access([summary]).list()).notes).toEqual([])
     }
   })
 

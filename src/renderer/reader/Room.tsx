@@ -24,7 +24,7 @@ import type {
   Message,
   ReaderSettings,
 } from '../../shared/model'
-import { clamp, defaultReader, isBookClip } from '../../shared/model'
+import { clamp, defaultReader, isBookClip, sourceEnd } from '../../shared/model'
 import { quarterTurn } from '../../shared/geometry'
 import type { BookSource } from '../books/types'
 import { isNewChatShortcut } from '../platform'
@@ -371,6 +371,11 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
       question: question?.text,
       answerId: answer.id,
       citations: answer.citations,
+      ...sourceEnd([
+        ...(question?.clips?.filter(isBookClip) ?? []),
+        ...(answer.noteSources ?? []),
+        ...(answer.lookups?.flatMap((entry) => entry.locations) ?? []),
+      ]),
       page,
       offset: location.offset,
       chapter: chapterAt(reading.chapters, { page, offset: location.offset }),

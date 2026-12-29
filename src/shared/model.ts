@@ -177,14 +177,16 @@ export interface Position extends Location {
 }
 export type Box = { x: number; y: number; w: number; h: number; page?: number }
 export type TextSpan = { start: number; end: number }
-export interface Clip extends Location {
+// A reply can depend on several source notes. Only their farthest printed
+// page and text position are needed after the reply is saved as a new note.
+type SourceEnd = { endPage?: number; endOffset?: number }
+export interface Clip extends Location, SourceEnd {
   /** Exact text deliberately selected in the reader, without surrounding context. */
   selectedText?: boolean
   markId?: string
   citations?: Citation[]
   document?: { kind: 'pdf' | 'text'; pages: number; hash?: string; bytes?: Uint8Array }
   pinned?: boolean
-  endOffset?: number
   query?: string
   match?: TextSpan
   kind: 'text' | 'page' | 'image' | 'area' | 'file' | 'reply'
@@ -211,7 +213,7 @@ export function isSelectedText(clip: Clip) {
     (!!clip.span || !!clip.boxes?.length)
   )
 }
-export interface Mark extends Location {
+export interface Mark extends Location, SourceEnd {
   id: string
   bookId: string
   type: 'highlight' | 'bookmark' | 'clip' | 'note'
@@ -325,18 +327,16 @@ export interface Model {
   images: boolean
 }
 export type CodexStatus = { models: Model[]; connected: boolean; problem?: string }
-export interface Citation extends Location {
+export interface Citation extends Location, SourceEnd {
   label?: string
-  endOffset?: number
   span?: TextSpan
   boxes?: Box[]
   query?: string
 }
-export type NoteLocation = Citation & Pick<Mark, 'citations'>
 export type BookLookup = {
   kind: 'search' | 'visual' | 'text' | 'contents'
   query?: string
-  locations: NoteLocation[]
+  locations: Citation[]
 }
 export type ChatDraft = { text: string; sharePage: boolean; options?: ChatOptions }
 export type ReferenceFolder = { remembered?: boolean; id: string; name: string; chatId: string }
@@ -371,7 +371,7 @@ export type Message = {
   revisionId?: string
   bookEditId?: string
   noteIds?: string[]
-  noteSources?: NoteLocation[]
+  noteSources?: Citation[]
   noteChoices?: Record<string, string>
   time: number
   model?: string
@@ -416,22 +416,35 @@ export type NoteCall = {
   filter?: NoteFilter & { start?: number; end?: number; last: number; boundary?: number }
 }
 
-// A clip or saved answer can extend beyond its own page. Reflowed pages
-// use the offset of the first character outside the reader's limit.
+// Flatten repeated lookups and citations. A saved summary of another answer
+// must keep its source limits without copying entire chains of page boxes.
+export function sourceEnd(sources: (Citation & { citations?: Citation[] })[]): SourceEnd {
+  let endPage = 0
+  let endOffset = 0
+  const include = (c: Citation) => {
+    endPage = Math.max(endPage, c.endPage ?? 0, c.offset === undefined ? c.page : 0)
+    for (const box of c.boxes ?? []) endPage = Math.max(endPage, box.page ?? c.page)
+    endOffset = Math.max(endOffset, c.endOffset ?? 0, c.span?.end ?? 0, (c.offset ?? -1) + 1)
+  }
+  for (const source of sources) {
+    include(source)
+    source.citations?.forEach(include)
+  }
+  return { endPage: endPage || undefined, endOffset: endOffset || undefined }
+}
+
 export function extendsPastLimit(
   clip: Citation & { citations?: Citation[] },
   last: number,
   boundary: () => number | undefined,
   later: (location: Location) => boolean,
 ) {
-  const crosses = ({ page, boxes, span, endOffset }: Citation) => {
-    if (boxes?.some((b) => (b.page ?? page) > last)) return true
-    const end = endOffset ?? span?.end
-    if (end === undefined) return false
-    const limit = boundary()
-    return limit !== undefined && end > limit
-  }
-  return crosses(clip) || !!clip.citations?.some((c) => later(c) || crosses(c))
+  if (clip.citations?.some(later)) return true
+  const { endPage, endOffset } = sourceEnd([clip])
+  if (endPage && endPage > last) return true
+  if (!endOffset) return false
+  const limit = boundary()
+  return limit !== undefined && endOffset > limit
 }
 
 // Inspection includes the measured text box for placement. Only the origin
@@ -456,8 +469,8 @@ export function noteMatch(
     return mark.note.trim().toLowerCase() === query ? { byCanvas: false } : undefined
   if (!query) return { byCanvas: !!c }
   const matches = (text?: string) => text?.toLowerCase().includes(query)
-  const byCanvas = ![mark.chapter, mark.quote, mark.question, mark.note].some(matches)
-  if (!c) return byCanvas ? undefined : { byCanvas }
+  const byText = [mark.chapter, mark.quote, mark.question, mark.note].some(matches)
+  if (!c) return byText ? { byCanvas: false } : undefined
   const expand =
     c.label.length === 2000 || ((filter.page || matches(c.label)) && c.description.length === 12000)
   if (expand && !items) return 'expand' as const
@@ -467,13 +480,13 @@ export function noteMatch(
     const stable = labelOrigins(text.toLowerCase())
     return stable.includes(query) || (itemQuery !== query && stable.includes(itemQuery))
   }
-  if (
-    byCanvas &&
-    !matches(c.label) &&
-    !matches(full?.label) &&
-    !(filter.page && matchesItem(full?.description ?? c.description))
+  // A phrase like “blue” can match both the note and a stroke being erased.
+  const byCanvas = !!(
+    matches(c.label) ||
+    matches(full?.label) ||
+    (filter.page && matchesItem(full?.description ?? c.description))
   )
-    return
+  if (!byText && !byCanvas) return
   const matchingItems: number[] = []
   if (full) {
     for (const [i, part] of full.parts.entries()) {

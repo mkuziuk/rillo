@@ -614,6 +614,7 @@ export function useChat(
         turn.anchors.set(clip.page, {
           page: clip.page,
           offset: clip.offset,
+          endPage: clip.endPage,
           endOffset: clip.endOffset,
           span: clip.span,
           boxes: clip.boxes,
