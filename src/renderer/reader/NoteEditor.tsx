@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import { clamp, errorMessage, highlightColors } from '../../shared/model'
 import { labeledPage } from '../../shared/pageLabels'
+import { editedTextSource } from './marks'
 import { chapterAt, type ReadingState, type ViewPort } from './viewer'
 import type { Citation, HighlightColor, Mark } from '../../shared/model'
 import type { CanvasItem, CanvasNote } from '../../shared/canvas'
@@ -282,7 +283,7 @@ export function NoteEditor({
       ...initial,
       ...location,
       note: text,
-      textSource: text ? initial.textSource : undefined,
+      textSource: editedTextSource(initial, text),
       canvas,
       color,
       type: initial.image ? 'clip' : text || canvas ? 'note' : 'highlight',

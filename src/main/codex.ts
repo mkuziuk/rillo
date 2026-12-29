@@ -241,7 +241,7 @@ const noteFields = {
         reference: {
           type: 'integer',
           description:
-            'Image only. Number of an attached screenshot, page image, clipping or image reference.',
+            'Image only. Attached image number (starting at 1). In update_note, use 0 for the existing note’s own clipping. Insert it before the ink to draw on it.',
         },
         crop: {
           ...edges,

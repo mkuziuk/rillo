@@ -9,7 +9,12 @@ import {
 } from '../src/renderer/chat/notes'
 import { SharedNote, tabletNote } from '../src/renderer/reader/tabletSession'
 import { consultBook, priorTurns, withinLimit } from '../src/renderer/chat/context'
-import { markClip, markFromClip, sameReference } from '../src/renderer/reader/marks'
+import {
+  editedTextSource,
+  markClip,
+  markFromClip,
+  sameReference,
+} from '../src/renderer/reader/marks'
 import { findInText } from '../src/renderer/reader/text'
 import * as canvasDocument from '../src/renderer/canvas/document'
 import * as geometry from '../src/renderer/canvas/geometry'
@@ -60,6 +65,23 @@ function access(marks: Mark[], ids: string[] = []) {
 }
 
 describe('Full access note lookups', () => {
+  it('restores the original source only after removing the later text', () => {
+    const saved = mark('answer', { answerId: 'original', answerSource: { endPage: 2 } })
+    const append = (m: Mark, page: number) => {
+      const note = noteText(m.note, { append: 'Proof ' + page })
+      return { ...m, note, textSource: editedTextSource(m, note, { endPage: page }) }
+    }
+    const first = append(saved, 3)
+    const both = append(first, 4)
+    expect(editedTextSource(both, first.note + '\n\n')).toEqual(first.textSource)
+    expect(editedTextSource(both, first.note + '\n\nProof')).toMatchObject({ endPage: 4 })
+    expect(editedTextSource(both, saved.note)).toBeUndefined()
+    expect(editedTextSource(both, 'Changed')).toEqual({ endPage: 4 })
+    expect(sourceEnd([{ ...saved, textSource: editedTextSource(first, saved.note) }])).toEqual({
+      endPage: 2,
+    })
+  })
+
   it('respects the editor limit and can correct a unique passage in an oversized note', () => {
     const before = 'a'.repeat(29996)
     expect(noteText(before, { append: 'ab' })).toHaveLength(30000)

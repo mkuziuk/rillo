@@ -332,7 +332,8 @@ export function canvasEdits(value: unknown, update: boolean, images: boolean[]):
     const width = raw.width ?? 420
     if (type === 'image') {
       if (++pictures > maxImages) throw new Error('Use up to 16 images on one canvas.')
-      if (!Number.isInteger(reference) || !images[reference - 1] || !between(width, 32, 4096))
+      const available = reference === 0 ? update : images[reference - 1]
+      if (!Number.isInteger(reference) || !available || !between(width, 32, 4096))
         throw new Error('Choose the number of a supplied image and a width of 32 to 4,096.')
       edits.push({ type, x, y, width, reference, item, crop })
       continue

@@ -222,7 +222,11 @@ test('asks which note to edit, then updates only the chosen Markdown note from a
   await r.ask('Correct the note at the start')
   const expected = before.map((m) =>
     m.note === 'At the start'
-      ? { ...m, note: 'At the start of **spring**', textSource: { endPage: 2 } }
+      ? {
+          ...m,
+          note: 'At the start of **spring**',
+          textSource: { endPage: 2, prefixes: [{ length: m.note.length }] },
+        }
       : m,
   )
   expect(await r.marks(book.id)).toEqual(expected)

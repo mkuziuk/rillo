@@ -402,6 +402,12 @@ describe('anchored Rillo notes', () => {
       canvas,
     })
     expect(() => noteRequest({ note: -1, canvas }, signed, 2, true)).toThrow()
+    const clipping = [{ type: 'image', reference: 0, x: 40, y: 20 }]
+    expect(noteRequest({ note: 1, canvas: clipping }, signed, 2, true)).toMatchObject({
+      keepAnchor: true,
+      canvas: clipping,
+    })
+    expect(() => noteRequest({ canvas: clipping }, signed, 2)).toThrow()
   })
   it('checks note numbers, target kinds, colors and disambiguation before a write', () => {
     for (const args of [

@@ -226,7 +226,7 @@ export interface Mark extends Location, SourceEnd {
   answerId?: string
   // The original reply stays linked even if later Markdown is removed.
   answerSource?: SourceEnd
-  textSource?: SourceEnd
+  textSource?: SourceEnd & { prefixes?: (SourceEnd & { length: number })[] }
   citations?: Citation[]
   question?: string
   chapter: string

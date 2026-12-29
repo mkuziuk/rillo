@@ -203,7 +203,8 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
     const mark = marks.find((m) => m.id === target?.id)
     const page = mark && notePage(mark, bookId, port, last)
     if (!mark || !page) return { text: 'Choose a current note from list_notes.', error: true }
-    const header = '[p. ' + page + '] Note ' + tool.note + ' · highlight ' + mark.color
+    const clipping = mark.image ? ' · original clipping available as canvas image reference 0' : ''
+    const header = `[p. ${page}] Note ${tool.note} · highlight ${mark.color}${clipping}`
     // A dense canvas may span more pages than the turn's entire lookup budget.
     if (tool.item !== undefined) {
       if (!mark.canvas || target.original !== mark)

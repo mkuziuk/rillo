@@ -1,6 +1,34 @@
-import type { Clip, HighlightColor, Mark } from '../../shared/model'
+import type { Clip, HighlightColor, Mark, SourceEnd } from '../../shared/model'
 import { pictureSource, sourceEnd } from '../../shared/model'
 import { sameClipping } from '../../shared/tablet'
+
+// Keep only the lengths and prior bounds of unchanged Markdown prefixes.
+// Removing an appended solution then restores access to the original note.
+export function editedTextSource(
+  mark: Mark | undefined,
+  text: string,
+  added?: SourceEnd,
+): Mark['textSource'] {
+  if (!text) return
+  const { note = '', textSource: old } = mark ?? {}
+  if (text === note || (!old && !added)) return old
+  const { prefixes = [], ...before } = old ?? {}
+  let common = 0
+  while (common < note.length && note[common] === text[common]) common++
+  const length = text.trimEnd().length
+  const restore = length <= common && prefixes.find((p) => p.length >= length)
+  const end = restore ? sourceEnd([restore]) : sourceEnd([before, added ?? {}])
+  if (!end.endPage && !end.endOffset) return
+  const kept = prefixes.filter((p) => p.length <= common && p.length < length)
+  if (
+    note &&
+    common === note.length &&
+    length > common &&
+    (end.endPage !== before.endPage || end.endOffset !== before.endOffset)
+  )
+    kept.push({ ...before, length: common })
+  return kept.length ? { ...end, prefixes: kept } : end
+}
 
 // Two notes can have identical text, ink and page coordinates.
 export function sameReference(a: Clip, b: Clip) {

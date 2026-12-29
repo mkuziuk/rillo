@@ -192,6 +192,7 @@ export async function applyCanvas(
   initial: CanvasItem[],
   clips: Clip[],
   added?: SourceEnd,
+  previous?: Mark,
 ) {
   const next = new Map<number, CanvasItem | undefined>(initial.map((item, i) => [i, item]))
   for (const edit of edits) {
@@ -224,8 +225,8 @@ export async function applyCanvas(
       if (original?.type !== 'image') throw new Error('Choose an existing image to crop.')
       next.set(index, cropPicture(original, change.crop))
     } else if (change.type === 'image') {
-      const source = clips[change.reference - 1]
-      if (!source?.image) throw new Error('Attach the image to the question first.')
+      const source = change.reference === 0 ? previous : clips[change.reference - 1]
+      if (!source?.image) throw new Error('Choose a note with a clipping or an attached image.')
       const picture = await pictureFrom(source, change, change.width)
       next.set(index, change.crop ? cropPicture(picture, change.crop) : picture)
     } else next.set(index, added ? { ...change, source: added } : change)

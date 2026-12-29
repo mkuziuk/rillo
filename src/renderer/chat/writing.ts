@@ -1,7 +1,7 @@
 import type { Book, Clip, Mark, Message, NoteCall, WritingTool } from '../../shared/model'
-import { isBookClip, replySource, sourceEnd } from '../../shared/model'
+import { isBookClip, replySource } from '../../shared/model'
 import { sameClipping } from '../../shared/tablet'
-import { markClip, markFromClip } from '../reader/marks'
+import { editedTextSource, markClip, markFromClip } from '../reader/marks'
 import { chapterAt, type ReadingState } from '../reader/viewer'
 import type { AppState } from '../state'
 import { accessiblePage } from './context'
@@ -108,9 +108,7 @@ export async function saveNote(
   // and artwork even when the current anchor covers the whole range.
   const sources = replySource(clips, turn)
   const added = sources.endOffset || (sources.endPage ?? 0) > 1 ? sources : undefined
-  if (!text) delete mark.textSource
-  else if (added && text !== previous?.note && (tool.text || tool.append))
-    mark.textSource = sourceEnd([mark.textSource ?? {}, added])
+  mark.textSource = editedTextSource(previous, text, tool.text || tool.append ? added : undefined)
   const movingClip = !tool.keepAnchor && previous?.image && previous.canvas
   if (tool.canvas || movingClip) {
     const { applyCanvas, pictureFrom, readCanvas } = await import('../canvas/document')
@@ -130,7 +128,7 @@ export async function saveNote(
       }
     }
     if (tool.canvas || items !== initial)
-      mark.canvas = await applyCanvas(tool.canvas ?? [], items, clips, added)
+      mark.canvas = await applyCanvas(tool.canvas ?? [], items, clips, added, previous)
   }
   if (!text.trim() && !mark.canvas) throw new Error('Provide the note text or a drawing.')
   if (mark.canvas && !mark.image) mark.type = 'note'
