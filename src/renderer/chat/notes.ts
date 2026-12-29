@@ -23,7 +23,9 @@ export type TurnNote = {
   id: string
   original?: Mark
   nextOffset?: number
-  description?: string
+  unreadText?: boolean
+  details?: ReturnType<typeof import('../canvas/document').describeCanvas>
+  inspected?: Set<number>
   attached?: boolean
   ambiguous?: boolean
 }
@@ -41,12 +43,18 @@ export function noteText(
   previous: string,
   { text, append, find }: Pick<NoteEdit, 'text' | 'append' | 'find'>,
 ) {
-  if (append) return previous ? previous + '\n\n' + append : append
-  if (!find) return text ?? previous
-  const start = previous.indexOf(find)
-  if (text === undefined || start < 0 || start !== previous.lastIndexOf(find))
-    throw new Error('Use find with an excerpt that matches the note exactly once.')
-  return previous.slice(0, start) + text + previous.slice(start + find.length)
+  let next = text ?? previous
+  if (append) next = previous ? previous + '\n\n' + append : append
+  if (find) {
+    const start = previous.indexOf(find)
+    if (text === undefined || start < 0 || start !== previous.lastIndexOf(find))
+      throw new Error('Use find with an excerpt that matches the note exactly once.')
+    next = previous.slice(0, start) + text + previous.slice(start + find.length)
+  }
+  // Match the live editor, including corrections to longer saved answers.
+  if (next.length > Math.max(30000, previous.length))
+    throw new Error('Keep the note within 30,000 characters or shorten the existing text.')
+  return next
 }
 
 export function noteForUpdate(
@@ -66,21 +74,35 @@ export function noteForUpdate(
     throw new Error('This note is no longer available.')
   if (!sameNote(mark, original) || (tool.canvas && mark.canvas?.key !== original.canvas?.key))
     throw new Error('The note changed. Use read_note again before editing it.')
-  const changesItem = tool.canvas?.some(
-    (edit) => edit.item !== undefined || edit.type === 'transform',
-  )
-  if (((tool.text !== undefined && !tool.find) || changesItem) && target.nextOffset !== undefined)
-    throw new Error(
-      'Read the rest with read_note at offset ' +
-        target.nextOffset +
-        ' before replacing text or existing canvas items.',
+  if (target.nextOffset !== undefined) {
+    const unseen = (n: number) => !target.inspected?.has(n)
+    if (tool.text !== undefined && !tool.find && target.unreadText)
+      throw new Error(
+        'Read the rest of the text with read_note at offset ' + target.nextOffset + '.',
+      )
+    if (
+      tool.canvas?.some((edit) =>
+        edit.type === 'transform' ? edit.targets.some(unseen) : edit.item && unseen(edit.item),
+      )
     )
+      throw new Error(
+        'Use read_note with the item number or continue at offset ' +
+          target.nextOffset +
+          ' before changing existing items.',
+      )
+  }
   return mark
 }
 
 type Lookup = NoteAccess & {
   images: boolean
   record: (entry: BookLookup) => void
+}
+
+async function canvasDetails(mark: Mark, target?: TurnNote) {
+  if (target?.original === mark && target.details) return target.details
+  const { describeCanvas, readCanvas } = await import('../canvas/document')
+  return describeCanvas(await readCanvas(mark))
 }
 
 // Keep numbers stable across filtered lists, even if a tablet reorders the marks.
@@ -92,16 +114,25 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
     const mark = marks.find((m) => m.id === target?.id)
     const page = mark && notePage(mark, bookId, port, last)
     if (!mark || !page) return { text: 'Choose a current note from list_notes.', error: true }
-    // The stored preview describes only the first 12,000 characters. Recover
-    // the remaining item numbers from the editable vectors for this read.
-    let description: string | undefined
-    if (mark.canvas?.description.length === 12000) {
-      const { describeCanvas, readCanvas } = await import('../canvas/document')
-      description = target.original === mark ? target.description : undefined
-      description ??= describeCanvas(await readCanvas(mark))
+    const header = '[p. ' + page + '] Note ' + tool.note
+    // A dense canvas may span more pages than the turn's entire lookup budget.
+    if (tool.item !== undefined) {
+      if (!mark.canvas || target.original !== mark)
+        return { text: 'Read the current canvas note first.', error: true }
+      const item = (await canvasDetails(mark, target)).parts[tool.item - 1]
+      if (!item || target.original !== mark)
+        return { text: 'Choose a current canvas item.', error: true }
+      target.inspected ??= new Set()
+      target.inspected.add(tool.item)
+      ctx.record({ kind: 'text', locations: [{ page, offset: mark.offset }] })
+      return { text: header + '\n' + item }
     }
+    const details =
+      mark.canvas?.description.length === 12000 ? await canvasDetails(mark, target) : undefined
     const clip = markClip(
-      description && mark.canvas ? { ...mark, canvas: { ...mark.canvas, description } } : mark,
+      details && mark.canvas
+        ? { ...mark, canvas: { ...mark.canvas, description: details.description } }
+        : mark,
       page,
     )
     if (offset > clip.text.length) return { text: 'Invalid note offset.', error: true }
@@ -109,19 +140,23 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
     const end = offset + 24000
     // A summary or a skipped chunk must never authorize replacing unseen Markdown.
     if (!offset || (target.original === mark && offset === target.nextOffset)) {
+      if (target.original !== mark) target.inspected = undefined
       target.original = mark
-      target.description = description
+      target.details = details
+      target.unreadText =
+        end <
+        clip.text.length - (details?.description.length ?? mark.canvas?.description.length ?? 0)
       target.nextOffset = end < clip.text.length ? end : undefined
     }
     const more = end < clip.text.length ? ' · nextOffset ' + end : ''
+    const count = more && details ? ' · ' + details.parts.length + ' canvas items' : ''
     const hint = clip.image && !images ? ' · Image requires an image-capable model' : ''
     ctx.record({
       kind: image ? 'visual' : 'text',
       locations: [{ page, offset: mark.offset }],
     })
     return {
-      text:
-        '[p. ' + page + '] Note ' + tool.note + hint + more + '\n' + clip.text.slice(offset, end),
+      text: header + hint + more + count + '\n' + clip.text.slice(offset, end),
       image,
     }
   }
@@ -129,20 +164,31 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
   const query = tool.query?.toLowerCase()
   const notes = []
   const locations = new Map<number, Citation>()
-  let matches = 0
+  let matched = 0
   let length = 0
   let nextOffset: number | undefined
   for (const mark of marks) {
-    if (
-      query &&
-      ![mark.chapter, mark.quote, mark.question, mark.note, mark.canvas?.label].some((text) =>
-        text?.toLowerCase().includes(query),
-      )
-    )
-      continue
     const page = notePage(mark, bookId, port, last)
     if (!page || (tool.page !== undefined && tool.page !== page)) continue
-    if (matches++ < offset) continue
+    // Two drawings can have the same default label. Let a page-specific
+    // search match visible object details without loading every canvas.
+    if (query) {
+      const matches = (text?: string) => text?.toLowerCase().includes(query)
+      const c = mark.canvas
+      if (
+        ![mark.chapter, mark.quote, mark.question, mark.note, c?.label].some(matches) &&
+        !(tool.page && matches(c?.description))
+      ) {
+        // A truncated label must not make another note look like the only match.
+        if (!c || (c.label.length < 2000 && (!tool.page || c.description.length < 12000))) continue
+        const full = await canvasDetails(
+          mark,
+          ctx.notes.find((n) => n.id === mark.id),
+        )
+        if (!matches(full.label) && !(tool.page && matches(full.description))) continue
+      }
+    }
+    if (matched++ < offset) continue
     const summary = {
       page,
       chapter: mark.chapter.slice(0, 100),

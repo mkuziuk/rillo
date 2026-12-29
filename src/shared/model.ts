@@ -396,7 +396,7 @@ export type BookTool =
   | { name: 'book_contents' }
 export type NoteLookup =
   | { name: 'list_notes'; accessId: string; page?: number; query?: string; offset: number }
-  | { name: 'read_note'; accessId: string; note: number; offset: number }
+  | { name: 'read_note'; accessId: string; note: number; offset: number; item?: number }
 export type WritingTool =
   | {
       name: 'add_note'

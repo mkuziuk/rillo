@@ -156,18 +156,18 @@ export async function canvasNote(
     for (const [source, image] of pictures) cache.set(source, image)
   }
   const preview = previewOf(items, pictures)
-  const labels: string[] = []
-  const description = describeCanvas(items, labels)
+  const { label, description } = describeCanvas(items)
   return {
     key: crypto.randomUUID(),
     items,
     preview,
-    label: labels.join(' · ').slice(0, 2000) || (pictures.size ? 'Image' : 'Drawing'),
+    label: label.slice(0, 2000) || (pictures.size ? 'Image' : 'Drawing'),
     description: description.slice(0, 12000),
   }
 }
 
-export function describeCanvas(items: CanvasItem[], labels: string[] = []) {
+export function describeCanvas(items: CanvasItem[]) {
+  const labels: string[] = []
   const parts: string[] = []
   for (const [i, item] of items.entries()) {
     const { x, y, width, height } = boxFor(item)
@@ -195,7 +195,11 @@ export function describeCanvas(items: CanvasItem[], labels: string[] = []) {
         (item.type === 'plot' ? ' for x in [' + item.from + ',' + item.to + ']' : ''),
     )
   }
-  return 'Canvas items [x,y,width,height]\n' + parts.join('\n')
+  return {
+    label: labels.join(' · '),
+    parts,
+    description: 'Canvas items [x,y,width,height]\n' + parts.join('\n'),
+  }
 }
 
 /** All targets refer to the layout as it was sent, so a deletion never shifts

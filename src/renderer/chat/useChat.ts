@@ -388,10 +388,11 @@ export function useChat(
               controller.signal,
             )
             turn.noteIds = [...new Set([...(turn.noteIds ?? []), mark.id])]
+            const page = port.pageFor(mark)
             text =
               (tool.note ? 'Updated the same note' : 'Saved a note') +
               ' in Rillo on page ' +
-              mark.page +
+              page +
               (mark.quote
                 ? ' at “' + mark.quote.slice(0, 200) + '”.'
                 : tool.area
@@ -403,7 +404,7 @@ export function useChat(
               text += ' Canvas saved. ' + mark.canvas.description.slice(0, 3200)
               if (images) image = mark.canvas.preview
             }
-            app.alert('Note saved on page ' + mark.page)
+            app.alert('Note saved on page ' + page)
           } else if (tool.name === 'save_book_in_place') {
             await saveInPlace(tool, request.callId, app, controller.signal)
             turn.bookEditId = tool.info.id
@@ -624,6 +625,7 @@ export function useChat(
         original: mark,
         attached: mark === selected,
         ambiguous: notes.length > 1 && mark !== selected,
+        unreadText: mark.note.length > 900,
         nextOffset:
           mark.note.length > 900 || (mark.canvas?.description.length ?? 0) > 3200 ? 0 : undefined,
       }))

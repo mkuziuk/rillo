@@ -324,7 +324,10 @@ export class SharedNote {
     await this.transition(async () => {
       // The tablet may have picked an open editor's note in the meantime.
       // New ink is independent of private text, color and placement.
-      if (original && !sameNote(this.mark, original))
+      // Private editor handoffs keep the clipping on the draft. A Codex move
+      // supplies the full original because its new clipping may differ.
+      const before = original && !('quote' in original) ? { ...mark, ...original } : original
+      if (before && !sameNote(this.mark, before))
         throw new Error('This note changed. Reopen it before saving.')
       const textOnly =
         !!original &&

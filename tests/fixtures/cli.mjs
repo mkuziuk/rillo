@@ -17,6 +17,7 @@ const solutions = '1. $x=2$\n2. $y=3$'
 const noteEdits = new Map([
   ['Add both solutions to my handwritten note', { append: solutions }],
   ['Add both solutions to my note', { append: solutions }],
+  ['Use the blue drawing on page 1', { append: solutions }],
   ['Correct the note at the start', { find: 'start', text: 'start of **spring**' }],
   [
     'Label the disk and add both solutions',
@@ -233,7 +234,11 @@ createInterface({ input: process.stdin })
       if (noteEdits.has(question))
         return tool(
           'list_notes',
-          question === 'Correct the note at the start' ? { query: 'At the start' } : {},
+          question === 'Correct the note at the start'
+            ? { query: 'At the start' }
+            : question === 'Use the blue drawing on page 1'
+              ? { page: 1, query: 'blue' }
+              : {},
         )
       if (question === 'Move it to my selection')
         return tool('update_note', { note: savedNotes?.[0]?.number, reference: 1 })

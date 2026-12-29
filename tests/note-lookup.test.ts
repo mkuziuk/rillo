@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { noteLookup } from '../src/main/codex'
 import { consultNotes, noteForUpdate, noteText } from '../src/renderer/chat/notes'
+import { SharedNote, tabletNote } from '../src/renderer/reader/tabletSession'
+import * as geometry from '../src/renderer/canvas/geometry'
 import type { BookPages } from '../src/renderer/reader/viewer'
 import type { Mark, NoteLookup } from '../src/shared/model'
 import type { CanvasItem } from '../src/shared/canvas'
@@ -40,20 +42,38 @@ function access(marks: Mark[], ids: string[] = []) {
   return {
     ctx,
     list: async (args = {}) => JSON.parse((await lookup('list_notes', args)).text),
-    read: (note: number, offset = 0) => lookup('read_note', { note, offset }),
+    read: (note: number, offset = 0, item?: number) => lookup('read_note', { note, offset, item }),
     update: (note: number, canvas = false) =>
       noteForUpdate(ctx, { note, canvas: canvas ? [] : undefined }),
   }
 }
 
 describe('Full access note lookups', () => {
-  it('can correct a unique passage after an append exceeds the whole-text limit', () => {
+  it('respects the editor limit and can correct a unique passage in an oversized note', () => {
     const before = 'a'.repeat(29996)
-    const note = noteText(before, { append: 'x=2' })
-    expect(note.length).toBe(30001)
-    expect(noteText(note, { find: 'x=2', text: '$x=4$' })).toBe(before + '\n\n$x=4$')
+    expect(noteText(before, { append: 'ab' })).toHaveLength(30000)
+    expect(() => noteText(before, { append: 'x=2' })).toThrow('30,000')
+    const note = before + '\n\n$x=2$'
+    expect(noteText(note, { find: '$x=2$', text: '$x=4$' })).toBe(before + '\n\n$x=4$')
+    expect(() => noteText(note, { find: '2', text: '42' })).toThrow('30,000')
     for (const find of ['missing', 'aa'])
       expect(() => noteText(note, { find, text: 'x' })).toThrow('exactly once')
+  })
+
+  it('rejects a stale tablet handoff after moving a clipping on the same page', async () => {
+    const old = mark('saved', { quote: 'First heading' })
+    const moved = { ...old, quote: 'Second heading' }
+    const current = new SharedNote(
+      'tablet',
+      tabletNote(moved, 1, true, moved),
+      [],
+      () => ({ marks: [moved], pageFor: () => 1, reflect: vi.fn() }),
+      vi.fn(),
+      vi.fn(),
+    )
+    const draft = tabletNote({ ...old, note: 'Changed' }, 1, true, old, true)
+    await expect(current.revise(draft.mark, null, draft.original)).rejects.toThrow('changed')
+    expect(current.mark).toEqual(moved)
   })
 
   it('rejects invalid numbers, page limits, filters and continuation offsets', () => {
@@ -71,6 +91,8 @@ describe('Full access note lookups', () => {
     expect(list({ query: 32 })).toBeUndefined()
     expect(list({ query: 'a'.repeat(257) })).toBeUndefined()
     expect(read({})).toBeUndefined()
+    expect(read({ note: 1, item: 0 })).toBeUndefined()
+    expect(read({ note: 1, item: 2, offset: 24000 })).toBeUndefined()
     expect(list({ query: '  work ', page: 2 })).toEqual({
       name: 'list_notes',
       page: 2,
@@ -112,6 +134,21 @@ describe('Full access note lookups', () => {
     await list({ page: 1, query: 'Lecture 3' })
     for (const n of [1, 2]) expect((await read(n)).text).toContain('Lecture 3')
     for (const n of [1, 2]) expect(() => update(n)).toThrow('ask the reader')
+  })
+
+  it('can distinguish two untitled drawings on the same page by their ink', async () => {
+    const first = mark('first', { note: '', canvas })
+    const second = mark('second', {
+      note: '',
+      canvas: { ...canvas, key: 'other', description: canvas.description.replace('violet', 'ink') },
+    })
+    const { list, read, update } = access([first, second])
+    await list({ page: 1 })
+    for (const n of [1, 2]) await read(n)
+    expect(() => update(1)).toThrow('ask the reader')
+    expect((await list({ page: 1, query: 'violet' })).notes).toMatchObject([{ number: 1 }])
+    expect(update(1, true)).toBe(first)
+    expect(() => update(2, true)).toThrow('ask the reader')
   })
 
   it('resolves edits only to supplied or inspected notes, even if a tablet reorders them', async () => {
@@ -188,6 +225,30 @@ describe('Full access note lookups', () => {
     expect(JSON.stringify(first).length).toBeLessThan(26000)
     expect(first.nextOffset).toBe(first.notes.length)
     expect((await list({ offset: first.nextOffset })).notes.length + first.notes.length).toBe(20)
+  })
+
+  it('checks truncated labels and inspects a specific object without paging through 270 text boxes', async () => {
+    using _bounds = vi
+      .spyOn(geometry, 'boxFor')
+      .mockReturnValue({ x: 1, y: 1, width: 30, height: 20 })
+    const text = 'x'.repeat(2000)
+    const label = { type: 'text', x: 1, y: 1, size: 12, color: 'blue', text } as const
+    const items = [...Array(270).fill(label), { ...label, text: 'Lecture 3' }]
+    const dense = mark('dense', {
+      note: '',
+      canvas: { ...canvas, label: text, description: text.repeat(6), items },
+    })
+    const { ctx, list, read, update } = access([mark('one', { note: 'Lecture 3' }), dense])
+    expect((await list({ query: 'Lecture 3' })).notes).toHaveLength(2)
+    expect((await read(2)).text).toContain('nextOffset')
+    expect(() => update(2)).toThrow('ask the reader')
+    await list({ query: 'xxxx' })
+    const move = (item: number) =>
+      noteForUpdate(ctx, { note: 2, canvas: [{ type: 'move', item, x: 3, y: 4 }] })
+    expect(() => move(271)).toThrow('item number')
+    expect((await read(2, 0, 271)).text).toContain('Lecture 3')
+    expect(move(271)).toBe(dense)
+    expect(() => move(270)).toThrow('item number')
   })
 
   it('reads past the saved canvas summary before changing a late item', async () => {
