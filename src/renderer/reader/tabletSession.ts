@@ -1,4 +1,4 @@
-import type { Mark } from '../../shared/model'
+import type { Mark, NoteCall } from '../../shared/model'
 import {
   canvasOnly,
   sameClipping,
@@ -324,7 +324,7 @@ export class SharedNote {
     mark: Mark,
     revision: string | null,
     original?: NoteSnapshot | Mark,
-    callId?: string,
+    call?: NoteCall,
   ) {
     await this.transition(async () => {
       // The tablet may have picked an open editor's note in the meantime.
@@ -352,7 +352,7 @@ export class SharedNote {
         this.mark = await window.rillo.changeTablet(
           this.id,
           { type: 'text', id, note, color },
-          callId,
+          call,
         )
         this.drafts.delete(id)
         this.book().reflect(id, this.mark)
@@ -369,7 +369,7 @@ export class SharedNote {
           pdf: this.pdf,
           textOnly,
         },
-        callId,
+        call,
       )
       const items = next.canvas ? (mark.canvas?.items ?? this.drawing.items) : []
       this.mark = next

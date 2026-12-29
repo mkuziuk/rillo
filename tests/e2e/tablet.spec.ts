@@ -1569,31 +1569,58 @@ test('Codex color edits preserve the active clipping', async ({ reader: r }) => 
   await saved(pad)
 })
 
-test('stopping an edit while the tablet finishes a stroke cancels the pending note save', async ({
-  reader: r,
-}) => {
-  const id = await enable(r)
-  const pad = await tablet(r)
-  await pair(r, pad)
-  await draw(pad, 160)
-  await saved(pad)
-  const [before] = await r.marks(id)
-  await r.button('Ask Codex').click()
-  await r.button('Full access').click()
-  // Keep the tablet's pause acknowledgement pending until the reply stops.
-  await pad.mouse.move(240, 300)
-  await pad.mouse.down()
-  await pad.mouse.move(290, 345, { steps: 8 })
-  await r.label('Question for Codex').fill('Add both solutions to my handwritten note')
-  await r.button('Send question').click()
-  await expect(pad.locator('header [role=status]')).toHaveText('Updating canvas…')
-  await r.button('Stop answer').click()
-  await expect(r.button('Stop answer')).toHaveCount(0)
-  await pad.mouse.up()
-  await saved(pad)
-  expect(await itemsFor(r, id)).toMatchObject([{ type: 'pen' }, { type: 'pen' }])
-  expect(await r.marks(id)).toMatchObject([{ id: before.id, note: before.note }])
-})
+for (const action of ['stop', 'erase last stroke', 'erase blue stroke'])
+  test(
+    'rechecks a pending Codex edit after a tablet gesture · ' + action,
+    async ({ reader: r }) => {
+      const id = await enable(r)
+      const pad = await tablet(r)
+      await pair(r, pad)
+      const blue = action === 'erase blue stroke'
+      if (blue) {
+        await tool(pad, 'Ink color').click()
+        await tool(pad, 'Use blue').click()
+      }
+      await draw(pad, 160)
+      await saved(pad)
+      if (blue) {
+        await tool(pad, 'Ink color').click()
+        await tool(pad, 'Use rose').click()
+        await draw(pad, 395)
+        await saved(pad)
+      }
+      const [before] = await r.marks(id)
+      await r.button('Ask Codex').click()
+      await r.button('Full access').click()
+      // Hold the gesture until Codex is waiting on this tablet's acknowledgement.
+      const stop = action === 'stop'
+      if (!stop) await tool(pad, 'Eraser').click()
+      await pad.mouse.move(stop ? 240 : 155, 300)
+      await pad.mouse.down()
+      await pad.mouse.move(stop ? 290 : 220, 345, { steps: 8 })
+      await r
+        .label('Question for Codex')
+        .fill(blue ? 'Use the blue drawing on page 1' : 'Add both solutions to my handwritten note')
+      await r.button('Send question').click()
+      await expect(pad.locator('header [role=status]')).toHaveText('Updating canvas…')
+      if (stop) {
+        await r.button('Stop answer').click()
+        await expect(r.button('Stop answer')).toHaveCount(0)
+      }
+      await pad.mouse.up()
+      await expect(r.button('Stop answer')).toHaveCount(0)
+      if (!stop) expect((await r.audit()).at(-1).success).toBe(false)
+      if (action === 'erase last stroke') {
+        expect(await r.marks(id)).toEqual([])
+      } else {
+        await saved(pad)
+        expect(await itemsFor(r, id)).toMatchObject(
+          blue ? [{ type: 'pen', color: 'rose' }] : [{ type: 'pen' }, { type: 'pen' }],
+        )
+        expect(await r.marks(id)).toMatchObject([{ id: before.id, note: before.note }])
+      }
+    },
+  )
 
 test('an authorized Codex drawing revision updates the paired page and preserves later pen edits', async ({
   reader: r,

@@ -53,13 +53,13 @@ export function useMarks(book: Book) {
       return mark ? [mark, ...rest] : rest
     })
   }
-  const put: PutNote = async (mark, expectedCanvas, original, callId) => {
+  const put: PutNote = async (mark, expectedCanvas, original, call) => {
     try {
       await window.rillo.putMark(
         mark,
         expectedCanvas,
         original && { ...original, canvas: undefined },
-        callId,
+        call?.id,
       )
       if (mark.canvas?.items) mark = { ...mark, canvas: { ...mark.canvas, items: undefined } }
       reflect(mark.id, mark)

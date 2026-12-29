@@ -22,7 +22,7 @@ import { useUpdates } from '../components/UpdateCenter'
 import type { BookPages, ReadingState, ViewPort } from '../reader/viewer'
 import { bookPageLimits } from '../reader/viewer'
 import { saveInPlace, saveNote, saveRevision, type PutNote } from './writing'
-import { consultNotes, notePage, type TurnNote } from './notes'
+import { consultNotes, noteChoices, notePage, type TurnNote } from './notes'
 import { consultReference } from './reference'
 import { streamBlocks } from './stream'
 import { visualLayout } from './ChatVisual'
@@ -86,14 +86,6 @@ function replyMessage(
         ? 'Note saved in Rillo.'
         : '')
   if (!text && !turn.visuals?.length) return
-  // Keep the identities behind offered numbers local to this reply. The
-  // reader can choose a drawing even when all searchable labels coincide.
-  const choices: Record<string, string> = {}
-  if (!interrupted && !turn.noteIds)
-    for (const [label, n] of text.matchAll(/#([1-9]\d*)\b/g)) {
-      const target = turn.notes?.[Number(n) - 1]
-      if (target?.selection === 'ambiguous') choices[label] = target.id
-    }
   return {
     role: 'assistant',
     id: turn.id,
@@ -106,7 +98,7 @@ function replyMessage(
     revisionId: turn.revisionId,
     bookEditId: turn.bookEditId,
     noteIds: turn.noteIds,
-    noteChoices: Object.keys(choices).length ? choices : undefined,
+    noteChoices: interrupted || turn.noteIds ? undefined : noteChoices(text, turn.notes),
     lookups: turn.lookups.length ? turn.lookups : undefined,
     referenceSources: turn.referenceSources.length ? turn.referenceSources : undefined,
     interrupted,
@@ -390,12 +382,16 @@ export function useChat(
           if (tool.name === 'add_note') {
             if (turn.choice && (!tool.note || turn.notes[tool.note - 1]?.id !== turn.choice))
               throw new Error('Use update_note on the reader’s selected note.')
+            const match = tool.note && turn.notes[tool.note - 1]?.selection
+            const canvasKey =
+              typeof match === 'object' && match.byCanvas ? match.hit.canvas?.key : undefined
             const mark = await saveNote(
               tool,
               app,
               access,
               turn.chapters,
-              (mark, expected, original) => putNote(mark, expected, original, request.callId),
+              (mark, expected, original) =>
+                putNote(mark, expected, original, { id: request.callId, canvasKey }),
               turn.clips,
               controller.signal,
             )
@@ -615,13 +611,8 @@ export function useChat(
       // Only include chosen or chat-saved notes up front. Full access can
       // look up other notes on demand without sending them on every question.
       const previous = context.at(-1)
-      if (
-        fullAccess &&
-        previous?.role === 'assistant' &&
-        previous.noteChoices &&
-        /^#\d+$/.test(question)
-      ) {
-        turn.choice = previous.noteChoices[question]
+      if (fullAccess && /^@note\d+$/.test(question)) {
+        turn.choice = previous?.role === 'assistant' ? previous.noteChoices?.[question] : undefined
         if (!turn.choice) throw new Error('Choose a note number from the previous reply.')
       }
       const { choice } = turn

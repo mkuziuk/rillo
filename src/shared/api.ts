@@ -12,6 +12,7 @@ import type {
   Mark,
   Message,
   Meta,
+  NoteCall,
   OCRLine,
   ReferenceFolder,
   ToolRequest,
@@ -105,7 +106,7 @@ export interface Rillo {
   removeMark(id: string): Promise<void>
   startTablet(address?: string): Promise<TabletInvitation>
   allowTablet(id: string, code: string, target: TabletHandoff): Promise<Mark>
-  changeTablet(id: string, change: TabletChange, callId?: string): Promise<Mark>
+  changeTablet(id: string, change: TabletChange, call?: NoteCall): Promise<Mark>
   pauseTablet(id: string, pause: boolean): Promise<void>
   tabletPicker(id: string, reply: PickerReply): Promise<void>
   saveTablet(id: string, edit: TabletSave): Promise<Mark | undefined>

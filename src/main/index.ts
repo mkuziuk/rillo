@@ -656,11 +656,16 @@ function installHandlers() {
       },
       startTablet: (address) => tablet.start(address),
       allowTablet: async (...args) => tablet.approve(...args),
-      changeTablet: (id, change, callId) =>
+      changeTablet: (id, change, call) =>
         tablet.change(
           id,
           change,
-          callId === undefined ? undefined : (book) => codex.claimNote(callId, book),
+          call &&
+            ((current) => {
+              codex.claimNote(call.id, current.bookId)
+              if (call.canvasKey && call.canvasKey !== current.canvas?.key)
+                throw new Error('The drawing changed. Find the note again before editing it.')
+            }),
         ),
       pauseTablet: async (...args) => tablet.pause(...args),
       tabletPicker: async (...args) => tablet.picker(...args),

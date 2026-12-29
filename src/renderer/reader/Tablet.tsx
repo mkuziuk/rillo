@@ -186,12 +186,12 @@ export function useTablet(
         .catch(error)
     } else setMirror(true)
   }
-  const save: PutNote = async (mark, expected, original, callId) => {
+  const save: PutNote = async (mark, expected, original, call) => {
     const current = live.current
     if (!current || current.mark.id !== mark.id)
-      return callbacks.current.book.put(mark, expected, original, callId)
+      return callbacks.current.book.put(mark, expected, original, call)
     try {
-      await current.revise(mark, expected ?? null, original, callId)
+      await current.revise(mark, expected ?? null, original, call)
       return true
     } catch (e) {
       callbacks.current.error(e)

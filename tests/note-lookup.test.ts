@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { noteLookup } from '../src/main/codex'
-import { consultNotes, noteForUpdate, noteText } from '../src/renderer/chat/notes'
+import { consultNotes, noteChoices, noteForUpdate, noteText } from '../src/renderer/chat/notes'
 import { SharedNote, tabletNote } from '../src/renderer/reader/tabletSession'
 import * as geometry from '../src/renderer/canvas/geometry'
 import type { BookPages } from '../src/renderer/reader/viewer'
@@ -131,11 +131,39 @@ describe('Full access note lookups', () => {
     expect((await read(1)).error).toBe(true)
   })
 
+  it('binds choices from separate searches without treating stroke numbers as note choices', async () => {
+    const { ctx, list } = access([mark('energy', { canvas }), mark('coast', { page: 2, canvas })])
+    await list({ page: 1 })
+    await list({ page: 2 })
+    expect(noteChoices('Move stroke #1 or #2?', ctx.notes)).toBeUndefined()
+    expect(noteChoices('Choose @note1 or @note2.', ctx.notes)).toEqual({
+      '@note1': 'energy',
+      '@note2': 'coast',
+    })
+  })
+
   it('does not treat reading two identical notes as choosing one', async () => {
     const { list, read, update } = access(['a', 'b'].map((id) => mark(id, { note: 'Lecture 3' })))
     await list({ page: 1, query: 'Lecture 3' })
     for (const n of [1, 2]) expect((await read(n)).text).toContain('Lecture 3')
     for (const n of [1, 2]) expect(() => update(n)).toThrow('ask the reader')
+  })
+
+  it('keeps Drawing in searches for both compact and dense handwritten notes', async () => {
+    const items: CanvasItem[] = Array.from({ length: 500 }, (_, i) => ({
+      type: 'pen',
+      points: [50, i, 80, i + 1],
+      size: 3.2,
+      color: 'ink',
+    }))
+    const { list, read, update } = access([
+      mark('small', { note: '', canvas }),
+      mark('large', { note: '', canvas: { ...canvas, description: 'x'.repeat(12000), items } }),
+    ])
+    const { notes } = await list({ page: 1, query: 'Drawing' })
+    expect(notes).toHaveLength(2)
+    await read(1)
+    expect(() => update(1)).toThrow('ask the reader')
   })
 
   it('distinguishes a complete note from a prefix and rechecks the match before saving', async () => {

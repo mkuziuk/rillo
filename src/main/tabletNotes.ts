@@ -137,7 +137,7 @@ export class TabletNotes {
     return empty ? undefined : target.mark
   }
 
-  async change(id: string, change: TabletChange, authorize?: (book: string) => void) {
+  async change(id: string, change: TabletChange, authorize?: (current: Mark) => void) {
     const session = this.current(id)
     const target = this.target
     if (!target) throw new Error('Allow the tablet first.')
@@ -148,15 +148,15 @@ export class TabletNotes {
       const next = withNoteType({ ...target.mark, note: change.note, color: change.color })
       if (change.id !== target.mark.id || canvasOnly(target.mark) || canvasOnly(next))
         throw new Error('Choose the active note to edit its text.')
-      authorize?.(book)
-      this.storage.putMark(next, target.mark.canvas?.key ?? null)
+      authorize?.(target.mark)
+      this.storage.putMark(next, target.mark.canvas?.key ?? null, authorize && target.mark)
       target.mark = next
       target.createdOnTablet = false
       return next
     }
     const { mark, pdf, page } = change
     await session.change(mark.id, () => {
-      authorize?.(book)
+      authorize?.(target.mark)
       if (change.type === 'handoff') {
         if (mark.bookId !== book || mark.id === target.mark.id)
           throw new Error('Choose another note in this book.')
@@ -187,7 +187,9 @@ export class TabletNotes {
       const items = next.canvas
         ? (next.canvas.items ?? this.storage.canvas(book, mark.id, next.canvas.key))
         : []
-      this.storage.putMark(next, latest.canvas?.key ?? null)
+      // Erasing the last stroke on a tablet-created note removes its row.
+      // A pending Codex edit must never turn that blank draft back into a note.
+      this.storage.putMark(next, latest.canvas?.key ?? null, authorize && latest)
       this.target = { mark: withoutItems(next), createdOnTablet: false }
       return { page, pdf, items, keepInk: canvasOnly(next) }
     })

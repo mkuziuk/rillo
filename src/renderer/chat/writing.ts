@@ -1,4 +1,4 @@
-import type { Book, Clip, Mark, WritingTool } from '../../shared/model'
+import type { Book, Clip, Mark, NoteCall, WritingTool } from '../../shared/model'
 import { isBookClip } from '../../shared/model'
 import { markFromClip } from '../reader/marks'
 import { chapterAt, type ReadingState } from '../reader/viewer'
@@ -9,7 +9,7 @@ export type PutNote = (
   mark: Mark,
   expectedCanvas?: string | null,
   original?: Mark,
-  callId?: string,
+  call?: NoteCall,
 ) => Promise<boolean>
 
 // Reuse the normal note editor's store and the regular, sandboxed import path.

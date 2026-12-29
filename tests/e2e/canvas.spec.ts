@@ -1108,14 +1108,14 @@ test('Full access reads and edits an existing handwritten solution without an at
   expect(off.at(-1)).toMatchObject({ success: false, hasImage: false })
 })
 
-for (const answer of ['Use the blue drawing on page 1', '#2'])
+for (const answer of ['Use the blue drawing on page 1', '@note2'])
   test(
     'chooses between two handwritten notes on the same page after clarification with ' + answer,
     async ({ reader: r }) => {
       const book = await startNote(r)
       for (const second of [false, true]) {
         if (second) await r.button('Add canvas note').click()
-        const color = second && answer !== '#2' ? 'rose' : 'blue'
+        const color = second && answer !== '@note2' ? 'rose' : 'blue'
         await r.button('Ink color').click()
         await r.button('Use ' + color).click()
         await drag(r, 120, second ? 165 : 115, 270, second ? 115 : 165)
@@ -1133,9 +1133,11 @@ for (const answer of ['Use the blue drawing on page 1', '#2'])
       const listed = JSON.parse((await r.audit()).at(-3).text).notes
       expect(listed.map((n: { number: number }) => n.number)).toEqual([1, 2])
       const chosen =
-        answer === '#2' ? before[1] : before.find((m) => m.canvas?.description.includes('blue'))!
+        answer === '@note2'
+          ? before[1]
+          : before.find((m) => m.canvas?.description.includes('blue'))!
       const ink = await art(r, chosen)
-      if (answer === '#2') {
+      if (answer === '@note2') {
         await r.restart()
         await r.open(book.title)
       }

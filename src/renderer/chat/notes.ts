@@ -38,6 +38,18 @@ export type NoteAccess = {
 
 type NoteEdit = Extract<WritingTool, { name: 'add_note' }>
 
+// Keep offered note numbers stable even across separate searches and
+// restarts. Canvas object numbers (#1, #2, …) never select a note.
+export function noteChoices(text: string, notes?: TurnNote[]) {
+  if (!notes?.length) return
+  const choices: Record<string, string> = {}
+  for (const [label, n] of text.matchAll(/@note([1-9]\d*)\b/g)) {
+    const target = notes[Number(n) - 1]
+    if (target) choices[label] = target.id
+  }
+  return Object.keys(choices).length ? choices : undefined
+}
+
 export function noteText(
   previous: string,
   { text, append, find }: Pick<NoteEdit, 'text' | 'append' | 'find'>,
@@ -67,7 +79,7 @@ export function noteForUpdate(
   const found = target.selection
   if (found === 'ambiguous')
     throw new Error(
-      'Several notes matched. If unclear, ask the reader to choose by #number. Otherwise narrow list_notes by page, query or exact text.',
+      'Several notes matched. If unclear, ask the reader to choose using @note labels. Otherwise narrow list_notes by page, query or exact text.',
     )
   const mark = ctx.marks.find((m) => m.id === original.id)
   if (!mark || !notePage(mark, ctx.bookId, ctx.port, ctx.last))
@@ -206,7 +218,12 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
           mark,
           ctx.notes.find((n) => n.id === mark.id),
         )
-        if (canvasMatch && !matches(full.label) && !(tool.page && matches(full.description)))
+        if (
+          canvasMatch &&
+          !matches(c.label) &&
+          !matches(full.label) &&
+          !(tool.page && matches(full.description))
+        )
           continue
         matchingItems = []
         for (const [i, part] of full.parts.entries()) {

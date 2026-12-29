@@ -405,6 +405,8 @@ export type NoteLookup =
       offset: number
     }
   | { name: 'read_note'; accessId: string; note: number; offset: number; item?: number }
+// Desktop-only context for a Codex save, including ink used to identify a note.
+export type NoteCall = { id: string; canvasKey?: string }
 export type WritingTool =
   | {
       name: 'add_note'
