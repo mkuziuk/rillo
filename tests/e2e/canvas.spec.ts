@@ -1238,8 +1238,17 @@ test('edits a mixed note on a rotated, trimmed PDF without moving the clipping o
   expect(items).toMatchObject([{ type: 'pen' }, { type: 'text', text: 'Draft' }])
   await r.button('Ask Codex').click()
   await r.button('Full access').click()
+  await r.button('Book access').click()
+  await r.page.getByRole('switch', { name: 'Search the open book' }).click()
+  await r.page.keyboard.press('Escape')
+  await r.button('Remove current page').click()
   await r.ask('Label the disk and add both solutions')
-  expect((await r.audit()).at(-1)).toMatchObject({ success: true, hasImage: true })
+  const audit = await r.audit()
+  expect(audit.at(-3).imageHash).toBe(
+    createHash('sha256').update(before.canvas!.preview).digest('hex'),
+  )
+  expect(audit.at(-2).imageHash).toBe(createHash('sha256').update(before.image!).digest('hex'))
+  expect(audit.at(-1)).toMatchObject({ success: true, hasImage: true })
   await trim()
   await r.restart()
   await r.open(book.title)

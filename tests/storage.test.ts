@@ -88,6 +88,13 @@ describe('library storage', () => {
       db.putMark({ ...note, ...hidden })
       expect(check).not.toThrow()
     }
+    // Undo can shorten a book while both matches remain on its first page.
+    db.putMark({ ...note, textSource: { endOffset: 300 } })
+    expect(check).not.toThrow()
+    const unrestricted = () => session.checkNoteChanges(new Set([note.id]), 'a', filter, false)
+    expect(unrestricted).toThrow('list_notes')
+    db.putMark({ ...note, span: { start: 45, end: 201 } })
+    expect(unrestricted).not.toThrow()
     db.putMark({ ...note, page: 8, citations: [{ page: 3, offset: 190 }] })
     expect(check).toThrow('list_notes')
   })

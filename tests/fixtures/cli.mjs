@@ -465,11 +465,15 @@ $$\underbrace{a_1 + a_2 + a_3 + a_4 + a_5 + a_6 + a_7 + a_8 + a_9 + a_{10} + a_{
           // Even inspecting the first candidate does not resolve an ambiguous request.
           return tool('read_note', { note: notes[0].number })
         }
-        if (result.success && text.startsWith('[p.'))
-          return tool('update_note', {
-            note: Number(text.match(/Note (\d+)/)[1]),
-            ...noteEdits.get(question),
-          })
+        if (result.success && text.startsWith('[p.')) {
+          const note = Number(text.match(/Note (\d+)/)[1])
+          if (
+            question === 'Label the disk and add both solutions' &&
+            text.split('\n')[0].includes('clipping=true')
+          )
+            return tool('read_note', { note, clipping: true })
+          return tool('update_note', { note, ...noteEdits.get(question) })
+        }
         if (!result.success && text.includes('ask the reader'))
           return finish('Which note should I edit? Reply @note1 or @note2.')
       }

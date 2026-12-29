@@ -226,6 +226,8 @@ export interface Mark extends Location, SourceEnd {
   answerId?: string
   // The original reply stays linked even if later Markdown is removed.
   answerSource?: SourceEnd
+  // Drawings added after saving the answer carry their own sources.
+  answerHadCanvas?: boolean
   textSource?: SourceEnd & { prefixes?: (SourceEnd & { length: number })[] }
   citations?: Citation[]
   question?: string
@@ -413,7 +415,14 @@ export type BookTool =
 export type NoteFilter = { page?: number; query?: string; exact?: boolean; color?: HighlightColor }
 export type NoteLookup =
   | ({ name: 'list_notes'; accessId: string; offset: number } & NoteFilter)
-  | { name: 'read_note'; accessId: string; note: number; offset: number; item?: number }
+  | {
+      name: 'read_note'
+      accessId: string
+      note: number
+      offset: number
+      item?: number
+      clipping?: boolean
+    }
 // Desktop-only context for a Codex save. Reflowed pages use the turn's frozen offsets.
 export type NoteCall = {
   id: string
@@ -484,7 +493,14 @@ export function extendsPastLimit(
   last: number,
   boundary: () => number | undefined,
   later: (location: Location) => boolean,
+  preventSpoilers = true,
 ) {
+  // An edit or Undo can shorten the book. Its old sources may extend beyond
+  // the current edition even though the note is still anchored on this page.
+  if (!preventSpoilers) {
+    const { page, offset, span, boxes } = clip
+    return sourcePastLimit(sourceEnd([{ page, offset, span, boxes }]), last, boundary)
+  }
   if (clip.citations?.some(later)) return true
   return sourcePastLimit(sourceEnd([clip]), last, boundary)
 }

@@ -51,14 +51,24 @@ export class WritingSession {
 
   // Check only rows saved during this turn. Use the current revision, including
   // any strokes or labels beyond the compact summary sent to the reader.
-  checkNoteChanges(ids: Set<string>, target: string, filter: NonNullable<NoteCall['filter']>) {
+  checkNoteChanges(
+    ids: Set<string>,
+    target: string,
+    filter: NonNullable<NoteCall['filter']>,
+    preventSpoilers = true,
+  ) {
     const { last, boundary, start, end } = filter
     const later = ({ page, offset }: Location) =>
       offset !== undefined && boundary !== undefined ? offset >= boundary : page > last
     for (const id of ids) {
       if (id === target) continue
       const mark = this.storage.mark(this.bookId, id)
-      if (!mark || later(mark) || extendsPastLimit(mark, last, () => boundary, later)) continue
+      if (
+        !mark ||
+        later(mark) ||
+        extendsPastLimit(mark, last, () => boundary, later, preventSpoilers)
+      )
+        continue
       let page = mark.page
       if (mark.offset !== undefined && start !== undefined && end !== undefined && filter.page) {
         if (mark.offset < start || mark.offset >= end) continue

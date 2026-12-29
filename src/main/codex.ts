@@ -305,6 +305,11 @@ const makeFullAccessTools = (fields: typeof noteFields & { area?: typeof area })
         description: 'Note number from list_notes or savedNotes in this turn.',
       },
       offset: { type: 'integer', description: 'Use nextOffset to continue reading a long note.' },
+      clipping: {
+        type: 'boolean',
+        description:
+          'Show the original clipping instead of the canvas preview. Omit offset and item.',
+      },
       item: {
         type: 'integer',
         description:
@@ -466,13 +471,15 @@ export function noteLookup(
   accessId: string,
   limit: number,
 ): NoteLookup | undefined {
-  const { offset = 0, page, query, note, item, exact, color } = args
+  const { offset = 0, page, query, note, item, exact, color, clipping } = args
   const valid = (n: unknown): n is number =>
     typeof n === 'number' && Number.isSafeInteger(n) && n >= 1
   if (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0) return
   if (name === 'read_note') {
-    if (item !== undefined && (!valid(item) || offset)) return
-    if (valid(note)) return { name, accessId, note, offset, item }
+    if (clipping !== undefined && typeof clipping !== 'boolean') return
+    if (item !== undefined && (!valid(item) || offset || clipping)) return
+    if (clipping && offset) return
+    if (valid(note)) return { name, accessId, note, offset, item, clipping }
     return
   }
   if (page !== undefined && (!valid(page) || page > limit)) return
@@ -709,7 +716,8 @@ export class Codex {
       throw new Error(
         'The search changed or failed. Run list_notes and read_note again before editing.',
       )
-    if (filter) this.writing.checkNoteChanges(state.noteChanges, target.id, filter)
+    if (filter)
+      this.writing.checkNoteChanges(state.noteChanges, target.id, filter, state.ask.preventSpoilers)
   }
   // Bind publication to a live, single-use call from the confirmed session.
   // The renderer cannot select the source file or target book.

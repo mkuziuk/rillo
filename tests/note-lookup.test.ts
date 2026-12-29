@@ -131,6 +131,9 @@ describe('Full access note lookups', () => {
     expect(read({})).toBeUndefined()
     expect(read({ note: 1, item: 0 })).toBeUndefined()
     expect(read({ note: 1, item: 2, offset: 24000 })).toBeUndefined()
+    expect(read({ note: 1, clipping: 'yes' })).toBeUndefined()
+    expect(read({ note: 1, clipping: true, item: 1 })).toBeUndefined()
+    expect(read({ note: 1, clipping: true, offset: 1 })).toBeUndefined()
     expect(list({ query: '  work ', page: 2 })).toEqual({
       name: 'list_notes',
       page: 2,
@@ -171,6 +174,20 @@ describe('Full access note lookups', () => {
     expect((await read(1)).error).toBe(true)
     ctx.marks = []
     expect((await read(1)).error).toBe(true)
+  })
+
+  it('keeps the original answer protected when copying only a later drawing', () => {
+    const answer = mark('answer', {
+      answerId: 'original',
+      canvas,
+      answerSource: { endPage: 5 },
+      citations: [{ page: 5 }],
+    })
+    const later = markClip({ ...answer, answerHadCanvas: false }, 1)
+    expect(withinLimit(later, port, 1)).toBe(false)
+    expect(pictureSource(later).endPage).toBe(1)
+    expect(pictureSource(markClip({ ...answer, answerHadCanvas: true }, 1)).endPage).toBe(5)
+    expect(pictureSource(markClip(answer, 1)).endPage).toBe(5)
   })
 
   it('checks both ends of a saved citation before sharing, reading or editing its note', async () => {

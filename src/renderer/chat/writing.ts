@@ -57,7 +57,7 @@ export async function saveNote(
           const source = marks.find((m) => m.id === attached.markId && m.bookId === opened.id)
           if (!source) throw new Error('This selection has been removed.')
           // A click can fall on the second page of a multi-page highlight.
-          const page = accessiblePage(source, port, access.last)
+          const page = accessiblePage(source, port, access.last, access.preventSpoilers)
           // “View clipping” shares the underlying image without the canvas preview.
           const current =
             source.image && source.image === attached.image

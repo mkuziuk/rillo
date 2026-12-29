@@ -101,7 +101,12 @@ export function withinLimit(clip: Clip, port: BookPages, last: number) {
   return !isBookClip(clip) || accessiblePage(clip, port, last) !== undefined
 }
 
-export function accessiblePage(clip: Clip | Mark | Citation, port: BookPages, last: number) {
+export function accessiblePage(
+  clip: Clip | Mark | Citation,
+  port: BookPages,
+  last: number,
+  preventSpoilers = true,
+) {
   const page = port.pageFor(clip)
   if (!Number.isSafeInteger(page) || page < 1 || page > last) return
   if (
@@ -110,6 +115,7 @@ export function accessiblePage(clip: Clip | Mark | Citation, port: BookPages, la
       last,
       () => port.locationFor(last + 1).offset,
       (loc) => port.pageFor(loc) > last,
+      preventSpoilers,
     )
   )
     return

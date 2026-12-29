@@ -62,6 +62,7 @@ type ActiveTurn = {
   folderId?: string
   referenceSources: ReferenceSource[]
   limit: number
+  preventSpoilers: boolean
   contents?: ReturnType<typeof contentsFor>
   controller: AbortController
   port: BookPages
@@ -375,6 +376,7 @@ export function useChat(
             attachments: turn.choice ? undefined : turn.clips,
             port,
             last: limit,
+            preventSpoilers: turn.preventSpoilers,
             get marks() {
               return writing.current.marks
             },
@@ -578,6 +580,7 @@ export function useChat(
       folderId: folder?.id,
       referenceSources: [],
       limit,
+      preventSpoilers,
       port: pages,
       chapters: reading.chapters,
       contents: outline && limit > toPage ? contentsFor(reading, limit) : outline,
@@ -643,10 +646,8 @@ export function useChat(
           previous?.role === 'assistant' ? previous.noteChoices : undefined,
         )
       const { choice } = turn
-      const attached =
-        fullAccess && !choice
-          ? attachedNotes(clips, { marks, bookId, port: pages, last: limit })
-          : undefined
+      const scope = { marks, bookId, port: pages, last: limit, preventSpoilers }
+      const attached = fullAccess && !choice ? attachedNotes(clips, scope) : undefined
       const ids = new Set(
         choice
           ? [choice]
@@ -662,7 +663,7 @@ export function useChat(
         ? [...ids]
             .flatMap((id) => {
               const m = marks.find((m) => m.id === id)
-              const page = m && notePage(m, bookId, pages, limit)
+              const page = m && notePage(m, scope)
               return m && page ? [{ mark: m, page }] : []
             })
             .slice(0, 12)
@@ -684,7 +685,7 @@ export function useChat(
       const only =
         attached?.size === 0 &&
         notes?.length === 1 &&
-        !marks.some((m) => m !== notes[0].mark && notePage(m, bookId, pages, limit))
+        !marks.some((m) => m !== notes[0].mark && notePage(m, scope))
       turn.notes = notes?.map(({ mark }) => ({
         id: mark.id,
         original: mark,

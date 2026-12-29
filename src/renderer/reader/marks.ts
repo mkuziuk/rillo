@@ -72,11 +72,7 @@ export function markClip(mark: Mark, page: number): Clip {
     mark.answerSource || mark.textSource || mark.canvas?.source ? sourceEnd([mark]) : mark
   return {
     markId: mark.id,
-    imageSource: mark.canvas
-      ? sourceEnd([{ ...mark, textSource: undefined }])
-      : mark.image
-        ? pictureSource(mark)
-        : undefined,
+    imageSource: mark.canvas ? previewSource(mark) : mark.image ? pictureSource(mark) : undefined,
     citations: mark.citations,
     endPage,
     endOffset,
@@ -102,4 +98,12 @@ export function markClip(mark: Mark, page: number): Clip {
         : mark.quote,
     image: mark.canvas?.preview ?? mark.image,
   }
+}
+
+// Keep citations on artwork saved with the answer, including older notes
+// where no distinction was recorded. A later drawing can be copied alone.
+function previewSource(mark: Mark) {
+  return mark.answerHadCanvas === false
+    ? sourceEnd([pictureSource(mark), mark.canvas?.source ?? {}])
+    : sourceEnd([{ ...mark, textSource: undefined }])
 }

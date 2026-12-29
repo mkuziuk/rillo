@@ -14,9 +14,11 @@ import { markClip } from '../reader/marks'
 import type { BookPages } from '../reader/viewer'
 import { accessiblePage } from './context'
 
-export function notePage(mark: Mark, bookId: string, port: BookPages, last: number) {
+type NoteScope = { bookId: string; port: BookPages; last: number; preventSpoilers?: boolean }
+
+export function notePage(mark: Mark, { bookId, port, last, preventSpoilers }: NoteScope) {
   if (mark.bookId !== bookId || mark.type === 'bookmark' || (!mark.note && !mark.canvas)) return
-  return accessiblePage(mark, port, last)
+  return accessiblePage(mark, port, last, preventSpoilers)
 }
 
 // A number belongs to one question. Listing assigns a stable ID, but only
@@ -31,12 +33,9 @@ export type TurnNote = {
   selection?:
     'chosen' | 'ambiguous' | { hit: Mark; byCanvas: boolean; known: Set<Mark>; filter: NoteFilter }
 }
-export type NoteAccess = {
-  bookId: string
+export type NoteAccess = NoteScope & {
   marks: Mark[]
   notes: TurnNote[]
-  port: BookPages
-  last: number
   attachments?: Clip[]
 }
 
@@ -44,13 +43,13 @@ export type NoteAccess = {
 // Highlights without a note can serve as anchors without selecting a target.
 export function attachedNotes(
   clips: Clip[],
-  { marks, bookId, port, last }: Pick<NoteAccess, 'marks' | 'bookId' | 'port' | 'last'>,
+  { marks, bookId, port, last, preventSpoilers }: NoteScope & { marks: Mark[] },
 ) {
   const ids = new Set<string>()
   for (const clip of clips) {
     if (!clip.markId) continue
     const mark = marks.find((m) => m.id === clip.markId && m.bookId === bookId)
-    if (!mark || !accessiblePage(mark, port, last)) return
+    if (!mark || !accessiblePage(mark, port, last, preventSpoilers)) return
     if (mark.note || mark.canvas) ids.add(mark.id)
     else if (clip.text !== mark.quote) return
   }
@@ -127,8 +126,7 @@ export function noteForUpdate(
       'Several notes matched. If unclear, ask the reader to choose using @note labels. Otherwise narrow list_notes by page, query or exact text.',
     )
   const mark = ctx.marks.find((m) => m.id === original.id)
-  if (!mark || !notePage(mark, ctx.bookId, ctx.port, ctx.last))
-    throw new Error('This note is no longer available.')
+  if (!mark || !notePage(mark, ctx)) throw new Error('This note is no longer available.')
   if (!sameNote(mark, original) || (tool.canvas && mark.canvas?.key !== original.canvas?.key))
     throw new Error('The note changed. Use read_note again before editing it.')
   // An edit to a different note can make the original search ambiguous.
@@ -142,7 +140,7 @@ export function noteForUpdate(
           mark.canvas?.key !== original.canvas?.key)) ||
       ctx.marks.some((m) => {
         if (m.id === mark.id || found.known.has(m)) return false
-        const page = notePage(m, ctx.bookId, ctx.port, ctx.last)
+        const page = notePage(m, ctx)
         const match = page && noteMatch(m, found.filter, page)
         // The commit check can read vectors omitted from the live marks list.
         return match && match !== 'expand'
@@ -196,14 +194,19 @@ type Search = { next?: { marks: Mark[]; filter: NoteFilter; offset: number } }
 const latestSearch = new WeakMap<TurnNote[], Search>()
 
 export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolResult> {
-  const { bookId, marks, port, last, images } = ctx
+  const { marks, images } = ctx
   const { offset } = tool
   if (tool.name === 'read_note') {
     const target = ctx.notes[tool.note - 1]
     const mark = marks.find((m) => m.id === target?.id)
-    const page = mark && notePage(mark, bookId, port, last)
+    const page = mark && notePage(mark, ctx)
     if (!mark || !page) return { text: 'Choose a current note from list_notes.', error: true }
-    const clipping = mark.image ? ' · original clipping available as canvas image reference 0' : ''
+    if (tool.clipping && (!images || !mark.image))
+      return {
+        text: 'Choose a note with an original clipping and an image-capable model.',
+        error: true,
+      }
+    const clipping = mark.image ? ' · canvas image reference 0 is the original clipping' : ''
     const header = `[p. ${page}] Note ${tool.note} · highlight ${mark.color}${clipping}`
     // A dense canvas may span more pages than the turn's entire lookup budget.
     if (tool.item !== undefined) {
@@ -226,7 +229,7 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
       page,
     )
     if (offset > clip.text.length) return { text: 'Invalid note offset.', error: true }
-    const image = images && !offset ? clip.image : undefined
+    const image = tool.clipping ? mark.image : images && !offset ? clip.image : undefined
     const end = offset + 24000
     // A summary or a skipped chunk must never authorize replacing unseen Markdown.
     if (!offset || (target.original === mark && offset === target.nextOffset)) {
@@ -240,7 +243,12 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
     }
     const more = end < clip.text.length ? ' · nextOffset ' + end : ''
     const count = more && details ? ' · ' + details.parts.length + ' canvas items' : ''
-    const hint = clip.image && !images ? ' · Image requires an image-capable model' : ''
+    const hint =
+      clip.image && !images
+        ? ' · Image requires an image-capable model'
+        : image && mark.image && mark.canvas && !tool.clipping
+          ? ' · use clipping=true for the original image'
+          : ''
     ctx.record({
       kind: image ? 'visual' : 'text',
       locations: [noteLocation(mark, page)],
@@ -272,7 +280,7 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
   let length = 0
   let nextOffset: number | undefined
   for (const mark of marks) {
-    const page = notePage(mark, bookId, port, last)
+    const page = notePage(mark, ctx)
     if (!page) continue
     let match = noteMatch(mark, filter, page)
     if (match === 'expand') {
