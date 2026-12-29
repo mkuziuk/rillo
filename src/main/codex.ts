@@ -241,7 +241,7 @@ const noteFields = {
         reference: {
           type: 'integer',
           description:
-            'Image only. Attached image number (starting at 1). In update_note, use 0 for the existing note’s own clipping. Insert it before the ink to draw on it.',
+            'Image only. Attached image number (starting at 1). In update_note, use 0 for the note’s own clipping. It goes behind the ink unless replacing an item.',
         },
         crop: {
           ...edges,

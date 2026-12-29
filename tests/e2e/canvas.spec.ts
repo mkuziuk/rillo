@@ -1249,6 +1249,7 @@ test('edits a mixed note on a rotated, trimmed PDF without moving the clipping o
   )
   expect(audit.at(-2).imageHash).toBe(createHash('sha256').update(before.image!).digest('hex'))
   expect(audit.at(-1)).toMatchObject({ success: true, hasImage: true })
+  await r.ask('Put the clipping behind my ink')
   await trim()
   await r.restart()
   await r.open(book.title)
@@ -1258,8 +1259,12 @@ test('edits a mixed note on a rotated, trimmed PDF without moving the clipping o
   expect(marks).toEqual([
     { ...before, note: before.note + '\n\n1. $x=2$\n2. $y=3$', canvas: expect.anything() },
   ])
-  expect(await art(r, marks[0])).toMatchObject([items[0], { type: 'text', text: 'Disk' }])
-  await r.button('Note saved · p. 1').click()
+  expect(await art(r, marks[0])).toMatchObject([
+    { type: 'image' },
+    items[0],
+    { type: 'text', text: 'Disk' },
+  ])
+  await r.button('Note saved · p. 1').last().click()
   await expect(r.page.locator('.note-reading .katex')).toHaveCount(3)
   await r.button('Go to note source').click()
   await expect(sheet.locator('.found-quote')).toBeVisible()

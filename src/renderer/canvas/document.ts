@@ -195,6 +195,7 @@ export async function applyCanvas(
   previous?: Mark,
 ) {
   const next = new Map<number, CanvasItem | undefined>(initial.map((item, i) => [i, item]))
+  const backgrounds: CanvasItem[] = []
   for (const edit of edits) {
     const { item, ...change } = edit
     const index = item !== undefined ? item - 1 : next.size
@@ -228,8 +229,11 @@ export async function applyCanvas(
       const source = change.reference === 0 ? previous : clips[change.reference - 1]
       if (!source?.image) throw new Error('Choose a note with a clipping or an attached image.')
       const picture = await pictureFrom(source, change, change.width)
-      next.set(index, change.crop ? cropPicture(picture, change.crop) : picture)
+      const image = change.crop ? cropPicture(picture, change.crop) : picture
+      // Put a new copy of the clipping behind the ink without renumbering targets.
+      if (change.reference === 0 && item === undefined) backgrounds.push(image)
+      else next.set(index, image)
     } else next.set(index, added ? { ...change, source: added } : change)
   }
-  return canvasNote([...next.values()].filter((item): item is CanvasItem => !!item))
+  return canvasNote([...backgrounds, ...next.values()].filter((item): item is CanvasItem => !!item))
 }

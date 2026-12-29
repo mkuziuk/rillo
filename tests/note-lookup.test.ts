@@ -252,6 +252,11 @@ describe('Full access note lookups', () => {
         { ...reply, contextSource: sourceEnd(lookup.locations) },
       ]
       expect(priorTurns(history, port, 2).history).toEqual([])
+      // Undo shortened the book. The note and both replies still start on
+      // page one, even though their material came from the longer edition.
+      const restored = priorTurns(history, port, 2, undefined, false)
+      expect(restored.history).toHaveLength(2)
+      expect(restored.source).toEqual({ endPage: 3 })
       const shared = priorTurns(history, port, 3)
       expect(shared.history).toHaveLength(2)
       expect(shared.source).toEqual({ endPage: 3 })
@@ -560,7 +565,7 @@ describe('Full access note lookups', () => {
 
   it('finds text beyond the summary and continues long Markdown within the tool response limit', async () => {
     const note = 'a'.repeat(24500) + 'ОТВЕТ $E=mc^2$'
-    const { ctx, list, read } = access([mark('one', { note })])
+    const { ctx, list, read } = access([mark('one', { note, canvas, image: 'original' })])
     const { notes } = await list({ query: 'ответ' })
     expect(notes).toHaveLength(1)
     expect(notes[0].text).not.toContain('ОТВЕТ')
@@ -572,7 +577,13 @@ describe('Full access note lookups', () => {
     expect(replace).toThrow('offset 24000')
     expect(noteForUpdate(ctx, { note: 1 })?.note).toBe(note)
     expect((await read(1, offset)).text).toContain('ОТВЕТ $E=mc^2$')
+    const clipping = noteLookup('read_note', { note: 1, clipping: true }, 'grant', ctx.last)!
+    expect((await consultNotes(clipping, ctx)).image).toBe('original')
     expect(replace()?.note).toBe(note)
+    ctx.marks = [{ ...ctx.marks[0], note: note + '!' }]
+    await list()
+    await consultNotes(clipping, ctx)
+    expect(replace).toThrow('offset 24000')
     expect((await read(1, 50000)).error).toBe(true)
   })
 

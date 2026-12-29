@@ -99,6 +99,26 @@ describe('library storage', () => {
     expect(check).toThrow('list_notes')
   })
 
+  it('identifies legacy text-only answers before adding the first drawing', async () => {
+    const { id: bookId } = await add()
+    const answer: Mark = {
+      bookId,
+      id: 'answer',
+      answerId: 'message',
+      type: 'note',
+      page: 1,
+      chapter: '',
+      quote: '',
+      note: 'Proof',
+      color: 'blue',
+      created: 1,
+      citations: [{ page: 5 }],
+    }
+    db.putMark(answer)
+    expect(db.marks(bookId)[0].answerHadCanvas).toBe(false)
+    expect(db.mark(bookId, answer.id)?.answerHadCanvas).toBe(false)
+  })
+
   it('stores canvas objects separately, protects newer saves and removes them with the note', async () => {
     const { id: bookId } = await add()
     const mark: Mark = {

@@ -97,8 +97,8 @@ export function withReplySource(clip: Clip, messages: Message[]): Clip {
 
 // A pinned page can become several pages after a change of type size. A
 // PDF selection can also span two pages. Check its far end as well as its start.
-export function withinLimit(clip: Clip, port: BookPages, last: number) {
-  return !isBookClip(clip) || accessiblePage(clip, port, last) !== undefined
+export function withinLimit(clip: Clip, port: BookPages, last: number, preventSpoilers = true) {
+  return !isBookClip(clip) || accessiblePage(clip, port, last, preventSpoilers) !== undefined
 }
 
 export function accessiblePage(
@@ -127,11 +127,14 @@ export function priorTurns(
   port: BookPages,
   last: number,
   currentEdit?: string,
+  preventSpoilers = true,
 ) {
   const history: (Pick<Message, 'role' | 'text'> & { saved?: string[] })[] = []
   const sources: SourceEnd[] = []
-  const hidden = (loc: Citation) => accessiblePage(loc, port, last) === undefined
+  const hidden = (loc: Citation) => accessiblePage(loc, port, last, preventSpoilers) === undefined
   const boundary = () => port.locationFor(last + 1).offset
+  const hiddenSource = (source?: SourceEnd) =>
+    preventSpoilers && source && sourcePastLimit(source, last, boundary)
   let skipAnswer = false
   for (const message of messages.slice(-20)) {
     if (message.interrupted) continue
@@ -141,14 +144,14 @@ export function priorTurns(
     } else if (
       skipAnswer ||
       message.citations?.some(hidden) ||
-      (message.contextSource && sourcePastLimit(message.contextSource, last, boundary)) ||
+      hiddenSource(message.contextSource) ||
       message.lookups?.some((entry) => entry.locations.some(hidden))
     )
       continue
     const shared: Clip[] = []
     const refs = message.clips?.flatMap((ref) => {
       const clip = withReplySource(ref, messages)
-      if (!withinLimit(clip, port, last) || (clip.reply && sourcePastLimit(clip, last, boundary))) {
+      if (!withinLimit(clip, port, last, preventSpoilers) || (clip.reply && hiddenSource(clip))) {
         skipAnswer = true
         return []
       }

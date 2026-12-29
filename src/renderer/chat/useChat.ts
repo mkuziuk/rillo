@@ -668,7 +668,13 @@ export function useChat(
             })
             .slice(0, 12)
         : undefined
-      const { history, source } = priorTurns(context, pages, limit, app.opened?.editId)
+      const { history, source } = priorTurns(
+        context,
+        pages,
+        limit,
+        app.opened?.editId,
+        !fullAccess || preventSpoilers,
+      )
       const chapter = reading.chapters.findLast(
         (c) => c.page <= page && c.label === reading.position.chapter,
       )

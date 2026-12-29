@@ -231,8 +231,9 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
     if (offset > clip.text.length) return { text: 'Invalid note offset.', error: true }
     const image = tool.clipping ? mark.image : images && !offset ? clip.image : undefined
     const end = offset + 24000
-    // A summary or a skipped chunk must never authorize replacing unseen Markdown.
-    if (!offset || (target.original === mark && offset === target.nextOffset)) {
+    // Advance only through consecutive chunks. Reading the original clipping
+    // at offset zero must not reset progress on an unchanged note.
+    if (offset === (target.original === mark ? target.nextOffset : 0)) {
       if (target.original !== mark) target.inspected = undefined
       target.original = mark
       target.details = details
