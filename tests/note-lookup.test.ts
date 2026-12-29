@@ -8,6 +8,7 @@ import {
   noteText,
 } from '../src/renderer/chat/notes'
 import { SharedNote, tabletNote } from '../src/renderer/reader/tabletSession'
+import * as canvasDocument from '../src/renderer/canvas/document'
 import * as geometry from '../src/renderer/canvas/geometry'
 import type { BookPages } from '../src/renderer/reader/viewer'
 import type { Mark, NoteLookup } from '../src/shared/model'
@@ -157,6 +158,33 @@ describe('Full access note lookups', () => {
     await list({ page: 1, query: 'Lecture 3' })
     for (const n of [1, 2]) expect((await read(n)).text).toContain('Lecture 3')
     for (const n of [1, 2]) expect(() => update(n)).toThrow('ask the reader')
+  })
+
+  it('publishes no new numbers or implicit choices from failed or superseded searches', async () => {
+    const first = mark('a', { note: 'Lecture 3', color: 'blue' })
+    const second = { ...first, id: 'b', color: 'rose' as const }
+    const dense = mark('dense', { note: '', canvas: { ...canvas, description: 'x'.repeat(12000) } })
+    const marks = [first, second, dense]
+    using vectors = vi
+      .spyOn(canvasDocument, 'readCanvas')
+      .mockRejectedValue(new Error('Canvas changed'))
+    const fresh = access(marks)
+    const search = { page: 1, query: 'Lecture 3' }
+    await expect(fresh.list(search)).rejects.toThrow('Canvas changed')
+    expect((await fresh.read(1)).error).toBe(true)
+    expect(() => fresh.update(1)).toThrow('read_note')
+
+    const { list, read, update } = access(marks, [first.id])
+    await expect(list(search)).rejects.toThrow('Canvas changed')
+    await read(1)
+    expect(() => update(1)).toThrow('ask the reader')
+    vectors.mockResolvedValue([])
+    const earlier = list({ ...search, color: 'blue' })
+    expect((await list()).notes).toHaveLength(3)
+    await expect(earlier).rejects.toThrow('newer search')
+    expect(() => update(1)).toThrow('ask the reader')
+    await list({ ...search, color: 'blue' })
+    expect(update(1)).toBe(first)
   })
 
   it('distinguishes identical notes by highlight color independently of ink', async () => {

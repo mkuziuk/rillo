@@ -147,7 +147,10 @@ async function canvasDetails(mark: Mark, target?: TurnNote) {
   return describeCanvas(await readCanvas(mark))
 }
 
-// Keep numbers stable across filtered lists, even if a tablet reorders the marks.
+// Each question owns one list of handles. Reading a large canvas can let a
+// newer search finish first, even before either has assigned a number.
+const latestSearch = new WeakMap<TurnNote[], NoteFilter>()
+
 export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolResult> {
   const { bookId, marks, port, last, images } = ctx
   const { offset } = tool
@@ -205,9 +208,9 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
 
   const { page: requested, query, exact, color } = tool
   const filter = { page: requested, query: query?.toLowerCase(), exact, color }
-  const notes = []
-  let hit: Mark | undefined
-  let byCanvas = false
+  latestSearch.set(ctx.notes, filter)
+  for (const target of ctx.notes) if (target.selection !== 'chosen') target.selection = 'ambiguous'
+  const results = []
   const locations = new Map<number, Citation>()
   let matched = 0
   let length = 0
@@ -219,6 +222,7 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
     if (match === 'expand') {
       const { readCanvas } = await import('../canvas/document')
       match = noteMatch(mark, filter, page, await readCanvas(mark))
+      if (latestSearch.get(ctx.notes) !== filter) throw new Error('Use the newer search results.')
     }
     if (!match || match === 'expand') continue
     if (matched++ < offset) continue
@@ -234,27 +238,24 @@ export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolR
     }
     // Escaped strings must still fit in the CLI's 26,000-character response.
     length += JSON.stringify(summary).length
-    if (notes.length === 20 || length > 24000) {
-      nextOffset = offset + notes.length
+    if (results.length === 20 || length > 24000) {
+      nextOffset = offset + results.length
       break
     }
-    const index = ctx.notes.findIndex((n) => n.id === mark.id)
-    const number = index < 0 ? ctx.notes.push({ id: mark.id }) : index + 1
-    hit = mark
-    byCanvas = match.byCanvas
-    notes.push({ number, ...summary })
+    results.push({ hit: mark, byCanvas: match.byCanvas, summary })
     if (!locations.has(page)) locations.set(page, { page, offset: mark.offset })
   }
-  // A new search supersedes the last one, including prior chat handles on
-  // unreturned pages. A reader's explicit choice survives a broad lookup.
-  const unique = !offset && notes.length === 1 && nextOffset === undefined
-  for (const target of ctx.notes) {
-    if (target.selection === 'chosen') continue
-    target.selection =
-      unique && hit?.id === target.id
-        ? { hit, byCanvas, known: new Set(marks), filter }
-        : 'ambiguous'
-  }
+  // Publish only a completed list. A failed search must not leave a
+  // guessable number or make a prior chat note look like the only match.
+  const unique = !offset && results.length === 1 && nextOffset === undefined
+  const notes = results.map(({ hit, byCanvas, summary }) => {
+    let index = ctx.notes.findIndex((n) => n.id === hit.id)
+    if (index < 0) index = ctx.notes.push({ id: hit.id, selection: 'ambiguous' }) - 1
+    const target = ctx.notes[index]
+    if (unique && target.selection !== 'chosen')
+      target.selection = { hit, byCanvas, known: new Set(marks), filter }
+    return { number: index + 1, ...summary }
+  })
   ctx.record({ kind: 'search', query: tool.query, locations: [...locations.values()] })
   return { text: JSON.stringify({ notes, nextOffset }) }
 }
