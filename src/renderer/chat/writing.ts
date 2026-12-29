@@ -55,13 +55,16 @@ export async function saveNote(
         if (attached.markId) {
           const source = marks.find((m) => m.id === attached.markId && m.bookId === opened.id)
           if (!source) throw new Error('This selection has been removed.')
+          // A click can fall on the second page of a multi-page highlight.
+          const page = accessiblePage(source, port, access.last)
           // “View clipping” shares the underlying image without the canvas preview.
           const current =
             source.image && source.image === attached.image
               ? { ...source, canvas: undefined }
               : source
           if (
-            accessiblePage(source, port, access.last) !== attached.page ||
+            !page ||
+            (page !== attached.page && !source.boxes?.some((box) => box.page === attached.page)) ||
             source.offset !== attached.offset ||
             !sameClipping(markClip(current, attached.page), attached)
           )
@@ -70,6 +73,7 @@ export async function saveNote(
             )
           clip = {
             ...attached,
+            page,
             kind: source.image ? 'image' : 'text',
             text: source.quote,
             image: source.image,
@@ -90,9 +94,6 @@ export async function saveNote(
       clip = { ...pageClip, kind: 'area', ...(await port.getArea(tool.page, tool.area)) }
     }
     const anchored = markFromClip(opened.id, clip, color, text)
-    // Moving a saved answer must not discard the sources it summarized.
-    if (previous?.answerId && previous.endOffset)
-      anchored.endOffset = Math.max(previous.endOffset, anchored.endOffset ?? 0)
     mark = previous
       ? { ...previous, ...anchored, id: previous.id, created: previous.created }
       : anchored

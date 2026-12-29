@@ -222,6 +222,8 @@ export interface Mark extends Location, SourceEnd {
   note: string
   canvas?: CanvasNote
   answerId?: string
+  // The sources of a saved reply stay fixed even when its clipping changes.
+  answerSource?: SourceEnd
   citations?: Citation[]
   question?: string
   chapter: string
@@ -418,13 +420,25 @@ export type NoteCall = {
 
 // Flatten repeated lookups and citations. A saved summary of another answer
 // must keep its source limits without copying entire chains of page boxes.
-export function sourceEnd(sources: (Citation & { citations?: Citation[] })[]): SourceEnd {
+type Source = Citation & Pick<Mark, 'citations' | 'answerSource'>
+export function sourceEnd(sources: Source[]): SourceEnd {
   let endPage = 0
   let endOffset = 0
-  const include = (c: Citation) => {
-    endPage = Math.max(endPage, c.endPage ?? 0, c.offset === undefined ? c.page : 0)
+  const include = (c: Source) => {
+    endPage = Math.max(
+      endPage,
+      c.endPage ?? 0,
+      c.answerSource?.endPage ?? 0,
+      c.offset === undefined ? c.page : 0,
+    )
     for (const box of c.boxes ?? []) endPage = Math.max(endPage, box.page ?? c.page)
-    endOffset = Math.max(endOffset, c.endOffset ?? 0, c.span?.end ?? 0, (c.offset ?? -1) + 1)
+    endOffset = Math.max(
+      endOffset,
+      c.endOffset ?? 0,
+      c.answerSource?.endOffset ?? 0,
+      c.span?.end ?? 0,
+      (c.offset ?? -1) + 1,
+    )
   }
   for (const source of sources) {
     include(source)
@@ -434,7 +448,7 @@ export function sourceEnd(sources: (Citation & { citations?: Citation[] })[]): S
 }
 
 export function extendsPastLimit(
-  clip: Citation & { citations?: Citation[] },
+  clip: Source,
   last: number,
   boundary: () => number | undefined,
   later: (location: Location) => boolean,

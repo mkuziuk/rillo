@@ -1,4 +1,17 @@
 import type { Clip, HighlightColor, Mark } from '../../shared/model'
+import { sourceEnd } from '../../shared/model'
+import { sameClipping } from '../../shared/tablet'
+
+// Two notes can have identical text, ink and page coordinates.
+export function sameReference(a: Clip, b: Clip) {
+  return (
+    a.markId === b.markId &&
+    a.kind === b.kind &&
+    a.page === b.page &&
+    a.offset === b.offset &&
+    sameClipping(a, b)
+  )
+}
 
 export function markFromClip(
   bookId: string,
@@ -6,6 +19,7 @@ export function markFromClip(
   color: HighlightColor,
   note: string,
 ): Mark {
+  const { endPage, endOffset } = clip.citations?.length ? sourceEnd([clip]) : clip
   return {
     bookId,
     id: crypto.randomUUID(),
@@ -14,7 +28,8 @@ export function markFromClip(
     chapter: clip.chapter ?? '',
     page: clip.page,
     offset: clip.offset,
-    endOffset: clip.endOffset,
+    endPage,
+    endOffset,
     span: clip.span,
     boxes: clip.boxes,
     image: clip.image,
@@ -25,11 +40,12 @@ export function markFromClip(
 }
 
 export function markClip(mark: Mark, page: number): Clip {
+  const { endPage, endOffset } = mark.answerSource ? sourceEnd([mark]) : mark
   return {
     markId: mark.id,
     citations: mark.citations,
-    endPage: mark.endPage,
-    endOffset: mark.endOffset,
+    endPage,
+    endOffset,
     kind: mark.image || mark.canvas ? 'image' : 'text',
     label:
       (mark.canvas ? 'Canvas' : mark.image ? 'Image' : mark.note ? 'Note' : 'Highlight') +

@@ -22,7 +22,7 @@ import {
 } from 'lucide-react'
 import type { Clip, Mark } from '../../shared/model'
 import { isBookClip } from '../../shared/model'
-import { markClip } from '../reader/marks'
+import { markClip, sameReference } from '../reader/marks'
 import { PageNumbering } from '../reader/PageNumbering'
 import { formatLabelRange } from '../../shared/pageLabels'
 import { Busy, IconButton, Pop, Row, Toggle, cx } from '../components/UI'
@@ -87,14 +87,7 @@ function Attach({ props, onAdded }: { props: Props; onAdded: () => void }) {
       return
     }
     const pending = newClips.filter(
-      (c) =>
-        !clips.some(
-          (p) =>
-            port.pageFor(p) === c.page &&
-            p.kind === c.kind &&
-            c.text === p.text &&
-            p.image === c.image,
-        ),
+      (c) => !clips.some((p) => sameReference(clipAt(p, port.pageFor(p)), c)),
     )
     if (pending.length + clips.length > maxClips) {
       alert('You can attach up to eight references.')

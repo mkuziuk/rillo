@@ -9,7 +9,7 @@ import {
 } from '../src/renderer/chat/notes'
 import { SharedNote, tabletNote } from '../src/renderer/reader/tabletSession'
 import { consultBook, priorTurns, withinLimit } from '../src/renderer/chat/context'
-import { markClip, markFromClip } from '../src/renderer/reader/marks'
+import { markClip, markFromClip, sameReference } from '../src/renderer/reader/marks'
 import { findInText } from '../src/renderer/reader/text'
 import * as canvasDocument from '../src/renderer/canvas/document'
 import * as geometry from '../src/renderer/canvas/geometry'
@@ -160,6 +160,9 @@ describe('Full access note lookups', () => {
       const saved = mark('answer', { citations: [citation] })
       const { ctx, list, read, update } = access([saved], [saved.id])
       expect(withinLimit(markClip(saved, 1), port, 2)).toBe(false)
+      const crop = { ...markClip(saved, 1), markId: undefined, kind: 'area' as const }
+      const copy = markFromClip('book', crop, 'blue', 'Detail')
+      expect(withinLimit(markClip(copy, 1), port, 2)).toBe(false)
       const reply = { ...saved, role: 'assistant' as const, chatId: 'c', text: 'Proof', time: 1 }
       expect(priorTurns([reply], port, 2)).toEqual([])
       expect(() => update(1)).toThrow('no longer available')
@@ -199,7 +202,7 @@ describe('Full access note lookups', () => {
       ]
       expect(priorTurns(history, port, 2)).toEqual([])
       expect(priorTurns(history, port, 3)).toHaveLength(2)
-      const summary = mark('summary', sourceEnd(lookup.locations))
+      const summary = mark('summary', { answerSource: sourceEnd(lookup.locations) })
       expect(withinLimit(markClip(summary, 1), port, 2)).toBe(false)
     }
   })
@@ -235,7 +238,9 @@ describe('Full access note lookups', () => {
         signal: new AbortController().signal,
       })
       expect(anchors.get(1)).toMatchObject({ offset: 0, endOffset: text.length })
-      const summary = mark('summary', sourceEnd(record.mock.calls[0][0].locations))
+      const summary = mark('summary', {
+        answerSource: sourceEnd(record.mock.calls[0][0].locations),
+      })
       expect((await access([summary]).list()).notes).toEqual([])
     }
   })
@@ -261,7 +266,9 @@ describe('Full access note lookups', () => {
   })
 
   it('does not treat reading two identical notes as choosing one', async () => {
-    const { list, read, update } = access(['a', 'b'].map((id) => mark(id, { note: 'Lecture 3' })))
+    const twins = ['a', 'b'].map((id) => mark(id, { note: 'Lecture 3' }))
+    expect(sameReference(markClip(twins[0], 1), markClip(twins[1], 1))).toBe(false)
+    const { list, read, update } = access(twins)
     await list({ page: 1, query: 'Lecture 3' })
     for (const n of [1, 2]) expect((await read(n)).text).toContain('Lecture 3')
     for (const n of [1, 2]) expect(() => update(n)).toThrow('ask the reader')
