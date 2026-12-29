@@ -23,6 +23,7 @@ import type { BookPages, ReadingState, ViewPort } from '../reader/viewer'
 import { bookPageLimits } from '../reader/viewer'
 import { saveInPlace, saveNote, saveRevision, type PutNote } from './writing'
 import {
+  attachedNotes,
   chosenNote,
   consultNotes,
   noteChoices,
@@ -371,6 +372,7 @@ export function useChat(
           const access = {
             bookId,
             notes: turn.notes,
+            attachments: turn.choice ? undefined : turn.clips,
             port,
             last: limit,
             get marks() {
@@ -636,11 +638,15 @@ export function useChat(
           previous?.role === 'assistant' ? previous.noteChoices : undefined,
         )
       const { choice } = turn
+      const attached =
+        fullAccess && !choice
+          ? attachedNotes(clips, { marks, bookId, port: pages, last: limit })
+          : undefined
       const ids = new Set(
         choice
           ? [choice]
           : [
-              ...clips.map((c) => c.markId),
+              ...(attached ?? []),
               ...context
                 .slice()
                 .reverse()
@@ -656,25 +662,20 @@ export function useChat(
             })
             .slice(0, 12)
         : undefined
-      const attached = notes?.filter(({ mark }) => clips.some((clip) => clip.markId === mark.id))
       if (notes?.length) turn.noteSources = notes.map(({ mark, page }) => noteLocation(mark, page))
       if (choice && !notes?.length) throw new Error('The chosen note is no longer available.')
-      const selected = choice
-        ? notes?.[0].mark
-        : attached?.length === 1
-          ? attached[0].mark
-          : undefined
+      const selected = choice ?? (attached?.size === 1 ? attached.values().next().value : undefined)
       // The chat may know about only one of several notes in this book.
       // A direct edit without a choice needs the same checks as listing them all.
       const only =
-        !selected &&
+        attached?.size === 0 &&
         notes?.length === 1 &&
         !marks.some((m) => m !== notes[0].mark && notePage(m, bookId, pages, limit))
       turn.notes = notes?.map(({ mark }) => ({
         id: mark.id,
         original: mark,
         selection:
-          mark === selected
+          mark.id === selected
             ? 'chosen'
             : only
               ? { hit: mark, byCanvas: !!mark.canvas, known: new Set(marks), filter: {} }
@@ -686,7 +687,7 @@ export function useChat(
       const request: Ask = {
         notes: notes?.map(({ mark, page }) => ({
           page,
-          selected: mark === selected || undefined,
+          selected: mark.id === selected || undefined,
           quote: mark.quote,
           note: mark.note.slice(0, 900),
           canvas: mark.canvas?.description.slice(0, 3200),

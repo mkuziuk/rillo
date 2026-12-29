@@ -1,6 +1,7 @@
 import type {
   BookLookup,
   Citation,
+  Clip,
   Mark,
   NoteFilter,
   NoteLookup,
@@ -36,6 +37,24 @@ export type NoteAccess = {
   notes: TurnNote[]
   port: BookPages
   last: number
+  attachments?: Clip[]
+}
+
+// Keep a missing pin from silently turning its twin into the only choice.
+// Highlights without a note can serve as anchors without selecting a target.
+export function attachedNotes(
+  clips: Clip[],
+  { marks, bookId, port, last }: Pick<NoteAccess, 'marks' | 'bookId' | 'port' | 'last'>,
+) {
+  const ids = new Set<string>()
+  for (const clip of clips) {
+    if (!clip.markId) continue
+    const mark = marks.find((m) => m.id === clip.markId && m.bookId === bookId)
+    if (!mark || !accessiblePage(mark, port, last)) return
+    if (mark.note || mark.canvas) ids.add(mark.id)
+    else if (clip.text !== mark.quote) return
+  }
+  return ids
 }
 
 type NoteEdit = Extract<WritingTool, { name: 'add_note' }>
@@ -95,6 +114,10 @@ export function noteForUpdate(
   tool: Pick<NoteEdit, 'note' | 'canvas' | 'text' | 'find'>,
 ) {
   if (tool.note === undefined) return
+  if (ctx.attachments && !attachedNotes(ctx.attachments, ctx))
+    throw new Error(
+      'An attached note is unavailable. Ask the reader to remove it or choose a note.',
+    )
   const target = ctx.notes[tool.note - 1]
   const original = target?.original
   if (!original) throw new Error('Use read_note on a result from list_notes first.')

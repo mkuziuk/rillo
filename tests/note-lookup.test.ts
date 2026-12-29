@@ -268,10 +268,16 @@ describe('Full access note lookups', () => {
   it('does not treat reading two identical notes as choosing one', async () => {
     const twins = ['a', 'b'].map((id) => mark(id, { note: 'Lecture 3' }))
     expect(sameReference(markClip(twins[0], 1), markClip(twins[1], 1))).toBe(false)
-    const { list, read, update } = access(twins)
+    const { ctx, list, read, update } = access(twins)
     await list({ page: 1, query: 'Lecture 3' })
     for (const n of [1, 2]) expect((await read(n)).text).toContain('Lecture 3')
     for (const n of [1, 2]) expect(() => update(n)).toThrow('ask the reader')
+    const attachments = twins.map((m) => markClip(m, 1))
+    ctx.marks = [twins[1]]
+    await list()
+    await read(2)
+    expect(() => noteForUpdate({ ...ctx, attachments }, { note: 2 })).toThrow('unavailable')
+    expect(update(2)).toBe(twins[1])
   })
 
   it('publishes no new numbers or implicit choices from failed or superseded searches', async () => {
