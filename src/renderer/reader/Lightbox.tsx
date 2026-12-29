@@ -16,6 +16,11 @@ function detail(image: HTMLImageElement, view: Box, clip: Clip): Clip {
     ...clip,
     // A detail has its own pixels and stays anchored to the same page.
     markId: undefined,
+    ...(clip.imageSource && {
+      endPage: clip.imageSource.endPage,
+      endOffset: clip.imageSource.endOffset,
+      citations: undefined,
+    }),
     pinned: false,
     kind: clip.kind === 'file' ? 'file' : 'area',
     text: '',

@@ -123,10 +123,9 @@ export async function pictureFrom(
   const displayHeight = displayWidth / aspect
   return {
     type: 'image',
-    ...(!(input instanceof File) &&
-      (!('kind' in input) || isBookClip(input)) && {
-        source: pictureSource(input),
-      }),
+    // An empty range identifies an imported file. Older pictures lack this field.
+    source:
+      input instanceof File || ('kind' in input && !isBookClip(input)) ? {} : pictureSource(input),
     src,
     width: rounded(displayWidth),
     height: rounded(displayHeight),

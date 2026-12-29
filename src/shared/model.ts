@@ -181,6 +181,8 @@ export type TextSpan = { start: number; end: number }
 // farthest printed page and text position when saving it in another note.
 export type SourceEnd = { endPage?: number; endOffset?: number }
 export interface Clip extends Location, SourceEnd {
+  // A reference can pair a picture with Markdown from other pages.
+  imageSource?: SourceEnd
   /** Exact text deliberately selected in the reader, without surrounding context. */
   selectedText?: boolean
   markId?: string
@@ -222,8 +224,9 @@ export interface Mark extends Location, SourceEnd {
   note: string
   canvas?: CanvasNote
   answerId?: string
-  // The sources of a saved reply or added Markdown stay fixed when the clipping changes.
+  // The original reply stays linked even if later Markdown is removed.
   answerSource?: SourceEnd
+  textSource?: SourceEnd
   citations?: Citation[]
   question?: string
   chapter: string
@@ -420,7 +423,7 @@ export type NoteCall = {
 
 // Flatten repeated lookups and citations. A saved summary of another answer
 // must keep its source limits without copying entire chains of page boxes.
-type Source = Citation & Pick<Mark, 'citations' | 'answerSource' | 'canvas'>
+type Source = Citation & Pick<Mark, 'citations' | 'answerSource' | 'textSource' | 'canvas'>
 export function sourceEnd(sources: Partial<Source>[]): SourceEnd {
   let endPage = 0
   let endOffset = 0
@@ -429,6 +432,7 @@ export function sourceEnd(sources: Partial<Source>[]): SourceEnd {
       endPage,
       c.endPage ?? 0,
       c.answerSource?.endPage ?? 0,
+      c.textSource?.endPage ?? 0,
       c.canvas?.source?.endPage ?? 0,
       c.offset === undefined ? (c.page ?? 0) : 0,
     )
@@ -437,6 +441,7 @@ export function sourceEnd(sources: Partial<Source>[]): SourceEnd {
       endOffset,
       c.endOffset ?? 0,
       c.answerSource?.endOffset ?? 0,
+      c.textSource?.endOffset ?? 0,
       c.canvas?.source?.endOffset ?? 0,
       c.span?.end ?? 0,
       (c.offset ?? -1) + 1,
@@ -452,7 +457,7 @@ export function sourceEnd(sources: Partial<Source>[]): SourceEnd {
 // Drawing on a mark uses its original clipping. An attached preview can
 // instead include the entire drawing and its own sources.
 export function pictureSource(input: Mark | Clip) {
-  if ('kind' in input) return sourceEnd([input])
+  if ('kind' in input) return input.imageSource ?? sourceEnd([input])
   const { page, offset, endPage, endOffset, span, boxes } = input
   return sourceEnd([{ page, offset, endPage, endOffset, span, boxes }])
 }

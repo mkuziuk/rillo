@@ -348,14 +348,14 @@ export class SharedNote {
         this.mark.offset === mark.offset &&
         (mark.offset !== undefined || this.mark.page === mark.page)
       ) {
-        const { id, note, color, answerSource } = mark
+        const { id, note, color, textSource } = mark
         // Drain an erasure before checking the identifying ink. Replacing
         // the page for a private text edit would also reset drawing Undo.
         if (call?.canvasKey) await window.rillo.pauseTablet(this.id, true)
         try {
           this.mark = await window.rillo.changeTablet(
             this.id,
-            { type: 'text', id, note, color, answerSource },
+            { type: 'text', id, note, color, textSource },
             call,
           )
           this.drafts.delete(id)

@@ -166,9 +166,11 @@ describe('Full access note lookups', () => {
       const annotated = {
         ...copy,
         answerSource: { endPage: 4 },
+        textSource: { endPage: 6 },
         canvas: { ...canvas, source: { endPage: 5 } },
       }
       expect(pictureSource(annotated)).toEqual(sourceEnd([crop]))
+      expect(sourceEnd([markClip(annotated, 1)]).endPage).toBe(6)
       expect(pictureSource(markClip(annotated, 1)).endPage).toBe(5)
       const drawing = mark('mixed', { canvas: { ...canvas, source: sourceEnd([crop]) } })
       expect(withinLimit(markClip(drawing, 1), port, 2)).toBe(false)

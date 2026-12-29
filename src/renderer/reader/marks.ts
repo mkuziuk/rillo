@@ -1,5 +1,5 @@
 import type { Clip, HighlightColor, Mark } from '../../shared/model'
-import { sourceEnd } from '../../shared/model'
+import { pictureSource, sourceEnd } from '../../shared/model'
 import { sameClipping } from '../../shared/tablet'
 
 // Two notes can have identical text, ink and page coordinates.
@@ -40,9 +40,15 @@ export function markFromClip(
 }
 
 export function markClip(mark: Mark, page: number): Clip {
-  const { endPage, endOffset } = mark.answerSource || mark.canvas?.source ? sourceEnd([mark]) : mark
+  const { endPage, endOffset } =
+    mark.answerSource || mark.textSource || mark.canvas?.source ? sourceEnd([mark]) : mark
   return {
     markId: mark.id,
+    imageSource: mark.canvas
+      ? sourceEnd([{ ...mark, textSource: undefined }])
+      : mark.image
+        ? pictureSource(mark)
+        : undefined,
     citations: mark.citations,
     endPage,
     endOffset,

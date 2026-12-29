@@ -1,5 +1,5 @@
 import type { Book, Clip, Mark, Message, NoteCall, WritingTool } from '../../shared/model'
-import { isBookClip, pictureSource, replySource, sourceEnd } from '../../shared/model'
+import { isBookClip, replySource, sourceEnd } from '../../shared/model'
 import { sameClipping } from '../../shared/tablet'
 import { markClip, markFromClip } from '../reader/marks'
 import { chapterAt, type ReadingState } from '../reader/viewer'
@@ -72,9 +72,14 @@ export async function saveNote(
             throw new Error(
               'This reference has changed or is no longer available. Select it again.',
             )
+          // Use only the clipping as the new anchor. The source note's
+          // Markdown, canvas and answer citations stay with that note.
           clip = {
             ...attached,
             page,
+            endPage: source.endPage,
+            endOffset: source.endOffset,
+            citations: undefined,
             kind: source.image ? 'image' : 'text',
             text: source.quote,
             image: source.image,
@@ -103,28 +108,29 @@ export async function saveNote(
   // and artwork even when the current anchor covers the whole range.
   const sources = replySource(clips, turn)
   const added = sources.endOffset || (sources.endPage ?? 0) > 1 ? sources : undefined
-  if (!text && !mark.answerId) delete mark.answerSource
+  if (!text) delete mark.textSource
   else if (added && text !== previous?.note && (tool.text || tool.append))
-    mark.answerSource = sourceEnd([mark.answerSource ?? {}, added])
+    mark.textSource = sourceEnd([mark.textSource ?? {}, added])
   const movingClip = !tool.keepAnchor && previous?.image && previous.canvas
   if (tool.canvas || movingClip) {
-    const { applyCanvas, readCanvas } = await import('../canvas/document')
+    const { applyCanvas, pictureFrom, readCanvas } = await import('../canvas/document')
     const initial = previous ? await readCanvas(previous) : []
     signal.throwIfAborted()
-    // Older versions inserted the clipping as the first picture without
-    // retaining its source. Preserve that range before replacing the anchor.
-    const first = initial[0]
-    const background =
-      movingClip && first?.type === 'image' && !first.source
-        ? { ...first, source: pictureSource(previous) }
-        : undefined
-    if (tool.canvas || background)
-      mark.canvas = await applyCanvas(
-        tool.canvas ?? [],
-        background ? [background, ...initial.slice(1)] : initial,
-        clips,
-        added,
-      )
+    // Older versions didn't track the source of a clipping drawn on the
+    // canvas. Compare the saved picture with the clipping in canvas format
+    // so an unrelated file doesn't inherit the old page on a move.
+    let items = initial
+    if (movingClip && initial.some((i) => i.type === 'image' && !i.source)) {
+      const picture = await pictureFrom(previous, { x: 0, y: 0 })
+      for (const [index, item] of initial.entries()) {
+        if (item.type !== 'image' || item.source) continue
+        if (item.src !== picture.src && item.src !== previous.image) continue
+        if (items === initial) items = initial.slice()
+        items[index] = { ...item, source: picture.source }
+      }
+    }
+    if (tool.canvas || items !== initial)
+      mark.canvas = await applyCanvas(tool.canvas ?? [], items, clips, added)
   }
   if (!text.trim() && !mark.canvas) throw new Error('Provide the note text or a drawing.')
   if (mark.canvas && !mark.image) mark.type = 'note'

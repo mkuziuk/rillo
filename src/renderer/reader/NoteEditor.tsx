@@ -282,7 +282,7 @@ export function NoteEditor({
       ...initial,
       ...location,
       note: text,
-      answerSource: text || initial.answerId ? initial.answerSource : undefined,
+      textSource: text ? initial.textSource : undefined,
       canvas,
       color,
       type: initial.image ? 'clip' : text || canvas ? 'note' : 'highlight',

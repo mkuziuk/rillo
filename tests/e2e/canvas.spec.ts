@@ -1097,7 +1097,7 @@ test('Full access reads and edits an existing handwritten solution without an at
   await r.restart()
   await r.open(book.title)
   const marks = await r.marks(book.id)
-  expect(marks).toEqual([{ ...original, note: '1. $x=2$\n2. $y=3$', answerSource: { endPage: 2 } }])
+  expect(marks).toEqual([{ ...original, note: '1. $x=2$\n2. $y=3$', textSource: { endPage: 2 } }])
   expect(await art(r, marks[0])).toEqual(ink)
   await r.button('Note saved · p. 2').click()
   await expect(r.page.locator('.note-reading .katex')).toHaveCount(2)
@@ -1176,7 +1176,7 @@ for (const answer of ['Use the blue drawing on page 1', '@note2'])
             ? {
                 ...m,
                 note: '1. $x=2$\n2. $y=3$',
-                ...(answer === '@note2' && { answerSource: { endPage: 2 } }),
+                ...(answer === '@note2' && { textSource: { endPage: 2 } }),
               }
             : m,
         ),

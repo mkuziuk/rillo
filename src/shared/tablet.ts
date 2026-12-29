@@ -67,7 +67,7 @@ export type TabletHandoff = {
 }
 
 export type TabletChange =
-  | ({ type: 'text' } & Pick<Mark, 'id' | 'note' | 'color' | 'answerSource'>)
+  | ({ type: 'text' } & Pick<Mark, 'id' | 'note' | 'color' | 'textSource'>)
   | ({ type: 'handoff' } & TabletHandoff)
   | {
       type: 'revise'
