@@ -449,6 +449,14 @@ export function sourceEnd(sources: Partial<Source>[]): SourceEnd {
   return { endPage: endPage || undefined, endOffset: endOffset || undefined }
 }
 
+// Drawing on a mark uses its original clipping. An attached preview can
+// instead include the entire drawing and its own sources.
+export function pictureSource(input: Mark | Clip) {
+  if ('kind' in input) return sourceEnd([input])
+  const { page, offset, endPage, endOffset, span, boxes } = input
+  return sourceEnd([{ page, offset, endPage, endOffset, span, boxes }])
+}
+
 // A reply can be saved as a new note or written directly into an existing one.
 export function replySource(
   clips: Clip[] = [],

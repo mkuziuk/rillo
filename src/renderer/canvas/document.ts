@@ -12,7 +12,14 @@ import {
   type Point,
 } from '../../shared/canvas'
 import { scaleRange, transformItems } from '../../shared/canvasTransform'
-import { isBookClip, sourceEnd, type Clip, type Mark, type SourceEnd } from '../../shared/model'
+import {
+  isBookClip,
+  pictureSource,
+  sourceEnd,
+  type Clip,
+  type Mark,
+  type SourceEnd,
+} from '../../shared/model'
 import { loadImage } from '../books/media'
 import { boxFor, extent, moveBy, rounded } from './geometry'
 import { darkPaper, paint, type Pictures } from './paint'
@@ -118,7 +125,7 @@ export async function pictureFrom(
     type: 'image',
     ...(!(input instanceof File) &&
       (!('kind' in input) || isBookClip(input)) && {
-        source: sourceEnd([input]),
+        source: pictureSource(input),
       }),
     src,
     width: rounded(displayWidth),

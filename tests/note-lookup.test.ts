@@ -15,7 +15,7 @@ import * as canvasDocument from '../src/renderer/canvas/document'
 import * as geometry from '../src/renderer/canvas/geometry'
 import type { BookPages } from '../src/renderer/reader/viewer'
 import type { Mark, NoteLookup } from '../src/shared/model'
-import { sourceEnd } from '../src/shared/model'
+import { pictureSource, sourceEnd } from '../src/shared/model'
 import type { CanvasItem } from '../src/shared/canvas'
 
 const mark = (id: string, changes: Partial<Mark> = {}): Mark => ({
@@ -163,6 +163,13 @@ describe('Full access note lookups', () => {
       const crop = { ...markClip(saved, 1), markId: undefined, kind: 'area' as const }
       const copy = markFromClip('book', crop, 'blue', 'Detail')
       expect(withinLimit(markClip(copy, 1), port, 2)).toBe(false)
+      const annotated = {
+        ...copy,
+        answerSource: { endPage: 4 },
+        canvas: { ...canvas, source: { endPage: 5 } },
+      }
+      expect(pictureSource(annotated)).toEqual(sourceEnd([crop]))
+      expect(pictureSource(markClip(annotated, 1)).endPage).toBe(5)
       const drawing = mark('mixed', { canvas: { ...canvas, source: sourceEnd([crop]) } })
       expect(withinLimit(markClip(drawing, 1), port, 2)).toBe(false)
       expect((await access([drawing]).list()).notes).toEqual([])

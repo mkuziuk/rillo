@@ -1,5 +1,5 @@
 import type { Book, Clip, Mark, Message, NoteCall, WritingTool } from '../../shared/model'
-import { isBookClip, replySource, sourceEnd } from '../../shared/model'
+import { isBookClip, pictureSource, replySource, sourceEnd } from '../../shared/model'
 import { sameClipping } from '../../shared/tablet'
 import { markClip, markFromClip } from '../reader/marks'
 import { chapterAt, type ReadingState } from '../reader/viewer'
@@ -116,7 +116,7 @@ export async function saveNote(
     const first = initial[0]
     const background =
       movingClip && first?.type === 'image' && !first.source
-        ? { ...first, source: sourceEnd([previous]) }
+        ? { ...first, source: pictureSource(previous) }
         : undefined
     if (tool.canvas || background)
       mark.canvas = await applyCanvas(
