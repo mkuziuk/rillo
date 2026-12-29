@@ -194,12 +194,23 @@ test('asks which note to edit, then updates only the chosen Markdown note from a
   await r.ask('Save a page note')
   const before = await r.marks(book.id)
   expect(before).toHaveLength(2)
+  await r.ask('Recolor my note')
+  expect((await r.audit()).at(-1)).toMatchObject({
+    success: false,
+    text: expect.stringContaining('Several notes'),
+  })
+  expect(await r.marks(book.id)).toEqual(before)
   await r.button('New chat').click()
   await r.ask('Add both solutions to my note')
   const audit = await r.audit()
-  expect(audit.at(-3).savedNotes).toEqual([])
-  expect(JSON.parse(audit.at(-2).text).notes).toHaveLength(2)
-  expect(audit.at(-1)).toMatchObject({ success: false })
+  expect(audit.at(-5).asksWhichNote).toBe(true)
+  expect(audit.at(-4).savedNotes).toEqual([])
+  expect(JSON.parse(audit.at(-3).text).notes).toHaveLength(2)
+  expect(audit.at(-2).success).toBe(true)
+  expect(audit.at(-1)).toMatchObject({
+    success: false,
+    text: expect.stringContaining('Several notes'),
+  })
   await expect(r.page.locator('.chat-answer').last()).toContainText('Which note should I edit?')
   expect(await r.marks(book.id)).toEqual(before)
   await r.ask('Correct the note at the start')

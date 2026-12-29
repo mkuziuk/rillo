@@ -1031,7 +1031,7 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
             initial={editor.mark}
             initialMode={editor.mode}
             existing={annotations.marks.some((m) => m.id === editor.mark.id)}
-            onSave={(mark, expected) => tablet.save(mark, expected, editor.mark)}
+            onSave={tablet.save}
             sharedId={tablet.mark}
             writeOnTablet={writeOnTablet}
             onRemove={() => void annotations.remove(editor.mark)}

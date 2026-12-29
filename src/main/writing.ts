@@ -163,14 +163,33 @@ export function noteRequest(
   if (update && !note) throw new Error('Choose one note by number. If unclear, ask the reader.')
   if (!update && args.note !== undefined)
     throw new Error('Use update_note to edit an existing note.')
-  const { text, append, quote, occurrence, color, page: requestedPage = ask.current.page } = args
+  const {
+    text,
+    append,
+    find,
+    quote,
+    occurrence,
+    color,
+    page: requestedPage = ask.current.page,
+  } = args
   if (append !== undefined && (!update || text !== undefined))
     throw new Error('Use append only in update_note, without text.')
+  if (
+    find !== undefined &&
+    (!update ||
+      typeof text !== 'string' ||
+      typeof find !== 'string' ||
+      !find.trim() ||
+      find.length > 30000)
+  )
+    throw new Error(
+      'Use find with replacement text and a unique excerpt of up to 30,000 characters.',
+    )
   const content = append === undefined ? text : append
   if (
     !ask.fullAccess ||
     (((!update && args.canvas === undefined) || content !== undefined) &&
-      (typeof content !== 'string' || !content.trim() || content.length > 30000))
+      (typeof content !== 'string' || (!content.trim() && !find) || content.length > 30000))
   )
     throw new Error('Use an accessible page and a canvas or note of 1 to 30,000 characters.')
   const canvas =
@@ -234,6 +253,7 @@ export function noteRequest(
     page,
     ...(typeof text === 'string' && { text }),
     ...(typeof append === 'string' && { append }),
+    ...(typeof find === 'string' && { find }),
     ...(note && { note }),
     ...(canvas && { canvas }),
     ...(keepAnchor && { keepAnchor: true }),

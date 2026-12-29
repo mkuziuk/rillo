@@ -17,7 +17,7 @@ const solutions = '1. $x=2$\n2. $y=3$'
 const noteEdits = new Map([
   ['Add both solutions to my handwritten note', { append: solutions }],
   ['Add both solutions to my note', { append: solutions }],
-  ['Correct the note at the start', { text: 'At the start of **spring**' }],
+  ['Correct the note at the start', { find: 'start', text: 'start of **spring**' }],
   [
     'Label the disk and add both solutions',
     {
@@ -111,6 +111,7 @@ createInterface({ input: process.stdin })
         shell: process.argv.includes('features.shell_tool=true'),
         turnsOffShell: process.argv.includes('features.shell_tool=false'),
         methods: p.dynamicTools.map((t) => t.name),
+        asksWhichNote: p.developerInstructions?.includes('ask the reader which one to edit'),
         areaTools: p.dynamicTools
           .filter(
             (t) => t.inputSchema?.properties?.area?.required?.join() === 'left,top,right,bottom',
@@ -452,10 +453,8 @@ $$\underbrace{a_1 + a_2 + a_3 + a_4 + a_5 + a_6 + a_7 + a_8 + a_9 + a_{10} + a_{
         if (result.success && text.startsWith('{')) {
           const { notes } = JSON.parse(text)
           if (!notes.length) return finish('No note found.')
-          const note = notes[0].number
-          // Try an unsafe shortcut on ambiguous results. Rillo must decline it.
-          if (notes.length > 1) return tool('update_note', { note, ...noteEdits.get(question) })
-          return tool('read_note', { note })
+          // Even inspecting the first candidate does not resolve an ambiguous request.
+          return tool('read_note', { note: notes[0].number })
         }
         if (result.success && text.startsWith('[p.'))
           return tool('update_note', {

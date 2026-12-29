@@ -645,9 +645,9 @@ function installHandlers() {
       },
       getMarks: async (id) => storage.marks(id),
       getCanvas: async (book, mark, key) => storage.canvas(book, mark, key),
-      putMark: async (mark, expected) => {
+      putMark: async (mark, expected, original) => {
         tablet?.checkWriter(mark.id)
-        storage.putMark(mark, expected)
+        storage.putMark(mark, expected, original)
       },
       removeMark: async (id) => {
         tablet?.checkWriter(id)

@@ -367,7 +367,7 @@ export function useChat(
             },
           }
           if (tool.name === 'list_notes' || tool.name === 'read_note') {
-            const result = consultNotes(tool, {
+            const result = await consultNotes(tool, {
               ...access,
               images,
               record: (entry) => turn.lookups.push(entry),
@@ -617,10 +617,15 @@ export function useChat(
             })
             .slice(0, 12)
         : undefined
+      const attached = notes?.filter(({ mark }) => clips.some((clip) => clip.markId === mark.id))
+      const selected = attached?.length === 1 ? attached[0].mark : undefined
       turn.notes = notes?.map(({ mark }) => ({
         id: mark.id,
         original: mark,
-        nextOffset: mark.note.length > 900 ? 0 : undefined,
+        attached: mark === selected,
+        ambiguous: notes.length > 1 && mark !== selected,
+        nextOffset:
+          mark.note.length > 900 || (mark.canvas?.description.length ?? 0) > 3200 ? 0 : undefined,
       }))
       const request: Ask = {
         notes: notes?.map(({ mark, page }) => ({

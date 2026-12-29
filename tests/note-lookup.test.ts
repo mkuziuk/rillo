@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { noteLookup } from '../src/main/codex'
-import { consultNotes, noteForUpdate } from '../src/renderer/chat/notes'
+import { consultNotes, noteForUpdate, noteText } from '../src/renderer/chat/notes'
 import type { BookPages } from '../src/renderer/reader/viewer'
 import type { Mark, NoteLookup } from '../src/shared/model'
+import type { CanvasItem } from '../src/shared/canvas'
 
 const mark = (id: string, changes: Partial<Mark> = {}): Mark => ({
   id,
@@ -38,7 +39,7 @@ function access(marks: Mark[], ids: string[] = []) {
     consultNotes(noteLookup(name, args, 'grant', ctx.last)!, ctx)
   return {
     ctx,
-    list: (args = {}) => JSON.parse(lookup('list_notes', args).text),
+    list: async (args = {}) => JSON.parse((await lookup('list_notes', args)).text),
     read: (note: number, offset = 0) => lookup('read_note', { note, offset }),
     update: (note: number, canvas = false) =>
       noteForUpdate(ctx, { note, canvas: canvas ? [] : undefined }),
@@ -46,6 +47,15 @@ function access(marks: Mark[], ids: string[] = []) {
 }
 
 describe('Full access note lookups', () => {
+  it('can correct a unique passage after an append exceeds the whole-text limit', () => {
+    const before = 'a'.repeat(29996)
+    const note = noteText(before, { append: 'x=2' })
+    expect(note.length).toBe(30001)
+    expect(noteText(note, { find: 'x=2', text: '$x=4$' })).toBe(before + '\n\n$x=4$')
+    for (const find of ['missing', 'aa'])
+      expect(() => noteText(note, { find, text: 'x' })).toThrow('exactly once')
+  })
+
   it('rejects invalid numbers, page limits, filters and continuation offsets', () => {
     const list = (args: object) => noteLookup('list_notes', { ...args }, 'grant', 2)
     const read = (args: object) => noteLookup('read_note', { ...args }, 'grant', 2)
@@ -70,7 +80,7 @@ describe('Full access note lookups', () => {
     })
   })
 
-  it('checks the book and both ends of a note in the question’s layout on list and read', () => {
+  it('checks the book and both ends of a note in the question’s layout on list and read', async () => {
     const marks = [
       mark('other', { bookId: 'other' }),
       mark('later', { page: 3 }),
@@ -83,30 +93,39 @@ describe('Full access note lookups', () => {
       mark('visible', { page: 8, offset: 190, span: { start: 190, end: 200 } }),
     ]
     const { ctx, list, read } = access(marks)
-    expect(list().notes).toMatchObject([{ number: 1, page: 2, text: 'Solution visible' }])
+    expect((await list()).notes).toMatchObject([{ number: 1, page: 2, text: 'Solution visible' }])
     expect(ctx.record).toHaveBeenCalledWith(
       expect.objectContaining({ locations: [{ page: 2, offset: 190 }] }),
     )
-    expect(read(1).text).toContain('Solution visible')
-    expect(read(2).error).toBe(true)
+    expect((await read(1)).text).toContain('Solution visible')
+    expect((await read(2)).error).toBe(true)
     ctx.marks = [mark('visible', { page: 3, canvas })]
-    expect(read(1)).toMatchObject({ error: true })
+    expect(await read(1)).toMatchObject({ error: true })
     ctx.marks = [mark('visible', { bookId: 'other', canvas })]
-    expect(read(1).error).toBe(true)
+    expect((await read(1)).error).toBe(true)
     ctx.marks = []
-    expect(read(1).error).toBe(true)
+    expect((await read(1)).error).toBe(true)
   })
 
-  it('resolves edits only to supplied or inspected notes, even if a tablet reorders them', () => {
+  it('does not treat reading two identical notes as choosing one', async () => {
+    const { list, read, update } = access(['a', 'b'].map((id) => mark(id, { note: 'Lecture 3' })))
+    await list({ page: 1, query: 'Lecture 3' })
+    for (const n of [1, 2]) expect((await read(n)).text).toContain('Lecture 3')
+    for (const n of [1, 2]) expect(() => update(n)).toThrow('ask the reader')
+  })
+
+  it('resolves edits only to supplied or inspected notes, even if a tablet reorders them', async () => {
     const saved = mark('previous')
     const drawing = mark('drawing', { canvas })
     const { ctx, list, read, update } = access([drawing, mark('other'), saved], [saved.id])
     expect(update(1)).toBe(saved)
-    expect(list().notes.map((n: { number: number }) => n.number)).toEqual([2, 3, 1])
+    expect((await list()).notes.map((n: { number: number }) => n.number)).toEqual([2, 3, 1])
     expect(() => update(2)).toThrow('read_note')
-    expect(read(2, 999).error).toBe(true)
+    expect((await read(2, 999)).error).toBe(true)
     expect(() => update(2)).toThrow('read_note')
-    read(2)
+    await read(2)
+    expect(() => update(2)).toThrow('ask the reader')
+    await list({ query: 'Solution drawing' })
     ctx.marks.reverse()
     expect(update(2, true)).toBe(drawing)
     expect(() => update(3)).toThrow('read_note')
@@ -114,7 +133,7 @@ describe('Full access note lookups', () => {
     ctx.marks = [{ ...drawing, canvas: { ...canvas, key: 'new-ink' } }]
     expect(() => update(2, true)).toThrow('changed')
     expect(update(2)?.canvas?.key).toBe('new-ink')
-    read(2)
+    await read(2)
     expect(update(2, true)).toBe(ctx.marks[0])
     ctx.marks = [{ ...drawing, note: 'New text' }]
     expect(() => update(2)).toThrow('changed')
@@ -126,64 +145,86 @@ describe('Full access note lookups', () => {
     expect(() => update(2)).toThrow('no longer available')
   })
 
-  it('paginates beyond the prompt, keeps saved numbers and never uses a mark ID as a handle', () => {
+  it('paginates beyond the prompt, keeps saved numbers and never uses a mark ID as a handle', async () => {
     const marks = Array.from({ length: 42 }, (_, i) =>
       mark('local-' + i, { page: (i % 2) + 1, note: 'Step ' + i }),
     )
     const { ctx, list, read } = access(marks, [marks[41].id])
-    const first = list({ page: 2 })
+    const first = await list({ page: 2 })
     expect(first.notes).toHaveLength(20)
     expect(first.nextOffset).toBe(20)
     expect(JSON.stringify(first)).not.toContain('local-')
-    const last = list({ page: 2, offset: first.nextOffset })
+    const last = await list({ page: 2, offset: first.nextOffset })
     expect(last.nextOffset).toBeUndefined()
     expect(last.notes).toMatchObject([{ number: 1, text: 'Step 41' }])
     ctx.marks.reverse()
-    expect(list({ query: 'step 17' }).notes).toMatchObject([{ number: 10, page: 2 }])
-    expect(read(10).text).toContain('Step 17')
-    expect(read(1).text).toContain('Step 41')
+    expect((await list({ query: 'step 17' })).notes).toMatchObject([{ number: 10, page: 2 }])
+    expect((await read(10)).text).toContain('Step 17')
+    expect((await read(1)).text).toContain('Step 41')
   })
 
-  it('finds text beyond the summary and continues long Markdown within the tool response limit', () => {
+  it('finds text beyond the summary and continues long Markdown within the tool response limit', async () => {
     const note = 'a'.repeat(24500) + 'ОТВЕТ $E=mc^2$'
     const { ctx, list, read } = access([mark('one', { note })])
-    const { notes } = list({ query: 'ответ' })
+    const { notes } = await list({ query: 'ответ' })
     expect(notes).toHaveLength(1)
     expect(notes[0].text).not.toContain('ОТВЕТ')
-    const first = read(notes[0].number)
+    const first = await read(notes[0].number)
     expect(first.text.length).toBeLessThan(26000)
     const offset = Number(first.text.match(/nextOffset (\d+)/)?.[1])
     const replace = () => noteForUpdate(ctx, { note: 1, text: 'Replacement' })
-    read(1, offset + 1)
+    await read(1, offset + 1)
     expect(replace).toThrow('offset 24000')
     expect(noteForUpdate(ctx, { note: 1 })?.note).toBe(note)
-    expect(read(1, offset).text).toContain('ОТВЕТ $E=mc^2$')
+    expect((await read(1, offset)).text).toContain('ОТВЕТ $E=mc^2$')
     expect(replace()?.note).toBe(note)
-    expect(read(1, 50000).error).toBe(true)
+    expect((await read(1, 50000)).error).toBe(true)
   })
 
-  it('keeps escaped summaries intact across result pages', () => {
+  it('keeps escaped summaries intact across result pages', async () => {
     const note = '\u0001'.repeat(240)
     const { list } = access(Array.from({ length: 20 }, (_, i) => mark(String(i), { note })))
-    const first = list()
+    const first = await list()
     expect(JSON.stringify(first).length).toBeLessThan(26000)
     expect(first.nextOffset).toBe(first.notes.length)
-    expect(list({ offset: first.nextOffset }).notes.length + first.notes.length).toBe(20)
+    expect((await list({ offset: first.nextOffset })).notes.length + first.notes.length).toBe(20)
   })
 
-  it('shares the saved preview only on read and gives text-only models a description', () => {
+  it('reads past the saved canvas summary before changing a late item', async () => {
+    const items: CanvasItem[] = Array.from({ length: 700 }, (_, i) => ({
+      type: 'pen',
+      points: [50, i, 80, i + 1],
+      size: 3.2,
+      color: 'ink',
+    }))
+    items.push({ type: 'arrow', points: [1, 1, 7, 9], size: 3, color: 'ink' })
+    const { ctx, list, read } = access([
+      mark('ink', {
+        canvas: { ...canvas, description: 'x'.repeat(12000), items },
+      }),
+    ])
+    await list()
+    const first = await read(1)
+    expect(first.text).toContain('nextOffset 24000')
+    const edit = () => noteForUpdate(ctx, { note: 1, canvas: [{ type: 'remove', item: 701 }] })
+    expect(edit).toThrow('offset 24000')
+    expect((await read(1, 24000)).text).toContain('#701 arrow')
+    expect(edit()).toBe(ctx.marks[0])
+  })
+
+  it('shares the saved preview only on read and gives text-only models a description', async () => {
     const { ctx, list, read } = access([
       mark('not-shared', { note: '', quote: 'Exercise 2.1', canvas }),
     ])
-    const found = list({ query: 'exercise' })
+    const found = await list({ query: 'exercise' })
     expect(found.notes).toMatchObject([{ canvas: 'Drawing', quote: 'Exercise 2.1' }])
     expect(JSON.stringify(found)).not.toMatch(/local-revision|not-shared|base64|#1 pen/)
-    expect(read(1)).toMatchObject({
+    expect(await read(1)).toMatchObject({
       image: canvas.preview,
       text: expect.stringContaining('#1 pen'),
     })
     ctx.images = false
-    const text = read(1)
+    const text = await read(1)
     expect(text.image).toBeUndefined()
     expect(text.text).toContain('image-capable model')
     expect(text.text).toContain('violet')

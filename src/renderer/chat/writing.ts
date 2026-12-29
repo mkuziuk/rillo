@@ -3,7 +3,7 @@ import { isBookClip } from '../../shared/model'
 import { markFromClip } from '../reader/marks'
 import { chapterAt, type ReadingState } from '../reader/viewer'
 import type { AppState } from '../state'
-import { noteForUpdate, type NoteAccess } from './notes'
+import { noteForUpdate, noteText, type NoteAccess } from './notes'
 
 export type PutNote = (
   mark: Mark,
@@ -29,9 +29,7 @@ export async function saveNote(
   if (!opened || opened.id !== access.bookId) throw new Error('The book has closed.')
   const { marks, port } = access
   const previous = noteForUpdate(access, tool)
-  const text = tool.append
-    ? [previous?.note, tool.append].filter(Boolean).join('\n\n')
-    : (tool.text ?? previous?.note ?? '')
+  const text = noteText(previous?.note ?? '', tool)
   const color = tool.color ?? previous?.color ?? settings.highlightColor
   let mark: Mark
   if (tool.keepAnchor && previous) mark = { ...previous, note: text, color }
@@ -95,15 +93,11 @@ export async function saveNote(
   // Rendering a canvas or locating an anchor can take time. Don't publish
   // a stale copy, or let two concurrent writes use the same read.
   if (previous && tool.note) {
-    const target = access.notes[tool.note - 1]
-    if (!target.original || !access.marks.includes(previous))
+    if (noteForUpdate(access, tool) !== previous)
       throw new Error('The note changed. Use read_note again before editing it.')
-    target.original = undefined
+    access.notes[tool.note - 1].original = undefined
   }
-  // Text and color edits can merge with ink arriving from a paired tablet.
-  // Moves and drawing replacements must still check the canvas revision.
-  const original = tool.keepAnchor && !tool.canvas ? previous : undefined
-  if (!(await put(mark, previous?.canvas?.key ?? null, original)))
+  if (!(await put(mark, previous?.canvas?.key ?? null, previous)))
     throw new Error('Rillo could not save the note.')
   return mark
 }

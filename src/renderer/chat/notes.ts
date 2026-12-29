@@ -19,7 +19,14 @@ export function notePage(mark: Mark, bookId: string, port: BookPages, last: numb
 
 // A number belongs to one question. Listing assigns a stable ID, but only
 // a note supplied in the prompt or inspected with read_note has a snapshot.
-export type TurnNote = { id: string; original?: Mark; nextOffset?: number }
+export type TurnNote = {
+  id: string
+  original?: Mark
+  nextOffset?: number
+  description?: string
+  attached?: boolean
+  ambiguous?: boolean
+}
 export type NoteAccess = {
   bookId: string
   marks: Mark[]
@@ -28,25 +35,45 @@ export type NoteAccess = {
   last: number
 }
 
+type NoteEdit = Extract<WritingTool, { name: 'add_note' }>
+
+export function noteText(
+  previous: string,
+  { text, append, find }: Pick<NoteEdit, 'text' | 'append' | 'find'>,
+) {
+  if (append) return previous ? previous + '\n\n' + append : append
+  if (!find) return text ?? previous
+  const start = previous.indexOf(find)
+  if (text === undefined || start < 0 || start !== previous.lastIndexOf(find))
+    throw new Error('Use find with an excerpt that matches the note exactly once.')
+  return previous.slice(0, start) + text + previous.slice(start + find.length)
+}
+
 export function noteForUpdate(
   ctx: NoteAccess,
-  tool: Pick<Extract<WritingTool, { name: 'add_note' }>, 'note' | 'canvas' | 'text'>,
+  tool: Pick<NoteEdit, 'note' | 'canvas' | 'text' | 'find'>,
 ) {
   if (tool.note === undefined) return
   const target = ctx.notes[tool.note - 1]
   const original = target?.original
-  if (!original)
-    throw new Error('Use read_note first. If several notes match, ask the reader which to edit.')
+  if (!original) throw new Error('Use read_note on a result from list_notes first.')
+  if (target.ambiguous)
+    throw new Error(
+      'Several notes matched. If the request is unclear, ask the reader which to edit. Otherwise narrow list_notes by page or query.',
+    )
   const mark = ctx.marks.find((m) => m.id === original.id)
   if (!mark || !notePage(mark, ctx.bookId, ctx.port, ctx.last))
     throw new Error('This note is no longer available.')
   if (!sameNote(mark, original) || (tool.canvas && mark.canvas?.key !== original.canvas?.key))
     throw new Error('The note changed. Use read_note again before editing it.')
-  if (tool.text !== undefined && target.nextOffset !== undefined)
+  const changesItem = tool.canvas?.some(
+    (edit) => edit.item !== undefined || edit.type === 'transform',
+  )
+  if (((tool.text !== undefined && !tool.find) || changesItem) && target.nextOffset !== undefined)
     throw new Error(
       'Read the rest with read_note at offset ' +
         target.nextOffset +
-        ' before replacing text, or use append.',
+        ' before replacing text or existing canvas items.',
     )
   return mark
 }
@@ -57,7 +84,7 @@ type Lookup = NoteAccess & {
 }
 
 // Keep numbers stable across filtered lists, even if a tablet reorders the marks.
-export function consultNotes(tool: NoteLookup, ctx: Lookup): ToolResult {
+export async function consultNotes(tool: NoteLookup, ctx: Lookup): Promise<ToolResult> {
   const { bookId, marks, port, last, images } = ctx
   const { offset } = tool
   if (tool.name === 'read_note') {
@@ -65,13 +92,25 @@ export function consultNotes(tool: NoteLookup, ctx: Lookup): ToolResult {
     const mark = marks.find((m) => m.id === target?.id)
     const page = mark && notePage(mark, bookId, port, last)
     if (!mark || !page) return { text: 'Choose a current note from list_notes.', error: true }
-    const clip = markClip(mark, page)
+    // The stored preview describes only the first 12,000 characters. Recover
+    // the remaining item numbers from the editable vectors for this read.
+    let description: string | undefined
+    if (mark.canvas?.description.length === 12000) {
+      const { describeCanvas, readCanvas } = await import('../canvas/document')
+      description = target.original === mark ? target.description : undefined
+      description ??= describeCanvas(await readCanvas(mark))
+    }
+    const clip = markClip(
+      description && mark.canvas ? { ...mark, canvas: { ...mark.canvas, description } } : mark,
+      page,
+    )
     if (offset > clip.text.length) return { text: 'Invalid note offset.', error: true }
     const image = images && !offset ? clip.image : undefined
     const end = offset + 24000
     // A summary or a skipped chunk must never authorize replacing unseen Markdown.
     if (!offset || (target.original === mark && offset === target.nextOffset)) {
       target.original = mark
+      target.description = description
       target.nextOffset = end < clip.text.length ? end : undefined
     }
     const more = end < clip.text.length ? ' · nextOffset ' + end : ''
@@ -122,6 +161,13 @@ export function consultNotes(tool: NoteLookup, ctx: Lookup): ToolResult {
     const number = index < 0 ? ctx.notes.push({ id: mark.id }) : index + 1
     notes.push({ number, ...summary })
     if (!locations.has(page)) locations.set(page, { page, offset: mark.offset })
+  }
+  // Reading is not a selection. A filtered search can resolve a broad one,
+  // but a single result on the last page of a list is still ambiguous.
+  for (const { number } of notes) {
+    const target = ctx.notes[number - 1]
+    target.ambiguous =
+      !target.attached && (notes.length > 1 || offset > 0 || nextOffset !== undefined)
   }
   ctx.record({ kind: 'search', query: tool.query, locations: [...locations.values()] })
   return { text: JSON.stringify({ notes, nextOffset }) }

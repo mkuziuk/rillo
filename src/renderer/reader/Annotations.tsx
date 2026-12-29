@@ -52,9 +52,13 @@ export function useMarks(book: Book) {
       return mark ? [mark, ...rest] : rest
     })
   }
-  const put = async (mark: Mark, expectedCanvas?: string | null) => {
+  const put = async (mark: Mark, expectedCanvas?: string | null, original?: Mark) => {
     try {
-      await window.rillo.putMark(mark, expectedCanvas)
+      await window.rillo.putMark(
+        mark,
+        expectedCanvas,
+        original && { ...original, canvas: undefined },
+      )
       if (mark.canvas?.items) mark = { ...mark, canvas: { ...mark.canvas, items: undefined } }
       reflect(mark.id, mark)
       return true
@@ -189,7 +193,12 @@ export function SelectionMenu({
   function save(color: HighlightColor) {
     configure({ highlightColor: color })
     if (recolorShared) recolorShared(color)
-    else void annotations.put(mark ? { ...mark, color } : annotations.create(clip, color))
+    else
+      void annotations.put(
+        mark ? { ...mark, color } : annotations.create(clip, color),
+        undefined,
+        mark,
+      )
     close()
   }
   if (footnote)

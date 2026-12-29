@@ -68,7 +68,7 @@ function SwitchCanvas({ session, compact = false }: { session: SharedNote; compa
 export function useTablet(
   book: BookCanvases & {
     readText: (mark: Mark) => void
-    put: (mark: Mark, expected?: string | null) => Promise<boolean>
+    put: (mark: Mark, expected?: string | null, original?: Mark) => Promise<boolean>
   },
 ) {
   const { alert, error, opened, update } = useApp()
@@ -187,7 +187,8 @@ export function useTablet(
   }
   async function save(mark: Mark, expected?: string | null, original?: Mark) {
     const current = live.current
-    if (!current || current.mark.id !== mark.id) return callbacks.current.book.put(mark, expected)
+    if (!current || current.mark.id !== mark.id)
+      return callbacks.current.book.put(mark, expected, original)
     try {
       await current.revise(mark, expected ?? null, original)
       return true

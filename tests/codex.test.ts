@@ -367,6 +367,9 @@ describe('anchored Rillo notes', () => {
       { note: 'one', text: 'bad' },
       { note: 1, append: ' ' },
       { note: 1, append: 'more', text: 'replacement' },
+      { note: 1, find: 'wrong', append: 'more' },
+      { note: 1, find: ' ', text: 'replacement' },
+      { note: 1, find: 1, text: 'replacement' },
       { note: 1 },
       { note: 1, occurrence: 2 },
       { note: 1, color: 'orange' },
@@ -378,6 +381,13 @@ describe('anchored Rillo notes', () => {
     }
     expect(() => noteRequest({ note: 1, append: 'more' }, ask, 3, true)).toThrow()
     expect(() => noteRequest({ append: 'more' }, signed, 3)).toThrow()
+    expect(() => noteRequest({ find: 'old', text: 'new' }, signed, 3)).toThrow()
+    expect(noteRequest({ note: 1, find: 'old', text: 'new' }, signed, 3, true)).toMatchObject({
+      note: 1,
+      find: 'old',
+      text: 'new',
+      keepAnchor: true,
+    })
     expect(() =>
       noteRequest(
         { text: 'New', reference: 1 },

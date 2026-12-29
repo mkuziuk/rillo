@@ -30,6 +30,34 @@ async function add() {
 }
 
 describe('library storage', () => {
+  it('rejects overlapping edits and stale editor drafts even when the ink revision is unchanged', async () => {
+    const { id: bookId } = await add()
+    const original: Mark = {
+      bookId,
+      id: 'lecture',
+      type: 'note',
+      page: 1,
+      chapter: '',
+      quote: '',
+      color: 'blue',
+      note: 'Lecture 3',
+      created: 1,
+    }
+    db.putMark(original)
+    const saved = { ...original, note: 'Lecture 3\n\nx=2' }
+    db.putMark(saved, null, original)
+    // Both clients read the same version before the renderer had reflected the first save.
+    expect(() => db.putMark({ ...original, note: 'Lecture 3\n\ny=3' }, null, original)).toThrow(
+      'changed',
+    )
+    expect(db.marks(bookId)).toEqual([saved])
+    db.putMark({ ...saved, quote: 'Water' }, null, saved)
+    expect(() => db.putMark(original, null, saved)).toThrow('changed')
+    db.removeMark(original.id)
+    expect(() => db.putMark(saved, null, saved)).toThrow('removed')
+    expect(db.marks(bookId)).toEqual([])
+  })
+
   it('stores canvas objects separately, protects newer saves and removes them with the note', async () => {
     const { id: bookId } = await add()
     const mark: Mark = {
@@ -57,6 +85,7 @@ describe('library storage', () => {
     expect(listed.canvas?.preview).toBe(mark.canvas?.preview)
     expect(listed.canvas?.items).toBeUndefined()
     db.putMark({ ...listed, color: 'purple' })
+    expect(() => db.putMark(mark, 'version1', listed)).toThrow('changed')
     expect(db.canvas(bookId, mark.id, 'version1')).toEqual(mark.canvas?.items)
     expect(() => db.canvas(bookId, mark.id, 'other')).toThrow()
     expect(() => db.putMark({ ...mark, canvas: undefined }, null)).toThrow('changed')

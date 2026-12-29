@@ -96,7 +96,7 @@ export interface Rillo {
   exportNotes(id: string, markdown: string, kind?: 'notes' | 'chat'): Promise<boolean>
   getMarks(id: string): Promise<Mark[]>
   getCanvas(book: string, mark: string, key: string): Promise<CanvasItem[]>
-  putMark(mark: Mark, expectedCanvas?: string | null): Promise<void>
+  putMark(mark: Mark, expectedCanvas?: string | null, original?: Mark): Promise<void>
   removeMark(id: string): Promise<void>
   startTablet(address?: string): Promise<TabletInvitation>
   allowTablet(id: string, code: string, target: TabletHandoff): Promise<Mark>

@@ -410,6 +410,7 @@ export type WritingTool =
       color?: HighlightColor
       note?: number
       append?: string
+      find?: string
       keepAnchor?: boolean
       canvas?: CanvasEdit[]
     }

@@ -6,7 +6,7 @@ import { copyFile, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/p
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { checkCanvas, rasterImage, validWidths, type CanvasItem } from '../shared/canvas'
-import { readTools } from '../shared/tablet'
+import { readTools, sameNote } from '../shared/tablet'
 import {
   clean,
   defaultSettings,
@@ -739,7 +739,7 @@ export class Storage {
       ? { ...mark, image: this.readImage(mark.image, mark.bookId) }
       : mark
   }
-  putMark(mark: Mark, expectedCanvas?: string | null) {
+  putMark(mark: Mark, expectedCanvas?: string | null, original?: Mark) {
     this.sync.invalidateRecords()
     this.book(mark.bookId)
     mark = this.resolveMarkImage(mark)
@@ -769,6 +769,13 @@ export class Storage {
     }
     this.db.exec('BEGIN IMMEDIATE')
     try {
+      // The editor and Codex can be working from the same saved note.
+      // Check inside the transaction even if the renderer still shows the old text.
+      if (original) {
+        const stored = this.mark(mark.bookId, mark.id)
+        if (!stored || !sameNote(stored, this.resolveMarkImage(original)))
+          throw new Error('This note changed or was removed. Reopen it before saving.')
+      }
       const current =
         this.db.prepare('SELECT revision FROM canvases WHERE mark=?').get(mark.id)?.revision ?? null
       if (

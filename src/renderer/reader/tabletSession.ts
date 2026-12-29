@@ -1,6 +1,7 @@
 import type { Mark } from '../../shared/model'
 import {
   canvasOnly,
+  sameClipping,
   sameNote,
   pageSize,
   TabletDrawing,
@@ -319,13 +320,17 @@ export class SharedNote {
   // Keep the tablet's viewport and undo history when only the private
   // text changes. A move, a replacement drawing or removing the last
   // bit of text changes the shared page or its blank-canvas rules.
-  async revise(mark: Mark, revision: string | null, original?: NoteSnapshot) {
+  async revise(mark: Mark, revision: string | null, original?: NoteSnapshot | Mark) {
     await this.transition(async () => {
       // The tablet may have picked an open editor's note in the meantime.
       // New ink is independent of private text, color and placement.
       if (original && !sameNote(this.mark, original))
         throw new Error('This note changed. Reopen it before saving.')
-      const textOnly = !!original && !mark.canvas?.items && (mark.canvas?.key ?? null) === revision
+      const textOnly =
+        !!original &&
+        sameClipping(this.mark, mark) &&
+        !mark.canvas?.items &&
+        (mark.canvas?.key ?? null) === revision
       if (
         textOnly &&
         !canvasOnly(this.mark) &&
