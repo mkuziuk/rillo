@@ -282,7 +282,7 @@ export function NoteEditor({
     return {
       ...initial,
       ...location,
-      ...(!openedExisting && initial.answerId && { answerHadCanvas: !!canvas }),
+      ...(!openedExisting && initial.answerId && { answerCanvasKey: canvas?.key ?? null }),
       note: text,
       textSource: editedTextSource(initial, text),
       canvas,

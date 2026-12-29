@@ -226,8 +226,8 @@ export interface Mark extends Location, SourceEnd {
   answerId?: string
   // The original reply stays linked even if later Markdown is removed.
   answerSource?: SourceEnd
-  // Drawings added after saving the answer carry their own sources.
-  answerHadCanvas?: boolean
+  // Only the artwork saved with the answer inherits the reply's citations.
+  answerCanvasKey?: string | null
   textSource?: SourceEnd & { prefixes?: (SourceEnd & { length: number })[] }
   citations?: Citation[]
   question?: string
@@ -469,6 +469,15 @@ export function pictureSource(input: Mark | Clip) {
   if ('kind' in input) return input.imageSource ?? sourceEnd([input])
   const { page, offset, endPage, endOffset, span, boxes } = input
   return sourceEnd([{ page, offset, endPage, endOffset, span, boxes }])
+}
+
+export function answerDrawingSource(mark: Mark) {
+  if (
+    !mark.answerId ||
+    (mark.answerCanvasKey !== undefined && mark.answerCanvasKey !== mark.canvas?.key)
+  )
+    return
+  return sourceEnd([{ answerSource: mark.answerSource, citations: mark.citations }])
 }
 
 // A reply can be saved as a new note or written directly into an existing one.

@@ -13,6 +13,7 @@ import {
 } from '../../shared/canvas'
 import { scaleRange, transformItems } from '../../shared/canvasTransform'
 import {
+  answerDrawingSource,
   isBookClip,
   pictureSource,
   sourceEnd,
@@ -29,7 +30,11 @@ export async function readCanvas(mark: Mark) {
   const items =
     mark.canvas.items ?? (await window.rillo.getCanvas(mark.bookId, mark.id, mark.canvas.key))
   checkCanvas(items)
-  return items
+  // Carry the answer's sources with the original objects through editing and
+  // Undo. A drawing that replaces all of them has only its own sources.
+  const source = answerDrawingSource(mark)
+  if (!source || (!source.endOffset && (source.endPage ?? 0) <= 1)) return items
+  return items.map((item) => ({ ...item, source: sourceEnd([source, item.source ?? {}]) }))
 }
 
 export async function picturesFor(items: CanvasItem[], cache: Pictures = new Map()) {

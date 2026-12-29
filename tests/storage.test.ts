@@ -115,8 +115,8 @@ describe('library storage', () => {
       citations: [{ page: 5 }],
     }
     db.putMark(answer)
-    expect(db.marks(bookId)[0].answerHadCanvas).toBe(false)
-    expect(db.mark(bookId, answer.id)?.answerHadCanvas).toBe(false)
+    expect(db.marks(bookId)[0].answerCanvasKey).toBeNull()
+    expect(db.mark(bookId, answer.id)?.answerCanvasKey).toBeNull()
   })
 
   it('stores canvas objects separately, protects newer saves and removes them with the note', async () => {

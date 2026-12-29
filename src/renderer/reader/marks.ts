@@ -1,5 +1,5 @@
 import type { Clip, HighlightColor, Mark, SourceEnd } from '../../shared/model'
-import { pictureSource, sourceEnd } from '../../shared/model'
+import { answerDrawingSource, pictureSource, sourceEnd } from '../../shared/model'
 import { sameClipping } from '../../shared/tablet'
 
 // Keep only the lengths and prior bounds of unchanged Markdown prefixes.
@@ -100,10 +100,10 @@ export function markClip(mark: Mark, page: number): Clip {
   }
 }
 
-// Keep citations on artwork saved with the answer, including older notes
-// where no distinction was recorded. A later drawing can be copied alone.
 function previewSource(mark: Mark) {
-  return mark.answerHadCanvas === false
-    ? sourceEnd([pictureSource(mark), mark.canvas?.source ?? {}])
-    : sourceEnd([{ ...mark, textSource: undefined }])
+  return sourceEnd([
+    pictureSource(mark),
+    mark.canvas?.source ?? {},
+    answerDrawingSource(mark) ?? {},
+  ])
 }

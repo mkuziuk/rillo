@@ -176,18 +176,31 @@ describe('Full access note lookups', () => {
     expect((await read(1)).error).toBe(true)
   })
 
-  it('keeps the original answer protected when copying only a later drawing', () => {
+  it('keeps answer citations on the original drawing through replacement and Undo', async () => {
     const answer = mark('answer', {
       answerId: 'original',
       canvas,
       answerSource: { endPage: 5 },
       citations: [{ page: 5 }],
     })
-    const later = markClip({ ...answer, answerHadCanvas: false }, 1)
+    const later = markClip({ ...answer, answerCanvasKey: null }, 1)
     expect(withinLimit(later, port, 1)).toBe(false)
     expect(pictureSource(later).endPage).toBe(1)
-    expect(pictureSource(markClip({ ...answer, answerHadCanvas: true }, 1)).endPage).toBe(5)
     expect(pictureSource(markClip(answer, 1)).endPage).toBe(5)
+    const original = {
+      ...answer,
+      answerCanvasKey: canvas.key,
+      canvas: {
+        ...canvas,
+        items: [{ type: 'pen', color: 'ink', points: [1, 2, 3, 4], size: 2 }] as CanvasItem[],
+      },
+    }
+    const [pen] = await canvasDocument.readCanvas(original)
+    expect(pen.source).toEqual({ endPage: 5 })
+    const changed = { ...original, canvas: { ...canvas, key: 'new' } }
+    expect(pictureSource(markClip(changed, 1))).toEqual({ endPage: 1 })
+    const undo = { ...changed, canvas: { ...changed.canvas, source: pen.source } }
+    expect(pictureSource(markClip(undo, 1))).toEqual({ endPage: 5 })
   })
 
   it('checks both ends of a saved citation before sharing, reading or editing its note', async () => {
@@ -257,6 +270,13 @@ describe('Full access note lookups', () => {
       const restored = priorTurns(history, port, 2, undefined, false)
       expect(restored.history).toHaveLength(2)
       expect(restored.source).toEqual({ endPage: 3 })
+      const previous = {
+        ...reply,
+        citations: [{ page: 3 }],
+        lookups: [{ ...lookup, locations: [{ page: 3 }] }],
+      }
+      expect(priorTurns([previous], port, 2).history).toHaveLength(0)
+      expect(priorTurns([previous], port, 2, undefined, false).history).toHaveLength(1)
       const shared = priorTurns(history, port, 3)
       expect(shared.history).toHaveLength(2)
       expect(shared.source).toEqual({ endPage: 3 })

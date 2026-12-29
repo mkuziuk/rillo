@@ -81,9 +81,9 @@ function rowValue<T>(row: Record<string, unknown>): T {
 }
 function storedMark(row: Record<string, unknown>) {
   const mark = rowValue<Mark>(row)
-  // For a legacy text-only answer, the first drawing will be independent.
-  // Resolve this before handing it to the editor, Codex or a paired tablet.
-  if (mark.answerId && !mark.canvas) mark.answerHadCanvas ??= false
+  // Older saves did not distinguish original artwork from later additions.
+  if (mark.answerId && mark.answerCanvasKey === undefined)
+    mark.answerCanvasKey = mark.canvas?.key ?? null
   return mark
 }
 function coverBytes(value: string) {
