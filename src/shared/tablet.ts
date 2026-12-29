@@ -39,6 +39,8 @@ export function sameClipping(current: Mark | Clip, original: Mark | Clip) {
     ('quote' in current ? current.quote : current.text) ===
       ('quote' in original ? original.quote : original.text) &&
     current.image === original.image &&
+    current.endOffset === original.endOffset &&
+    current.endPage === original.endPage &&
     current.span?.start === original.span?.start &&
     current.span?.end === original.span?.end &&
     JSON.stringify(current.boxes) === JSON.stringify(original.boxes)

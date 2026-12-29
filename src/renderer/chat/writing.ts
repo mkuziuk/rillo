@@ -47,21 +47,23 @@ export async function saveNote(
     }
     let clip = pageClip
     if (tool.reference) {
-      const attached = clips[tool.reference - 1]
-      if (!attached || !isBookClip(attached)) throw new Error('This book reference is unavailable.')
+      const ref = clips[tool.reference - 1]
+      if (!ref || !isBookClip(ref)) throw new Error('This book reference is unavailable.')
+      const attached = tool.referenceImage ? { ...ref, image: tool.referenceImage } : ref
       if (attached.kind !== 'page') {
         clip = attached
         if (attached.markId) {
           const source = marks.find((m) => m.id === attached.markId && m.bookId === opened.id)
           if (!source) throw new Error('This selection has been removed.')
-          // A pin can outlive a move, a new clipping or a change of spoiler limit.
+          // “View clipping” shares the underlying image without the canvas preview.
+          const current =
+            source.image && source.image === attached.image
+              ? { ...source, canvas: undefined }
+              : source
           if (
             accessiblePage(source, port, access.last) !== attached.page ||
             source.offset !== attached.offset ||
-            !sameClipping(markClip(source, attached.page), {
-              ...attached,
-              image: tool.referenceImage ?? attached.image,
-            })
+            !sameClipping(markClip(current, attached.page), attached)
           )
             throw new Error(
               'This reference has changed or is no longer available. Select it again.',
@@ -88,6 +90,9 @@ export async function saveNote(
       clip = { ...pageClip, kind: 'area', ...(await port.getArea(tool.page, tool.area)) }
     }
     const anchored = markFromClip(opened.id, clip, color, text)
+    // Moving a saved answer must not discard the sources it summarized.
+    if (previous?.answerId && previous.endOffset)
+      anchored.endOffset = Math.max(previous.endOffset, anchored.endOffset ?? 0)
     mark = previous
       ? { ...previous, ...anchored, id: previous.id, created: previous.created }
       : anchored

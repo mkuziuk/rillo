@@ -9,7 +9,7 @@ import {
 } from '../src/renderer/chat/notes'
 import { SharedNote, tabletNote } from '../src/renderer/reader/tabletSession'
 import { consultBook, priorTurns, withinLimit } from '../src/renderer/chat/context'
-import { markClip } from '../src/renderer/reader/marks'
+import { markClip, markFromClip } from '../src/renderer/reader/marks'
 import { findInText } from '../src/renderer/reader/text'
 import * as canvasDocument from '../src/renderer/canvas/document'
 import * as geometry from '../src/renderer/canvas/geometry'
@@ -124,6 +124,12 @@ describe('Full access note lookups', () => {
       mark('later', { page: 3 }),
       mark('reflowed', { offset: 200 }),
       mark('span', { offset: 180, span: { start: 180, end: 201 } }),
+      markFromClip(
+        'book',
+        { ...markClip(mark('passage'), 1), offset: 0, endOffset: 201 },
+        'blue',
+        'Excerpt',
+      ),
       mark('box', { boxes: [{ page: 3, x: 0, y: 0, w: 1, h: 1 }] }),
       mark('saved-answer', { citations: [{ page: 3 }] }),
       mark('bookmark', { type: 'bookmark' }),
@@ -213,8 +219,7 @@ describe('Full access note lookups', () => {
         port: {
           ...port,
           getPage: async () => clip,
-          getArea: async () => ({ image: 'preview' }),
-          locationFor: (page) => ({ page, offset: page === 1 ? 0 : text.length }),
+          getArea: async () => ({ image: 'preview', endOffset: text.length }),
           search: async (query) =>
             Array.from(findInText(text, query), (hit) => ({
               ...hit,

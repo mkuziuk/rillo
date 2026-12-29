@@ -251,13 +251,9 @@ export async function consultBook(tool: BookTool, ctx: BookAccess): Promise<Tool
   if (tool.name === 'view_page') {
     if (!ctx.images || !check(tool.page)) return outOfBounds
     if (tool.area) {
-      const { image, boxes } = await port.getArea(tool.page, tool.area)
+      const { image, boxes, endOffset } = await port.getArea(tool.page, tool.area)
       signal.throwIfAborted()
-      const location = remember({
-        ...port.locationFor(tool.page),
-        boxes,
-        endOffset: boxes ? undefined : port.locationFor(tool.page + 1).offset,
-      })
+      const location = remember({ ...port.locationFor(tool.page), boxes, endOffset })
       ctx.record?.({ kind: 'visual', locations: [location] })
       return {
         text: '[p. ' + tool.page + '] Area preview. Coordinates refer to the full page.',

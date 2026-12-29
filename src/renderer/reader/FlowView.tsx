@@ -576,7 +576,7 @@ class FlowLayout implements ViewPort {
         if (!clip.image) throw new Error('No page image is available for this area.')
         const image = await loadImage(clip.image)
         signal.throwIfAborted()
-        return { image: resizeImage(image, 1750, 0.95, '#ffffff', area) }
+        return { image: resizeImage(image, 1750, 0.95, '#ffffff', area), endOffset: clip.endOffset }
       }),
       search: (query, options = {}) =>
         this.searchText(

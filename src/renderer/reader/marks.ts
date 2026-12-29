@@ -14,6 +14,7 @@ export function markFromClip(
     chapter: clip.chapter ?? '',
     page: clip.page,
     offset: clip.offset,
+    endOffset: clip.endOffset,
     span: clip.span,
     boxes: clip.boxes,
     image: clip.image,

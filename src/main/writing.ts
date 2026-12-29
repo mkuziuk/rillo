@@ -287,7 +287,7 @@ export function noteRequest(
     ...(valid(reference) && { reference }),
     // History references use local media URLs. The active request already
     // resolved these to the original bytes for this book.
-    ...(clip?.markId && clip.image && { referenceImage: clip.image }),
+    ...(clip?.image && clip.kind !== 'page' && { referenceImage: clip.image }),
     ...(typeof quote === 'string' && { quote }),
     ...(area && { area }),
     ...(valid(occurrence) && { occurrence }),

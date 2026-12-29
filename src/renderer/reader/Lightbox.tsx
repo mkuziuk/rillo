@@ -14,6 +14,8 @@ export type ImageView = { clip: Clip; illustration?: HTMLImageElement; initial?:
 function detail(image: HTMLImageElement, view: Box, clip: Clip): Clip {
   return {
     ...clip,
+    // A detail has its own pixels and stays anchored to the same page.
+    markId: undefined,
     pinned: false,
     kind: clip.kind === 'file' ? 'file' : 'area',
     text: '',

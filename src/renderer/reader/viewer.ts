@@ -105,7 +105,7 @@ export interface ScanProgress {
   total: number
   found: number
 }
-type AreaCapture = { image: string; boxes?: Box[] }
+type AreaCapture = { image: string; boxes?: Box[]; endOffset?: number }
 export type BookPages = Pick<
   ViewPort,
   'pageFor' | 'locationFor' | 'getPage' | 'search' | 'noteAnchor'
