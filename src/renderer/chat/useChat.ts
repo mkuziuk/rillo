@@ -605,6 +605,7 @@ export function useChat(
         turn.anchors.set(clip.page, {
           page: clip.page,
           offset: clip.offset,
+          endOffset: clip.endOffset,
           span: clip.span,
           boxes: clip.boxes,
           query: clip.query,
@@ -652,10 +653,21 @@ export function useChat(
         : attached?.length === 1
           ? attached[0].mark
           : undefined
+      // The chat may know about only one of several notes in this book.
+      // A direct edit without a choice needs the same checks as listing them all.
+      const only =
+        !selected &&
+        notes?.length === 1 &&
+        !marks.some((m) => m !== notes[0].mark && notePage(m, bookId, pages, limit))
       turn.notes = notes?.map(({ mark }) => ({
         id: mark.id,
         original: mark,
-        selection: mark === selected ? 'chosen' : notes.length > 1 ? 'ambiguous' : undefined,
+        selection:
+          mark === selected
+            ? 'chosen'
+            : only
+              ? { hit: mark, byCanvas: !!mark.canvas, known: new Set(marks), filter: {} }
+              : 'ambiguous',
         unreadText: mark.note.length > 900,
         nextOffset:
           mark.note.length > 900 || (mark.canvas?.description.length ?? 0) > 3200 ? 0 : undefined,

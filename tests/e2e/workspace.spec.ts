@@ -191,10 +191,12 @@ test('asks which note to edit, then updates only the chosen Markdown note from a
   await r.button('Ask Codex').click()
   await allow(r)
   await r.ask('Note on first heading')
+  await r.button('New chat').click()
   await r.ask('Save a page note')
   const before = await r.marks(book.id)
   expect(before).toHaveLength(2)
   await r.ask('Recolor my note')
+  expect((await r.audit()).findLast((e) => e.type === 'question').savedNotes).toHaveLength(1)
   expect((await r.audit()).at(-1)).toMatchObject({
     success: false,
     text: expect.stringContaining('Several notes'),

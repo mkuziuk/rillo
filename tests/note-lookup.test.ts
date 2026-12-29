@@ -8,6 +8,8 @@ import {
   noteText,
 } from '../src/renderer/chat/notes'
 import { SharedNote, tabletNote } from '../src/renderer/reader/tabletSession'
+import { priorTurns, withinLimit } from '../src/renderer/chat/context'
+import { markClip } from '../src/renderer/reader/marks'
 import * as canvasDocument from '../src/renderer/canvas/document'
 import * as geometry from '../src/renderer/canvas/geometry'
 import type { BookPages } from '../src/renderer/reader/viewer'
@@ -139,12 +141,35 @@ describe('Full access note lookups', () => {
     expect((await read(1)).error).toBe(true)
   })
 
+  it('checks both ends of a saved citation before sharing, reading or editing its note', async () => {
+    for (const citation of [
+      { page: 1, boxes: [{ page: 3, x: 0, y: 0, w: 1, h: 1 }] },
+      { page: 1, offset: 10, span: { start: 10, end: 201 } },
+      { page: 1, offset: 10, endOffset: 201 },
+    ]) {
+      const saved = mark('answer', { citations: [citation] })
+      const { ctx, list, read, update } = access([saved], [saved.id])
+      expect(withinLimit(markClip(saved, 1), port, 2)).toBe(false)
+      const reply = { ...saved, role: 'assistant' as const, chatId: 'c', text: 'Proof', time: 1 }
+      expect(priorTurns([reply], port, 2)).toEqual([])
+      expect(() => update(1)).toThrow('no longer available')
+      expect((await list()).notes).toEqual([])
+      expect((await read(1)).error).toBe(true)
+      ctx.last = 3
+      expect((await list()).notes).toHaveLength(1)
+      expect((await read(1)).text).toContain('Solution answer')
+      expect(update(1)).toBe(saved)
+    }
+  })
+
   it('binds choices from separate searches without treating stroke numbers as note choices', async () => {
     const { ctx, list } = access([mark('energy', { canvas }), mark('coast', { page: 2, canvas })])
     await list({ page: 1 })
     await list({ page: 2 })
     expect(noteChoices('Move stroke #1 or #2?', ctx.notes)).toBeUndefined()
+    expect(noteChoices('Your note cites [@note1].', ctx.notes)).toBeUndefined()
     const choices = noteChoices('Choose @note1 or @note2.', ctx.notes)
+    expect(chosenNote('Please change [@note1] to [@note2].', choices)).toBeUndefined()
     expect(choices).toEqual({ '@note1': 'energy', '@note2': 'coast' })
     expect(chosenNote('Use @note2, please.', choices)).toBe('coast')
     expect(chosenNote('@note1.', choices)).toBe('energy')

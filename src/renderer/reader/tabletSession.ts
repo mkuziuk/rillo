@@ -341,6 +341,8 @@ export class SharedNote {
         (mark.canvas?.key ?? null) === revision
       if (
         textOnly &&
+        // An edit identified by ink must wait for a pending erasure to finish.
+        !call?.canvasKey &&
         !canvasOnly(this.mark) &&
         !canvasOnly(mark) &&
         // In a reflowed book the same text offset can appear on another page.

@@ -1569,14 +1569,26 @@ test('Codex color edits preserve the active clipping', async ({ reader: r }) => 
   await saved(pad)
 })
 
-for (const action of ['stop', 'erase last stroke', 'erase blue stroke', 'another match'])
+for (const action of [
+  'stop',
+  'erase last stroke',
+  'erase blue stroke',
+  'erase mixed stroke',
+  'another match',
+])
   test(
     'rechecks a pending Codex edit after a tablet gesture · ' + action,
     async ({ reader: r }) => {
       const id = await enable(r)
       const pad = await tablet(r)
-      await pair(r, pad)
-      const blue = action === 'erase blue stroke'
+      const mixed = action === 'erase mixed stroke'
+      if (mixed) {
+        await r.button('Edit').click()
+        await r.label('Note').fill('Lecture 3')
+        await r.button('Canvas').click()
+      }
+      await pair(r, pad, mixed)
+      const blue = mixed || action === 'erase blue stroke'
       if (blue) {
         await tool(pad, 'Ink color').click()
         await tool(pad, 'Use blue').click()

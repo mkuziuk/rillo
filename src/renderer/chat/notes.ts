@@ -41,9 +41,14 @@ export type NoteAccess = {
 type NoteEdit = Extract<WritingTool, { name: 'add_note' }>
 
 // Keep offered note numbers stable even across separate searches and
-// restarts. Canvas object numbers (#1, #2, …) never select a note.
+// restarts. Bracketed citations and canvas item numbers never select a note.
 const labels = (text: string) =>
-  new Set(text.toLowerCase().match(/(?<![\p{L}\p{N}_])@note\d+(?![\p{L}\p{N}_])/gu))
+  new Set(
+    text
+      .replace(/\[[^[\]]*\]/g, ' ')
+      .toLowerCase()
+      .match(/(?<![\p{L}\p{N}_])@note\d+(?![\p{L}\p{N}_])/gu),
+  )
 
 export function noteChoices(text: string, notes?: TurnNote[]) {
   if (!notes?.length) return
@@ -58,7 +63,7 @@ export function noteChoices(text: string, notes?: TurnNote[]) {
 export function chosenNote(question: string, choices?: Record<string, string>) {
   const [label, other] = labels(question)
   if (!label) return
-  // A longer request can contain a citation like [@note1] or exclude a named note.
+  // A longer request can exclude the very note it names.
   const reply = /^(?:use\s+)?@note\d+(?:,?\s+please)?[.!]?$/i.test(question.trim())
   if (!choices && !reply) return
   if (other || !choices?.[label]) throw new Error('Choose a note number from the previous reply.')

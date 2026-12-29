@@ -75,7 +75,7 @@ export function withinLimit(clip: Clip, port: BookPages, last: number) {
   return !isBookClip(clip) || accessiblePage(clip, port, last) !== undefined
 }
 
-export function accessiblePage(clip: Clip | Mark, port: BookPages, last: number) {
+export function accessiblePage(clip: Clip | Mark | Citation, port: BookPages, last: number) {
   const page = port.pageFor(clip)
   if (!Number.isSafeInteger(page) || page < 1 || page > last) return
   if (
@@ -97,6 +97,7 @@ export function priorTurns(
   currentEdit?: string,
 ) {
   const history: (Pick<Message, 'role' | 'text'> & { saved?: string[] })[] = []
+  const hidden = (loc: Citation) => accessiblePage(loc, port, last) === undefined
   let skipAnswer = false
   for (const message of messages.slice(-20)) {
     if (message.interrupted) continue
@@ -105,8 +106,8 @@ export function priorTurns(
       if (skipAnswer) continue
     } else if (
       skipAnswer ||
-      message.citations?.some((loc) => port.pageFor(loc) > last) ||
-      message.lookups?.some((entry) => entry.locations.some((loc) => port.pageFor(loc) > last))
+      message.citations?.some(hidden) ||
+      message.lookups?.some((entry) => entry.locations.some(hidden))
     )
       continue
     const refs = message.clips?.flatMap((clip) => {

@@ -80,6 +80,8 @@ describe('library storage', () => {
       { offset: 100 },
       { citations: [{ page: 3 }] },
       { citations: [{ page: 1, offset: 200 }] },
+      { citations: [{ page: 1, boxes: [{ page: 3, x: 0, y: 0, w: 1, h: 1 }] }] },
+      { citations: [{ page: 1, offset: 45, span: { start: 45, end: 201 } }] },
       { boxes: [{ page: 3, x: 0, y: 0, w: 1, h: 1 }] },
       { span: { start: 45, end: 201 } },
     ]) {

@@ -181,6 +181,7 @@ export interface Clip extends Location {
   /** Exact text deliberately selected in the reader, without surrounding context. */
   selectedText?: boolean
   markId?: string
+  citations?: Citation[]
   document?: { kind: 'pdf' | 'text'; pages: number; hash?: string; bytes?: Uint8Array }
   pinned?: boolean
   endOffset?: number
@@ -326,6 +327,7 @@ export interface Model {
 export type CodexStatus = { models: Model[]; connected: boolean; problem?: string }
 export interface Citation extends Location {
   label?: string
+  endOffset?: number
   span?: TextSpan
   boxes?: Box[]
   query?: string
@@ -415,17 +417,19 @@ export type NoteCall = {
 // A clip or saved answer can extend beyond its own page. Reflowed pages
 // use the offset of the first character outside the reader's limit.
 export function extendsPastLimit(
-  clip: Clip | Mark,
+  clip: Citation & { citations?: Citation[] },
   last: number,
   boundary: () => number | undefined,
   later: (location: Location) => boolean,
 ) {
-  if ('citations' in clip && clip.citations?.some(later)) return true
-  if (clip.boxes?.some((b) => (b.page ?? clip.page) > last)) return true
-  const end = ('endOffset' in clip ? clip.endOffset : undefined) ?? clip.span?.end
-  if (end === undefined) return false
-  const limit = boundary()
-  return limit !== undefined && end > limit
+  const crosses = ({ page, boxes, span, endOffset }: Citation) => {
+    if (boxes?.some((b) => (b.page ?? page) > last)) return true
+    const end = endOffset ?? span?.end
+    if (end === undefined) return false
+    const limit = boundary()
+    return limit !== undefined && end > limit
+  }
+  return crosses(clip) || !!clip.citations?.some((c) => later(c) || crosses(c))
 }
 
 // Inspection includes the measured text box for placement. Only the origin
