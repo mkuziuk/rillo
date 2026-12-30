@@ -502,6 +502,9 @@ class FlowLayout implements ViewPort {
   private pageStyle(): PageStyle {
     return { width: this.width, height: this.height, style: this.source.content.style.cssText }
   }
+  get bookEnd() {
+    return { page: this.pages, offset: Math.max(0, this.index.text.length - 1) }
+  }
   // Pin page references and the spoiler boundary for the lifetime of a turn.
   // Compute a complete page map only if typography or window size actually
   // changes mid-answer. Normal turns continue using the lazy page cache.
@@ -555,7 +558,7 @@ class FlowLayout implements ViewPort {
       return clip
     }
     return {
-      bookEnd: { page: this.pages, offset: Math.max(0, this.index.text.length - 1) },
+      bookEnd: this.bookEnd,
       locationFor: (page) => ({ page, offset: offset(page) }),
       pageFor,
       noteAnchor: async (page, quote, occurrence, abort) => {
@@ -808,6 +811,11 @@ class FlowLayout implements ViewPort {
         label: title + ' · p. ' + page,
         page,
         offset,
+        // Ask shares the preview the reader chose. Navigate back to the
+        // link, but check the full endnote before reusing its words.
+        selectedText: true,
+        span: { start: offset, end: this.index.end(link) },
+        endOffset: this.index.end(element),
         chapter: chapterAt(this.chapters, { page, offset }),
         text,
       },

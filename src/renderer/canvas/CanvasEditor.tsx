@@ -11,9 +11,10 @@ import {
   Undo2,
 } from 'lucide-react'
 import type { CanvasItem } from '../../shared/canvas'
-import { errorMessage, type Mark } from '../../shared/model'
+import { errorMessage, type Citation, type Mark } from '../../shared/model'
 import { Busy, cx, IconButton, Pop, Tip } from '../components/UI'
 import { useApp } from '../state'
+import { desktopSources } from './sourceEdits'
 import { picturesFor, readCanvas } from './document'
 import { inkColor, type Pictures } from './paint'
 import { Thickness, ThicknessIcon } from './Thickness'
@@ -28,6 +29,7 @@ import {
 export type { CanvasHandle } from './CanvasBoard'
 type CanvasProps = {
   initial: Mark
+  sources: Citation[]
   visible: boolean
   ref: Ref<CanvasHandle>
   onChange: (draft: CanvasItem[] | undefined) => void
@@ -74,20 +76,35 @@ export function SharedCanvas({
   live,
   image,
   ref,
+  sources,
 }: {
   live: LiveCanvas
   image?: string
   ref?: Ref<CanvasHandle>
+  sources: Citation[]
 }) {
-  return <DesktopBoard live={live} image={image} ref={ref} visible start={live.drawing.items} />
+  return (
+    <DesktopBoard
+      live={live}
+      image={image}
+      ref={ref}
+      visible
+      start={live.drawing.items}
+      sources={sources}
+    />
+  )
 }
 
-function DesktopBoard(props: Omit<ComponentProps<typeof CanvasBoard>, 'controls'>) {
+function DesktopBoard({
+  sources,
+  ...props
+}: Omit<ComponentProps<typeof CanvasBoard>, 'controls' | 'origins'> & { sources: Citation[] }) {
   const { opened, update } = useApp()
   return (
     <CanvasBoard
       {...props}
       controls={DesktopControls}
+      origins={opened && desktopSources(opened.id, sources)}
       initialWidths={opened?.canvasWidths}
       onWidths={(canvasWidths) => {
         if (opened) void update({ type: 'edit', ids: [opened.id], changes: { canvasWidths } })

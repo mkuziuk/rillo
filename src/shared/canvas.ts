@@ -1,4 +1,5 @@
 import { samplePlot } from './plot'
+import type { Citation, TextSources } from './model'
 
 export const inks = [
   'ink',
@@ -38,7 +39,11 @@ export type Plot = Rect & { type: 'plot'; expression: string; color: Ink; from: 
 export type Crop = { left: number; top: number; right: number; bottom: number }
 export const fullImage: Crop = { left: 0, top: 0, right: 1, bottom: 1 }
 export type Picture = Rect & { type: 'image'; src: string; crop?: Crop }
-export type CanvasItem = Stroke | Label | Plot | Picture
+// Desktop-only metadata. Immutable edits, including Undo, retain the symbol.
+// Object.keys, structured clone and JSON omit it from vectors and tablet edits.
+export const canvasSource = Symbol('canvas origin')
+export type CanvasOrigin = { sources: Citation[]; ranges?: TextSources }
+export type CanvasItem = (Stroke | Label | Plot | Picture) & { [canvasSource]?: CanvasOrigin }
 
 // Keep the two endpoints in drawing order. The arrowhead is derived from the
 // second endpoint, so reversing or resizing the shaft never leaves it behind.
@@ -53,6 +58,8 @@ export type CanvasNote = {
   preview: string
   label: string
   description: string
+  /** Private, zero-based item groups for this revision. Omitted indices mean all items. */
+  origins?: (CanvasOrigin & { items?: number[] })[]
   items?: CanvasItem[]
 }
 

@@ -61,7 +61,7 @@ const models = [
   ),
 ]
 let threadId, turnId, question, timeout
-let referenceId, readingExcerpt
+let referenceId, readingExcerpt, originalNote
 function finish(text) {
   const item = { id: 'article', type: 'agentMessage', phase: 'final_answer', text }
   notify('item/started', { item: { ...item, text: '' } })
@@ -218,6 +218,17 @@ createInterface({ input: process.stdin })
         return
       }
       if (question === 'Review my handwritten solution') return tool('list_notes', {})
+      if (question === 'Append the last-page solution' || question === 'Explain the last page') {
+        originalNote = savedNotes?.[0]
+        return tool('read_pages', { first: 5 })
+      }
+      if (question === 'Crop the last-page picture')
+        return tool('update_note', {
+          note: 1,
+          canvas: [{ type: 'crop', item: 2, crop: { left: 0.1, right: 0.9, top: 0.2, bottom: 1 } }],
+        })
+      if (question === 'Delete the last-page picture')
+        return tool('update_note', { note: 1, canvas: [{ type: 'remove', item: 2 }] })
       if (question === 'Move it to my selection')
         return tool('update_note', { note: savedNotes?.[0]?.number, reference: 1 })
       if (question === 'Note on the tide markers') return tool('view_page', { page: markers.page })
@@ -356,6 +367,7 @@ createInterface({ input: process.stdin })
       if (question === 'Search the opening') return tool('search_book', { query: 'charts' })
       if (question === 'Read the temporary page') return tool('read_pages', { first: 3 })
       if (question === 'Read the outline') return tool('book_contents', {})
+      if (question === 'Recall my saved answer') return tool('list_notes', {})
       if (question === 'Find seals') {
         tool('search_book', { query: 'seals' })
         return
@@ -450,10 +462,26 @@ $$\underbrace{a_1 + a_2 + a_3 + a_4 + a_5 + a_6 + a_7 + a_8 + a_9 + a_{10} + a_{
         )
       if (result.success && question === 'Read the temporary page')
         return finish('A green lantern [p. 3].')
+      if (result.success && question === 'Recall my saved answer') {
+        if (text.startsWith('{')) {
+          const [note] = JSON.parse(text).notes
+          return note ? tool('read_note', { note: note.number }) : finish('No note found.')
+        }
+        return finish(text.includes('compass') ? 'You saved the compass.' : 'Unknown answer.')
+      }
       if (result.success && question === 'Read the outline')
         return finish(
           text.includes('South jetty') ? 'Next is **South jetty**.' : 'Just the opening.',
         )
+      if (result.success && text.includes('The survey ended on the seventh day.')) {
+        if (question === 'Append the last-page solution')
+          return tool('update_note', {
+            note: originalNote.number,
+            text: originalNote.text + '\n\n**Solution:** seven days.',
+          })
+        if (question === 'Explain the last page')
+          return finish('Seven days after the start [p. 1].')
+      }
       if (question === 'Note on the tide markers' && result.success && hasImage) {
         if (!text.includes('Area preview')) return tool('view_page', markers)
         return tool('add_note', { ...markers, text: '**Height** $h(t)$' })

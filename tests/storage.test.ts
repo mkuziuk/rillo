@@ -30,6 +30,177 @@ async function add() {
 }
 
 describe('library storage', () => {
+  it('recovers sources for legacy saved answers only from the same book and original turn', async () => {
+    const { id: bookId } = await add()
+    const chat = { bookId, id: 'legacy', title: 'Review', updated: 1 }
+    const base = { bookId, chatId: chat.id, time: 1 }
+    db.saveMessage(
+      { ...base, id: 'earlier', role: 'user', text: 'Ignore', readAt: { page: 9 } },
+      chat,
+    )
+    db.saveMessage({
+      ...base,
+      id: 'question',
+      role: 'user',
+      text: 'Why?',
+      readAt: { page: 2 },
+      clips: [
+        { page: 1, offset: 70, endOffset: 150, label: 'Passage', text: 'Proof', kind: 'text' },
+      ],
+    })
+    db.saveMessage({
+      ...base,
+      id: 'answer',
+      role: 'assistant',
+      text: 'Result',
+      citations: [{ page: 1 }],
+      lookups: [{ kind: 'text', locations: [{ page: 5 }] }],
+    })
+    db.saveMessage({ ...base, id: 'later', role: 'user', text: 'Ignore', readAt: { page: 10 } })
+    const mark: Mark = {
+      bookId,
+      id: 'saved',
+      page: 1,
+      type: 'note',
+      color: 'blue',
+      created: 1,
+      chapter: '',
+      note: 'Result',
+      quote: '',
+      question: 'Why?',
+      answerId: 'answer',
+      citations: [{ page: 1 }],
+    }
+    db.putMark(mark)
+    db.close()
+    db = connect()
+    const [recovered] = db.marks(bookId)
+    expect(recovered).toMatchObject({
+      ...mark,
+      questionSources: [{ page: 2 }],
+      textSources: [
+        { start: 0, end: 6, sources: [{ page: 5 }, { page: 1, offset: 70, endOffset: 150 }] },
+      ],
+    })
+    expect(db.mark(bookId, mark.id)).toEqual(recovered)
+    const other = join(temp, 'Other.txt')
+    await writeFile(other, 'Not the same book')
+    const [file] = await db.import([other])
+    const book = await db.finish(file.info!.id, { title: 'Other', author: '' }, null)
+    const unrelated = { ...mark, bookId: book.id, id: 'other' }
+    db.putMark(unrelated)
+    expect(db.marks(book.id)).toEqual([unrelated])
+    db.deleteChat(chat.id)
+    db.close()
+    db = connect()
+    expect(db.marks(bookId)).toEqual([recovered])
+  })
+  it('recovers shared legacy quotes without adding later sources to earlier answers', async () => {
+    const { id: bookId } = await add()
+    const chat = { bookId, id: 'quoting', title: 'Answers', updated: 1 }
+    const base = { bookId, chatId: chat.id }
+    const quoted = (id: string) => ({
+      kind: 'reply' as const,
+      label: 'Quoted reply',
+      text: 'Result',
+      page: 0,
+      reply: { id, start: 0 },
+    })
+    for (const i of [1, 2, 3]) {
+      db.saveMessage(
+        {
+          ...base,
+          id: 'ask' + i,
+          time: i * 2,
+          role: 'user',
+          text: 'Explain',
+          readAt: { page: 1 },
+          clips: i === 1 ? [] : [quoted('reply' + (i - 1))],
+        },
+        chat,
+      )
+      db.saveMessage({
+        ...base,
+        id: 'reply' + i,
+        time: i * 2 + 1,
+        role: 'assistant',
+        text: 'Result',
+        lookups: i === 2 ? [] : [{ kind: 'text', locations: [{ page: i === 1 ? 5 : 8 }] }],
+      })
+    }
+    const mark: Mark = {
+      bookId,
+      id: 'm',
+      type: 'note',
+      page: 1,
+      created: 1,
+      quote: '',
+      color: 'blue',
+      note: 'Result',
+      chapter: '',
+      answerId: 'reply3',
+    }
+    for (const i of [1, 2, 3]) {
+      db.putMark({ ...mark, id: 'm' + i, created: i, answerId: 'reply' + i })
+    }
+    const before = db.marks(bookId)
+    expect(before.map((m) => m.textSources?.[0].sources)).toEqual([
+      [{ page: 8 }],
+      [{ page: 5 }],
+      [{ page: 5 }],
+    ])
+    for (const saved of before) expect(db.mark(bookId, saved.id)).toEqual(saved)
+    db.deleteChat(chat.id)
+    db.close()
+    db = connect()
+    expect(db.marks(bookId)).toEqual(before)
+  })
+
+  it('keeps bounds for an old attached note after its chat and original are removed', async () => {
+    const { id: bookId } = await add()
+    const chat = { bookId, id: 'legacy-note', title: 'Review', updated: 1 }
+    const base = { bookId, chatId: chat.id, time: 1 }
+    const earlier: Mark = {
+      bookId,
+      id: 'original',
+      type: 'note',
+      color: 'blue',
+      page: 1,
+      created: 1,
+      chapter: '',
+      quote: '',
+      note: 'Solution',
+      citations: [{ page: 5 }],
+    }
+    db.putMark(earlier)
+    for (const id of ['original', 'missing']) {
+      db.saveMessage(
+        {
+          ...base,
+          id: 'ask-' + id,
+          role: 'user',
+          text: 'Explain',
+          readAt: { page: 1 },
+          clips: [{ markId: id, kind: 'text', label: 'Note', page: 1, text: earlier.note }],
+        },
+        chat,
+      )
+      const answerId = 'answer-' + id
+      db.saveMessage({ ...base, id: answerId, role: 'assistant', text: 'Later answer' })
+      db.putMark({ ...earlier, id: 'saved-' + id, note: 'Later answer', answerId, citations: [] })
+    }
+    db.deleteChat(chat.id)
+    db.removeMark(earlier.id)
+    db.close()
+    db = connect()
+    expect(db.mark(bookId, 'saved-original')?.textSources?.[0].sources).toEqual([
+      { page: 5, wholeBook: true },
+    ])
+    expect(db.mark(bookId, 'saved-missing')?.textSources?.[0].sources).toEqual([
+      { page: 1, wholeBook: true },
+    ])
+  })
+
   it('stores canvas objects separately, protects newer saves and removes them with the note', async () => {
     const { id: bookId } = await add()
     const mark: Mark = {
@@ -640,10 +811,17 @@ describe('saved workspaces', () => {
     const chat = { id: 'lesson', bookId: book, title: 'Course', updated: 1 }
     const draft = {
       text: 'Read this next',
+      textSources: [{ start: 5, end: 9, sources: [{ page: 3 }] }],
       sharePage: false,
       options: { model: 'fixture', effort: 'low', speed: 'default' },
     }
     db.saveChat(chat)
+    expect(() =>
+      db.saveDraft(book, chat.id, {
+        ...draft,
+        textSources: [{ start: 4, end: 40, sources: [{ page: 3 }] }],
+      }),
+    ).toThrow('Invalid chat draft ranges')
     db.saveAccess(book, chat.id, { kind: 'full' })
     db.saveDraft(book, chat.id, draft)
     db.saveAccess(book, 'abandoned', { kind: 'full' })

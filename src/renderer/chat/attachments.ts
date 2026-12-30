@@ -1,6 +1,7 @@
 import type { Clip } from '../../shared/model'
 import { extensionOf } from '../../shared/model'
 import { loadImage, resizeImage } from '../books/media'
+import { pastedSources } from '../reader/copied'
 import { sectionLength } from './reference'
 import { maxClips } from './context'
 
@@ -30,7 +31,7 @@ const mb = 1024 * 1024
 
 // Files are private to the composer until Send. Only pass a basename, never a
 // path or a handle that could be used to read a neighboring file.
-async function attachment(file: File, signal: AbortSignal): Promise<Clip> {
+async function attachment(file: File, signal: AbortSignal, pasteBook?: string): Promise<Clip> {
   const name =
     file.name
       .split(/[\\/]/)
@@ -44,7 +45,12 @@ async function attachment(file: File, signal: AbortSignal): Promise<Clip> {
   if (imageTypes.includes(ext) || /^image\/(png|jpe?g|webp|gif|bmp|avif)$/i.test(file.type)) {
     const source = await loadImage(file)
     signal.throwIfAborted()
-    return { ...base, text: '', image: resizeImage(source, 2400, 0.96) }
+    return {
+      ...base,
+      text: '',
+      image: resizeImage(source, 2400, 0.96),
+      sources: pasteBook ? pastedSources(pasteBook, source) : undefined,
+    }
   }
   if (ext === 'pdf') {
     const { pdfSource } = await import('../books/pdf')
@@ -80,7 +86,12 @@ async function attachment(file: File, signal: AbortSignal): Promise<Clip> {
   }
 }
 
-export async function attachFiles(files: File[], existing: Clip[], signal: AbortSignal) {
+export async function attachFiles(
+  files: File[],
+  existing: Clip[],
+  signal: AbortSignal,
+  pasteBook?: string,
+) {
   if (!files.length) throw new Error('Drop individual files here, or use Connect folder.')
   if (files.length + existing.length > maxClips)
     throw new Error('Attach up to eight references at once.')
@@ -94,7 +105,7 @@ export async function attachFiles(files: File[], existing: Clip[], signal: Abort
   for (const file of files) {
     signal.throwIfAborted()
     try {
-      const clip = await attachment(file, signal)
+      const clip = await attachment(file, signal, pasteBook)
       size += clip.document?.bytes?.length ?? clip.image?.length ?? 0
       if (size > 64 * mb) throw new Error('Choose up to 64 MB of files at once.')
       clips.push(clip)

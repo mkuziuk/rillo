@@ -1,4 +1,5 @@
 import {
+  canvasSource,
   checkCanvas,
   cropPicture,
   isSegment,
@@ -12,17 +13,20 @@ import {
   type Point,
 } from '../../shared/canvas'
 import { scaleRange, transformItems } from '../../shared/canvasTransform'
-import type { Mark } from '../../shared/model'
+import type { Box, Citation, Clip, Mark } from '../../shared/model'
+import { clipSources } from '../../shared/bookContext'
 import { loadImage } from '../books/media'
-import { boxFor, extent, moveBy, rounded } from './geometry'
+import { boxFor, extent, moveBy, overlaps, rounded } from './geometry'
 import { darkPaper, paint, type Pictures } from './paint'
+import { canvasOrigins, restoreOrigins, sourced } from './origins'
+import { editLabel } from './sourceEdits'
 
 export async function readCanvas(mark: Mark) {
   if (!mark.canvas) return []
   const items =
     mark.canvas.items ?? (await window.rillo.getCanvas(mark.bookId, mark.id, mark.canvas.key))
   checkCanvas(items)
-  return items
+  return restoreOrigins(mark, items)
 }
 
 export async function picturesFor(items: CanvasItem[], cache: Pictures = new Map()) {
@@ -83,6 +87,7 @@ export async function pictureFrom(
   source: File | string,
   point: Point,
   width?: number,
+  copiedFrom?: (image: HTMLImageElement) => Citation[] | undefined,
 ): Promise<Picture> {
   const error = 'Choose a PNG, JPEG, GIF, AVIF or WebP image up to 24 MB.'
   if (typeof source === 'string') {
@@ -112,7 +117,7 @@ export async function pictureFrom(
   if (!rasterImage(src)) throw new Error('Choose a smaller image.')
   const displayWidth = width ?? Math.max(24, 24 * aspect, Math.min(w, 440, 320 * aspect))
   const displayHeight = displayWidth / aspect
-  return {
+  const picture: Picture = {
     type: 'image',
     src,
     width: rounded(displayWidth),
@@ -120,23 +125,36 @@ export async function pictureFrom(
     x: rounded(point.x - (width ? 0 : displayWidth / 2)),
     y: rounded(point.y - (width ? 0 : displayHeight / 2)),
   }
+  const sources = copiedFrom?.(img)
+  return sources ? sourced(picture, sources) : picture
 }
 
-// Fit just the artwork. Toolbar, handles, screen zoom and the dot grid are editor-only.
-export function previewOf(items: CanvasItem[], pictures: Pictures, dark = darkPaper()): string {
+function previewLayout(items: CanvasItem[]) {
   const b = extent(items)
   const pad = Math.max(18, Math.max(b.width, b.height) * 0.043)
   const width = Math.max(320, b.width + pad * 2),
     height = Math.max(110, b.height + pad * 2)
   const ratio = Math.min(2.5, 1440 / Math.max(width, height))
+  return {
+    x: b.x - (width - b.width) / 2,
+    y: b.y - (height - b.height) / 2,
+    width: Math.ceil(width * ratio),
+    height: Math.ceil(height * ratio),
+    ratio,
+  }
+}
+
+// Fit just the artwork. Toolbar, handles, screen zoom and the dot grid are editor-only.
+export function previewOf(items: CanvasItem[], pictures: Pictures, dark = darkPaper()): string {
+  const { x, y, width, height, ratio } = previewLayout(items)
   const canvas = document.createElement('canvas')
-  canvas.width = Math.ceil(width * ratio)
-  canvas.height = Math.ceil(height * ratio)
+  canvas.width = width
+  canvas.height = height
   const ctx = canvas.getContext('2d', { alpha: false })!
   ctx.fillStyle = dark ? '#222220' : '#fdfcf9'
   ctx.fillRect(0, 0, canvas.width, canvas.height)
   ctx.scale(ratio, ratio)
-  ctx.translate((width - b.width) / 2 - b.x, (height - b.height) / 2 - b.y)
+  ctx.translate(-x, -y)
   paint(ctx, items, pictures, dark)
   const preview = artworkUrl(canvas, 0.94)
   canvas.width = 0
@@ -144,9 +162,37 @@ export function previewOf(items: CanvasItem[], pictures: Pictures, dark = darkPa
   return preview
 }
 
+// Only an irreversible raster crop can discard sources. A cropped picture
+// on the board still owns its full bitmap and can always be expanded again.
+export function previewSources(
+  items: CanvasItem[],
+  view: Box,
+  image: Pick<HTMLImageElement, 'naturalWidth' | 'naturalHeight'>,
+) {
+  const { x, y, width, height, ratio } = previewLayout(items)
+  if (!items.length || width !== image.naturalWidth || height !== image.naturalHeight) return
+  const area = {
+    x: x + (view.x * width) / ratio,
+    y: y + (view.y * height) / ratio,
+    width: (view.w * width) / ratio,
+    height: (view.h * height) / ratio,
+  }
+  const sources: Citation[] = []
+  for (const item of items) {
+    const origin = item[canvasSource]
+    if (!origin) return
+    // boxFor includes round caps, stroke width, arrowheads and the displayed
+    // picture crop. Allow for filtered edges, plot borders and glyph overhang.
+    const margin = 3 / ratio + (item.type === 'text' ? item.size / 2 : 0)
+    if (overlaps(boxFor(item), area, margin)) sources.push(...origin.sources)
+  }
+  return sources
+}
+
 export async function canvasNote(
   items: CanvasItem[],
   cache?: Pictures,
+  fallback: Citation[] = [],
 ): Promise<CanvasNote | undefined> {
   if (!items.length) return undefined
   checkCanvas(items)
@@ -187,6 +233,7 @@ export async function canvasNote(
   return {
     key: crypto.randomUUID(),
     items,
+    origins: canvasOrigins(items, fallback),
     preview,
     label: labels.join(' · ').slice(0, 2000) || (pictures.size ? 'Image' : 'Drawing'),
     description: ('Canvas items [x,y,width,height]\n' + parts.join('\n')).slice(0, 12000),
@@ -198,7 +245,8 @@ export async function canvasNote(
 export async function applyCanvas(
   edits: CanvasEdit[],
   initial: CanvasItem[],
-  images: (string | undefined)[],
+  clips: Clip[],
+  sources: Citation[],
 ) {
   const next = new Map<number, CanvasItem | undefined>(initial.map((item, i) => [i, item]))
   for (const edit of edits) {
@@ -224,11 +272,16 @@ export async function applyCanvas(
       if (original?.type !== 'image') throw new Error('Choose an existing image to crop.')
       next.set(index, cropPicture(original, change.crop))
     } else if (change.type === 'image') {
-      const source = images[change.reference - 1]
-      if (!source) throw new Error('Attach the image to the question first.')
-      const picture = await pictureFrom(source, change, change.width)
+      const clip = clips[change.reference - 1]
+      if (!clip?.image) throw new Error('Attach the image to the question first.')
+      const picture = sourced(
+        await pictureFrom(clip.image, change, change.width),
+        clip.imageSources ?? clipSources(clip),
+      )
       next.set(index, change.crop ? cropPicture(picture, change.crop) : picture)
-    } else next.set(index, change)
+    } else if (change.type === 'text' || change.type === 'plot')
+      next.set(index, editLabel(original, change, sources))
+    else next.set(index, sourced(change, sources))
   }
   return canvasNote([...next.values()].filter((item): item is CanvasItem => !!item))
 }

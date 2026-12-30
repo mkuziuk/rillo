@@ -1,5 +1,6 @@
 import type { Mark, TabletTools } from './model'
 import {
+  canvasSource,
   checkCanvas,
   cropPicture,
   fullImage,
@@ -52,7 +53,7 @@ export type TabletHandoff = {
 }
 
 export type TabletChange =
-  | { type: 'text'; id: string; note: string; color: Mark['color'] }
+  | ({ type: 'text' } & Pick<Mark, 'id' | 'note' | 'color' | 'textSources'>)
   | ({ type: 'handoff' } & TabletHandoff)
   | {
       type: 'revise'
@@ -334,6 +335,10 @@ export class TabletDrawing {
     const fields = Object.keys(after).filter(
       (key) => Reflect.get(before, key) !== Reflect.get(after, key),
     )
+    // Replacing identical words can change their source. Keep both Undo
+    // stacks aligned with a regular text edit. The symbol stays local.
+    if (!fields.length && after.type === 'text' && after[canvasSource] !== before[canvasSource])
+      fields.push('text')
     // A formula and its domain have to remain a valid combination.
     if (after.type === 'plot') {
       const formula = ['expression', 'from', 'to']
@@ -394,6 +399,10 @@ export class TabletDrawing {
         const { item, fields } = edit
         const update = <T extends CanvasItem>(copy: T) => {
           for (const key of fields) Reflect.set(copy, key, Reflect.get(item, key))
+          // Pasting into an existing desktop label or plot can add a source.
+          // Never replace it with a stale snapshot during a simultaneous move.
+          if (item[canvasSource] && (fields.includes('text') || fields.includes('expression')))
+            copy[canvasSource] = item[canvasSource]
           return copy
         }
         // A delayed move or resize describes the box before the other screen
@@ -407,7 +416,11 @@ export class TabletDrawing {
           const box = cropPicture(current, item.crop ?? fullImage)
           changed[index] = cropPicture(update(box), current.crop ?? fullImage)
         } else changed[index] = update({ ...current })
-      } else changed[index] = edit.item
+      } else
+        changed[index] =
+          edit.item[canvasSource] || !current[canvasSource]
+            ? edit.item
+            : { ...edit.item, [canvasSource]: current[canvasSource] }
       // Two valid gestures can combine into an impossible size. Ignore the
       // stale edit without dropping the session or adding an undo step.
       const result = changed[index]

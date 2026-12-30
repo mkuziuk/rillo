@@ -1,8 +1,13 @@
-import type { Book, Clip, Mark, WritingTool } from '../../shared/model'
+import type { Book, Citation, Clip, Mark, WritingTool } from '../../shared/model'
 import { isBookClip } from '../../shared/model'
+import { anchorSources, markSources } from '../../shared/noteSources'
+import { sourceLimits } from '../../shared/bookContext'
 import { markFromClip } from '../reader/marks'
+import { editTextSources, originalTextSources, preserveOrigins } from '../reader/noteEdits'
 import { chapterAt, type BookPages, type ReadingState } from '../reader/viewer'
 import type { AppState } from '../state'
+import { accessiblePage } from './context'
+import { notePage } from './notes'
 
 export type PutNote = (
   mark: Mark,
@@ -21,6 +26,8 @@ export async function saveNote(
   clips: Clip[],
   marks: Mark[],
   signal: AbortSignal,
+  inputs: Citation[],
+  last: number,
 ) {
   const {
     opened,
@@ -28,7 +35,8 @@ export async function saveNote(
   } = app
   if (!opened) throw new Error('The book has closed.')
   const previous = marks.find((m) => m.id === tool.moveId && m.bookId === opened.id)
-  if (tool.moveId && !previous) throw new Error('This note is no longer available.')
+  if (tool.moveId && (!previous || !notePage(previous, opened.id, port, last)))
+    throw new Error('This note is no longer available.')
   const text = tool.text ?? previous?.note ?? ''
   if (tool.canvas && tool.canvasKey !== previous?.canvas?.key)
     throw new Error('The canvas changed since this question was sent. Reattach the current note.')
@@ -53,11 +61,24 @@ export async function saveNote(
         if (attached.markId) {
           const source = marks.find((m) => m.id === attached.markId && m.bookId === opened.id)
           if (!source) throw new Error('This selection has been removed.')
+          const page = port.pageFor(source)
+          // A PDF highlight can be opened from any sheet it crosses.
+          if (
+            (page !== attached.page && !source.boxes?.some((box) => box.page === attached.page)) ||
+            source.offset !== attached.offset ||
+            markSources(source).some((range) => !accessiblePage(range, port, last))
+          )
+            throw new Error('This selection has changed. Reattach the current note.')
           clip = {
             ...attached,
+            page,
             kind: source.image ? 'image' : 'text',
             text: source.quote,
             image: source.image,
+            boxes: source.boxes,
+            span: source.span,
+            endOffset: source.endOffset,
+            sources: source.sources,
           }
         } else if (
           attached.query &&
@@ -72,23 +93,35 @@ export async function saveNote(
       if (!port.noteAnchor) throw new Error('Select this text in the reader to attach a note.')
       clip = await port.noteAnchor(tool.page, tool.quote, tool.occurrence, signal)
     } else if (tool.area) {
-      clip = { ...pageClip, kind: 'area', ...(await port.getArea(tool.page, tool.area)) }
+      clip = {
+        ...pageClip,
+        kind: 'area',
+        endOffset: port.locationFor(tool.page + 1).offset,
+        ...(await port.getArea(tool.page, tool.area)),
+      }
     }
     const anchored = markFromClip(opened.id, clip, color, text)
     mark = previous
       ? { ...previous, ...anchored, id: previous.id, created: previous.created }
       : anchored
   }
+  // Only newly generated content depends on the context of this turn.
+  // Recoloring, moving, cropping or deleting does not rewrite other items.
+  const sources = sourceLimits([...anchorSources(mark), ...inputs])
+  if (text !== (previous?.note ?? ''))
+    mark.textSources = editTextSources(
+      previous?.note ?? '',
+      previous ? originalTextSources(previous) : [],
+      text,
+      sources,
+    )
   if (tool.canvas) {
     const { applyCanvas, readCanvas } = await import('../canvas/document')
     const initial = previous ? await readCanvas(previous) : []
     signal.throwIfAborted()
-    mark.canvas = await applyCanvas(
-      tool.canvas,
-      initial,
-      clips.map((clip) => clip.image),
-    )
+    mark.canvas = await applyCanvas(tool.canvas, initial, clips, sources)
   }
+  if (previous) mark = preserveOrigins(previous, mark)
   if (!text.trim() && !mark.canvas) throw new Error('Provide the note text or a drawing.')
   if (mark.canvas && !mark.image) mark.type = 'note'
   signal.throwIfAborted()

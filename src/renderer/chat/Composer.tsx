@@ -36,7 +36,6 @@ import type { ChatSession } from './useChat'
 type Props = ChatProps & {
   session: ChatSession
   value: string
-  setValue: (input: string) => void
   input: RefObject<HTMLTextAreaElement | null>
   chooseFiles: () => void
   addingFiles: boolean
@@ -436,7 +435,6 @@ export function Composer(props: Props) {
     session,
     input,
     value,
-    setValue,
     sharePage,
     setSharePage,
     submit,
@@ -559,7 +557,7 @@ export function Composer(props: Props) {
           rows={1}
           value={value}
           ref={input}
-          onChange={(e) => setValue(e.target.value)}
+          {...session.draft.input}
           readOnly={switching}
           aria-label="Question for Codex"
           placeholder={

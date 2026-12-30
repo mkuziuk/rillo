@@ -8,7 +8,7 @@ import {
   contentsFor,
   withinLimit,
 } from '../src/renderer/chat/context'
-import { priorTurns } from '../src/renderer/chat/history'
+import { priorTurns, replySources } from '../src/renderer/chat/history'
 import { findInText } from '../src/renderer/reader/text'
 import type { BookPages, ReadingState } from '../src/renderer/reader/viewer'
 
@@ -67,6 +67,30 @@ describe('reusing book context across turns', () => {
     }
   })
 
+  it('withholds old note snapshots even after the underlying note changes or disappears', () => {
+    const clip: Clip = { ...page, kind: 'text', markId: 'old', page: 1, text: 'Later solution' }
+    const messages = [{ ...question, clips: [clip] }, answer]
+    const limited = priorTurns(messages, fixed, 1)
+    expect(limited.history).toEqual([{ role: 'user', text: question.text }])
+    expect(limited.resolveClip(clip).sources).toEqual([fixed.bookEnd])
+    expect(priorTurns(messages, fixed, 2).history[0].text).toContain(clip.text)
+    const mark = {
+      bookId: question.bookId,
+      id: 'old',
+      page: 1,
+      created: 0,
+      chapter: '',
+      type: 'note' as const,
+      color: 'blue' as const,
+      quote: '',
+      note: clip.text,
+      citations: [{ page: 3 }],
+    }
+    expect(priorTurns(messages, fixed, 2, { marks: [mark] }).history).toEqual(limited.history)
+    const tracked = { ...clip, sources: [{ page: 1 }] }
+    expect(limited.resolveClip(tracked)).toBe(tracked)
+  })
+
   it('distinguishes past conversation from live fixed pages and offsets after Undo', () => {
     for (const [port, clip] of [
       [fixed, page],
@@ -79,9 +103,37 @@ describe('reusing book context across turns', () => {
       const allowed = priorTurns(messages, port, 2, { allowUnavailable: true })
       expect(allowed.history.at(-1)?.text).toBe(answer.text)
       expect(allowed.history[0].text).toContain('[p. ' + clip.page + '] Later text')
-      expect(withinLimit(allowed.attachReply(quote), port, 2)).toBe(false)
+      expect(withinLimit(allowed.resolveClip(quote), port, 2)).toBe(false)
     }
     expect(accessiblePage({ page: 8, offset: 135, endOffset: 200 }, flow, 2)).toBe(2)
+  })
+
+  it('does not trust the same page number in a different edition after Undo', () => {
+    const changed = [
+      { ...question, sourceEditId: 'edited', clips: [{ ...page, page: 1 }] },
+      { ...answer, sourceEditId: 'edited', sources: [{ page: 1 }] },
+    ]
+    expect(priorTurns(changed, fixed, 1, { currentEdit: 'edited' }).history).toHaveLength(2)
+    const restored = priorTurns(changed, fixed, 1)
+    expect(restored.history).toEqual([])
+    expect(withinLimit(restored.resolveClip(quote), fixed, 1)).toBe(false)
+    const full = priorTurns(changed, fixed, 2, { allowUnavailable: true })
+    expect(full.history[0].text).toContain('Later text')
+    expect(full.history[1].text).toBe(answer.text)
+    expect(
+      priorTurns([{ ...answer, id: 'later', sources: full.sources }], fixed, 1).history,
+    ).toEqual([])
+  })
+
+  it('keeps a copied question and the reply it influenced out of narrower history', () => {
+    const copied = { ...question, sources: [{ page: 1, offset: 75, endOffset: 150 }] }
+    const turns = [copied, { ...answer, sources: [] }]
+    expect(priorTurns(turns, flow, 1).history).toEqual([])
+    expect(priorTurns(turns, flow, 2).history.map((m) => m.text)).toEqual([
+      question.text,
+      answer.text,
+    ])
+    expect(priorTurns(turns, flow, 2).sources).toEqual(copied.sources)
   })
 
   it('binds old nested quotes outside the recent window to the original question', () => {
@@ -97,7 +149,7 @@ describe('reusing book context across turns', () => {
     ]
     const limited = priorTurns(messages, fixed, 2)
     expect(limited.history).toEqual([{ role: 'user', text: question.text }])
-    expect(limited.attachReply(quote).sources).toEqual([{ page: 3 }])
+    expect(limited.resolveClip(quote).sources).toEqual([{ page: 3 }])
     expect(priorTurns(messages, fixed, 2, { allowUnavailable: true }).history).toHaveLength(2)
   })
 
@@ -112,7 +164,7 @@ describe('reusing book context across turns', () => {
     const retry = { ...answer, sources: [{ page: 1 }] }
     const limited = priorTurns([{ ...question, readAt: { page: 3 } }, retry], fixed, 2)
     expect(limited.history).toEqual([])
-    expect(withinLimit(limited.attachReply(quote), fixed, 2)).toBe(false)
+    expect(withinLimit(limited.resolveClip(quote), fixed, 2)).toBe(false)
   })
 
   it('does not weaken the saved bounds of a quote when Undo shortens the book', () => {
@@ -126,8 +178,9 @@ describe('reusing book context across turns', () => {
     ]
     const limited = priorTurns(messages, fixed, 2)
     expect(limited.history).toEqual([{ role: 'user', text: question.text }])
-    expect(withinLimit(limited.attachReply(saved), fixed, 2)).toBe(false)
-    expect(withinLimit(limited.attachReply(quote), fixed, 2)).toBe(false)
+    expect(withinLimit(limited.resolveClip(saved), fixed, 2)).toBe(false)
+    expect(withinLimit(limited.resolveClip(quote), fixed, 2)).toBe(false)
+    expect(replySources(messages, fixed.bookEnd).replies.get(answer.id)).toEqual([{ page: 3 }])
     const short = priorTurns(
       messages.filter((m) => !m.interrupted),
       fixed,
@@ -143,7 +196,7 @@ describe('reusing book context across turns', () => {
     ]
     const limited = priorTurns(old, fixed, 1)
     expect(limited.history).toEqual([{ role: 'user', text: question.text }])
-    expect(withinLimit(limited.attachReply(quote), fixed, 1)).toBe(false)
+    expect(withinLimit(limited.resolveClip(quote), fixed, 1)).toBe(false)
     expect(priorTurns(old, fixed, 2).history.at(-1)?.text).toBe('Next chapter')
     const turns = [
       { ...question, clips: [page] },
@@ -160,7 +213,7 @@ describe('reusing book context across turns', () => {
       const turns = [{ ...question, clips: [page] }, ...previous, question, answer]
       const limited = priorTurns(turns, fixed, 2)
       expect(limited.history.map((m) => m.role)).toEqual(['user', 'user'])
-      expect(withinLimit(limited.attachReply(quote), fixed, 2)).toBe(false)
+      expect(withinLimit(limited.resolveClip(quote), fixed, 2)).toBe(false)
       expect(priorTurns(turns, fixed, 2, { allowUnavailable: true }).history.at(-1)?.text).toBe(
         answer.text,
       )

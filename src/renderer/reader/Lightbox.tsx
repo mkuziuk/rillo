@@ -5,19 +5,31 @@ import { fullImage, moveImage, zoomImage } from '../../shared/geometry'
 import { resizeImage } from '../books/media'
 import { IconButton, Modal, Tip, cx, useMenu } from '../components/UI'
 import { useApp } from '../state'
+import { detailSources } from './marks'
 import { wheelZoom } from './viewer'
 import './lightbox.css'
 
 type Drag = { x: number; y: number; start: Box; moved: boolean }
 export type ImageView = { clip: Clip; illustration?: HTMLImageElement; initial?: Box }
 
-function detail(image: HTMLImageElement, view: Box, clip: Clip): Clip {
+async function detail(
+  image: HTMLImageElement,
+  view: Box,
+  clip: Clip,
+  book?: string,
+): Promise<Clip> {
+  const pixels = resizeImage(image, 1900, 0.97, '#ffffff', view)
+  const imageSources = await detailSources(book, clip, view, image)
   return {
     ...clip,
+    markId: undefined,
+    canvasPreview: undefined,
+    sources: imageSources ?? clip.sources,
+    imageSources,
     pinned: false,
     kind: clip.kind === 'file' ? 'file' : 'area',
     text: '',
-    image: resizeImage(image, 1900, 0.97, '#ffffff', view),
+    image: pixels,
     label: clip.kind === 'file' ? 'Detail · ' + clip.label : 'Detail · p. ' + clip.page,
   }
 }
@@ -41,18 +53,20 @@ export function Lightbox({
   const image = useRef<HTMLImageElement>(null)
   const drag = useRef<Drag | undefined>(undefined)
   const wasDrag = useRef(false)
-  const { error } = useApp()
+  const { error, opened } = useApp()
   const zoomed = view.w < 1
   const change = (factor: number) => setView((old) => zoomImage(old, factor))
   const reset = () => setView(fullImage)
-  const useImage = () => {
-    if (!image.current?.naturalWidth) return
+  const useImage = async () => {
+    const current = image.current
+    if (!current?.naturalWidth) return
     try {
       const attachment = zoomed
-        ? detail(illustration ?? image.current, view, clip)
+        ? await detail(illustration ?? current, view, clip, opened?.id)
         : illustration && !clip.image
           ? { ...clip, image: resizeImage(illustration, 1900) }
           : clip
+      if (current !== image.current) return
       onClose()
       ask(attachment)
     } catch (e) {

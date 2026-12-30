@@ -1,4 +1,4 @@
-import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Check, Copy, Maximize2 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import Markdown, { type Components } from 'react-markdown'
@@ -65,7 +65,9 @@ function ExternalLink({ url, children }: { url: string; children: ReactNode }) {
   )
 }
 
-function DisplayEquation({ children }: { children: ReactNode }) {
+type OnCopy = (text: string) => void
+
+function DisplayEquation({ children, onCopyText }: { children: ReactNode; onCopyText?: OnCopy }) {
   const [open, setOpen] = useState(false)
   const [copied, setCopied] = useState(false)
   const equation = useRef<HTMLSpanElement>(null)
@@ -93,6 +95,7 @@ function DisplayEquation({ children }: { children: ReactNode }) {
     if (!tex) return
     try {
       await navigator.clipboard.writeText(tex.trim())
+      onCopyText?.(tex.trim())
       setCopied(true)
     } catch (e) {
       error(e)
@@ -143,12 +146,14 @@ function DisplayEquation({ children }: { children: ReactNode }) {
 
 // Reuse the typeset nodes at a larger size so the expression, accessibility
 // tree and source annotation in the detail view are always identical.
-const mathSpan: Components['span'] = ({ node: _node, ...props }) =>
-  props.className === 'katex-display' ? (
-    <DisplayEquation>{props.children}</DisplayEquation>
-  ) : (
-    <span {...props} />
-  )
+const mathSpan =
+  (onCopyText?: OnCopy): Components['span'] =>
+  ({ node: _node, ...props }) =>
+    props.className === 'katex-display' ? (
+      <DisplayEquation onCopyText={onCopyText}>{props.children}</DisplayEquation>
+    ) : (
+      <span {...props} />
+    )
 
 // Keep completed answers stable during streaming and typing. A compact
 // preview lives inside a button, so it must have no interactive children.
@@ -158,15 +163,25 @@ export const MarkdownView = memo(function MarkdownView({
   citations,
   go,
   preview = false,
+  onCopyText,
 }: {
   text: string
   className?: string
   citations?: Citation[]
   go?: (location: Citation) => void
   preview?: boolean
+  onCopyText?: OnCopy
 }) {
+  const span = useMemo(() => (preview ? 'span' : mathSpan(onCopyText)), [preview, onCopyText])
   return (
-    <div className={cx('rich-text', className)} inert={preview}>
+    <div
+      className={cx('rich-text', className)}
+      inert={preview}
+      onCopy={() => {
+        const selection = window.getSelection()?.toString()
+        if (selection) onCopyText?.(selection)
+      }}
+    >
       <Markdown
         skipHtml
         remarkPlugins={
@@ -174,7 +189,7 @@ export const MarkdownView = memo(function MarkdownView({
         }
         rehypePlugins={[[rehypeKatex, mathOptions]]}
         components={{
-          span: preview ? 'span' : mathSpan,
+          span,
           a: ({ children, href }) => {
             if (preview) return <>{children}</>
             if (href?.startsWith('#rillo-page-')) {
