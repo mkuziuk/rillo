@@ -87,7 +87,8 @@ function pin(artifacts, required, run) {
 
 export async function windowsLinux(id, sha, repositoryId, get, wait = false) {
   const path = 'actions/runs/' + id
-  const deadline = Date.now() + 32 * 60 * 1000
+  // Allow the full 40-minute Windows/Linux package job plus startup time.
+  const deadline = Date.now() + 42 * 60 * 1000
   for (;;) {
     const run = await get(path)
     if (

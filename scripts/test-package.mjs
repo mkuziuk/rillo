@@ -38,6 +38,8 @@ execFileSync(
     'history.spec.ts',
     'quotes.spec.ts',
     'visuals.spec.ts',
+    'canvas-visuals.spec.ts',
+    'reader-panels.spec.ts',
     'reader-preferences.spec.ts',
     'reading-footer.spec.ts',
     'page-preview.spec.ts',

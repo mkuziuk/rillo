@@ -17,6 +17,7 @@
 <p align="center">
   <a href="#install">Install</a> ·
   <a href="docs/guide.md">Reading guide</a> ·
+  <a href="docs/guide.md#arrange-the-sidebars">Sidebars</a> ·
   <a href="docs/guide.md#books-documents-and-scans">Supported files</a> ·
   <a href="docs/guide.md#keyboard-shortcuts">Shortcuts</a>
 </p>

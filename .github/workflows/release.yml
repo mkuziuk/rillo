@@ -61,7 +61,8 @@ jobs:
     if: needs.plan.outputs.run == ''
     name: Build and test ${{ matrix.name }} ${{ matrix.arch }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # Windows and Linux run the packaged suite for multiple installation methods.
+    timeout-minutes: ${{ matrix.name == 'macOS' && 30 || 40 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
@@ -124,7 +125,8 @@ jobs:
       (needs.package.result == 'success' ||
        (needs.package.result == 'skipped' && needs.plan.outputs.run != ''))
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    # Leave time to download, verify and publish after waiting for the other builds.
+    timeout-minutes: 50
     permissions:
       actions: read
       contents: write
