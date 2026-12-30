@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Busy, cx, Divider, IconButton, Menu, MenuItem, Segment } from '../components/UI'
+import { PanelResize } from '../components/PanelResize'
 import { useApp } from '../state'
 import { Cover } from '../library/Cover'
 import { fixedImage } from '../books/media'
@@ -28,7 +29,7 @@ import type { BookSource, FixedSource } from '../books/types'
 import { clean } from '../../shared/model'
 import type { Book, Clip, Location, Mark, NavigationTab } from '../../shared/model'
 import type { Hit, ReadingState, ViewPort } from './viewer'
-import { bookPageLimits } from './viewer'
+import { bookPageLimits, minimumNavigationWidth, type navigationLayout } from './viewer'
 import type { FindState } from './Find'
 import type { ScanJob } from './useRecognition'
 import type { Annotations } from './Annotations'
@@ -39,6 +40,9 @@ import './panel.css'
 
 export type Panel = NavigationTab | 'search'
 type Props = {
+  libraryButton: ReactNode
+  layout: ReturnType<typeof navigationLayout>
+  resize: (width: number) => void
   book: Book
   source: BookSource
   reading: ReadingState
@@ -239,6 +243,7 @@ function Thumbnail({
       className={cx('thumbnail', chosen && 'current')}
       onClick={go}
       aria-label={'Page ' + page}
+      aria-current={chosen ? 'page' : undefined}
     >
       <span>{url && <img alt="" src={url} />}</span>
       {page}
@@ -250,24 +255,33 @@ function Contents({
   port,
   reading,
   go,
-  tab,
-}: Pick<Props, 'source' | 'port' | 'reading' | 'go' | 'tab'>) {
+  layout: { width },
+}: Pick<Props, 'source' | 'port' | 'reading' | 'go' | 'layout'>) {
   const [grid, setGrid] = useState(source.kind === 'fixed' && !reading.chapters.length)
   const list = useRef<HTMLDivElement>(null)
   const { page, pages } = reading.position
   const idx = reading.chapters.findLastIndex((c) => c.page <= page)
   const current = grid ? page : idx
   useLayoutEffect(() => {
-    const target = list.current?.querySelector('.current')
+    const target = list.current?.querySelector<HTMLElement>('.current')
     if (!target) return
-    // Keep a little context above the active chapter without cutting a line in half.
-    const start = target.previousElementSibling?.previousElementSibling
-    if (!grid && start) {
-      start.scrollIntoView({ block: 'start' })
-      // Two long headings can fill a short window by themselves.
-      target.scrollIntoView({ block: 'nearest' })
-    } else target.scrollIntoView({ block: 'center', inline: 'nearest' })
-  }, [tab, grid, current])
+    // Keep the grid still when clicking a nearby page. For a distant jump,
+    // start on a whole row so the header doesn't cut through a thumbnail.
+    if (grid) {
+      const viewport = list.current!.parentElement!.getBoundingClientRect()
+      const row = target.getBoundingClientRect()
+      if (row.top >= viewport.top && row.bottom <= viewport.bottom) return
+      const gridStyle = getComputedStyle(target.parentElement!)
+      const columns = gridStyle.gridTemplateColumns.split(' ').length
+      const above = Math.floor(viewport.height / (row.height + parseFloat(gridStyle.rowGap)) / 2)
+      const first = Math.max(0, page - 1 - above * columns)
+      target.parentElement!.children[first]?.scrollIntoView({ block: 'start' })
+    } else {
+      // Keep two preceding headings in view when they fit.
+      target.previousElementSibling?.previousElementSibling?.scrollIntoView({ block: 'start' })
+    }
+    target.scrollIntoView({ block: 'nearest' })
+  }, [width, grid, current])
   return (
     <div ref={list} className="panel-contents">
       {source.kind === 'fixed' && !!reading.chapters.length && (
@@ -547,7 +561,9 @@ export function BookPanel(props: Props) {
   }, [tab])
   return (
     <>
-      <div className="panel-dismiss" aria-hidden="true" onPointerDown={close} />
+      {!props.libraryButton && (
+        <div className="panel-dismiss" aria-hidden="true" onPointerDown={close} />
+      )}
       <aside
         ref={panel}
         className="book-panel"
@@ -575,19 +591,34 @@ export function BookPanel(props: Props) {
           else field.current?.focus()
         }}
       >
+        {!props.layout.full && (
+          <PanelResize
+            label="Resize navigation"
+            edge="right"
+            width={props.layout.width}
+            min={minimumNavigationWidth}
+            max={props.layout.max}
+            onResize={props.resize}
+          />
+        )}
+        {props.libraryButton && (
+          <div className="navigation-top drag-region">{props.libraryButton}</div>
+        )}
         <div className="book-panel-head">
-          <div className="panel-book">
-            <Cover book={book} />
-            <div className="grow">
-              <strong title={book.title}>{book.title}</strong>
-              <p className="ellipsis" title={book.author}>
-                {book.author || book.extension.toUpperCase()}
-              </p>
+          {!props.libraryButton && (
+            <div className="panel-book">
+              <Cover book={book} />
+              <div className="grow">
+                <strong title={book.title}>{book.title}</strong>
+                <p className="ellipsis" title={book.author}>
+                  {book.author || book.extension.toUpperCase()}
+                </p>
+              </div>
+              <IconButton label="Close navigation" tip={false} className="small" onClick={close}>
+                <X size={17} />
+              </IconButton>
             </div>
-            <IconButton label="Close navigation" tip={false} className="small" onClick={close}>
-              <X size={17} />
-            </IconButton>
-          </div>
+          )}
           <label className="nav-search">
             <Search size={16} />
             <input

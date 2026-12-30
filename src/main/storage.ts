@@ -231,7 +231,10 @@ export class Storage {
       const nav = action.changes.navigation
       if (
         nav !== undefined &&
-        (!nav || !navigationTabs.includes(nav.tab) || typeof nav.open !== 'boolean')
+        (!nav ||
+          !navigationTabs.includes(nav.tab) ||
+          typeof nav.open !== 'boolean' ||
+          (nav.width !== undefined && (!Number.isSafeInteger(nav.width) || nav.width <= 0)))
       )
         throw new Error('Invalid book navigation.')
       if (action.changes.title !== undefined && !clean(action.changes.title))

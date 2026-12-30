@@ -15,10 +15,14 @@ export function useMenu(handler: (cmd: MenuCommand) => void) {
 export function overlayOpen() {
   return !!document.querySelector('[data-rillo-overlay][data-state=open]')
 }
-// Radix portals live under body, outside the reading pane's CSS scope.
-export const DarkPaperContext = createContext(false)
-function usePanelClass(kind: string, className?: string) {
-  return cx('panel', kind, className, useContext(DarkPaperContext) && 'dark-paper')
+// Radix portals live under body, outside the reader's CSS scope.
+export const PanelThemeContext = createContext<React.CSSProperties | undefined>(undefined)
+function usePanelProps(kind: string, className?: string, style?: React.CSSProperties) {
+  const theme = useContext(PanelThemeContext)
+  return {
+    className: cx('panel', kind, className, theme && 'match-book'),
+    style: theme ? { ...theme, ...style } : style,
+  }
 }
 export function Tip({
   label,
@@ -104,7 +108,7 @@ export function Pop({
       <Popover.Portal>
         <Popover.Content
           data-rillo-overlay=""
-          className={usePanelClass('pop', className)}
+          {...usePanelProps('pop', className)}
           sideOffset={9}
           side={side}
           align={align}
@@ -138,7 +142,7 @@ export function Menu({
       <DropdownMenu.Portal>
         <DropdownMenu.Content
           data-rillo-overlay=""
-          className={usePanelClass('menu', className)}
+          {...usePanelProps('menu', className)}
           align={align}
           side={side}
           aria-label={label}
@@ -169,11 +173,7 @@ export function SubMenu({
         <ChevronRight size={14} />
       </DropdownMenu.SubTrigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.SubContent
-          className={usePanelClass('menu')}
-          sideOffset={4}
-          collisionPadding={8}
-        >
+        <DropdownMenu.SubContent {...usePanelProps('menu')} sideOffset={4} collisionPadding={8}>
           {children}
         </DropdownMenu.SubContent>
       </DropdownMenu.Portal>
@@ -264,8 +264,7 @@ export function Modal({
         <Dialog.Content
           data-rillo-overlay=""
           inert={inert}
-          className={usePanelClass('modal', className)}
-          style={style}
+          {...usePanelProps('modal', className, style)}
           aria-describedby={undefined}
           onKeyDown={onKeyDown}
           onEscapeKeyDown={onEscapeKeyDown}

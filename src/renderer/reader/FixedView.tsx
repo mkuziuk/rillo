@@ -1123,7 +1123,6 @@ export function FixedView(props: Props) {
       className="fixed-host"
       data-horizontal-lock={props.horizontalLock !== undefined}
       data-book-content=""
-      data-tint={settings.pdfTint}
       aria-label="Document pages"
     >
       <div ref={track} className="fixed-track" />

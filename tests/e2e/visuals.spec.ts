@@ -126,6 +126,8 @@ test('restores a visual-only reply with book search off and exports inert source
   expect(await color()).toBe('light')
   await r.button('Reading settings').click()
   await r.button('Dusk').click()
+  await expect.poll(color).toBe('dark')
+  await page.getByRole('switch', { name: 'Match book' }).click()
   await page.keyboard.press('Escape')
   await expect.poll(color).toBe('light')
   await r.button('Settings').click()

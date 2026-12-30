@@ -37,15 +37,26 @@
   user-select: none;
   pointer-events: none;
 }
-.fixed-host[data-tint='true'] .fixed-sheet {
+[data-tint='true'] :is(.fixed-sheet, .thumbnail span) {
   background: var(--paper);
 }
-.fixed-host[data-tint='true'] canvas {
+[data-tint='true'] :is(.fixed-sheet canvas, .thumbnail img) {
   mix-blend-mode: multiply;
 }
-.reader[data-paper-dark='true'] .fixed-host[data-tint='true'] canvas {
+.reader[data-paper-dark='true'][data-tint='true'] :is(.fixed-sheet canvas, .thumbnail img) {
   filter: invert(0.95) hue-rotate(180deg);
   mix-blend-mode: screen;
+}
+/* Let the frame form the page edge, keeping separate sheets in spreads and scroll mode. */
+.framed[data-tint='true']:not(.scroll-reader) .fixed-host:has(.fixed-sheet:only-child) {
+  background: var(--sheet-margin, var(--paper));
+}
+.reader[data-paper-dark='true'] .fixed-host {
+  /* Inverting white by 95% leaves 5% white in the screen blend. */
+  --sheet-margin: color-mix(in srgb, white 5%, var(--paper));
+}
+.framed[data-tint='true']:not(.scroll-reader) .fixed-sheet:only-child {
+  box-shadow: none;
 }
 .sheet-loading {
   position: absolute;
@@ -126,7 +137,7 @@
   opacity: 0.5;
   border-radius: 1px;
 }
-.reader[data-paper-dark='true'] .fixed-host[data-tint='true'] .sheet-marks {
+.reader[data-paper-dark='true'][data-tint='true'] .sheet-marks {
   mix-blend-mode: screen;
 }
 .sheet-link {

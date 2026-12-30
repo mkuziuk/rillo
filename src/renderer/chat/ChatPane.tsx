@@ -27,7 +27,8 @@ import {
 } from 'lucide-react'
 import type { Book, Chat, Clip, Location, Mark, Message } from '../../shared/model'
 import type { ReadingState, ViewPort } from '../reader/viewer'
-import { chatPanelWidth, minimumChatWidth } from '../reader/viewer'
+import { minimumChatWidth } from '../reader/viewer'
+import { PanelResize } from '../components/PanelResize'
 import { Busy, Confirm, IconButton, Logo, Modal, Pop, cx, useCurrent } from '../components/UI'
 import { newChatShortcut } from '../platform'
 import { useApp } from '../state'
@@ -375,63 +376,12 @@ function Changes({
   )
 }
 
-function ResizeHandle({ width, viewport }: { width: number; viewport: number }) {
-  const { configure } = useApp()
-  const [drag, setDrag] = useState<number>()
-  const start = useRef(0)
-  const save = (next: number) =>
-    configure({ chatWidth: next >= viewport ? 'full' : chatPanelWidth(next, viewport) })
-  const resize = (x: number) => {
-    const next = width + start.current - x
-    return x <= 8 || next >= viewport - 8 ? viewport : chatPanelWidth(next, viewport)
-  }
-  return (
-    <div
-      className={cx('chat-handle', width === viewport && 'full', drag !== undefined && 'resizing')}
-      role="separator"
-      aria-label="Resize chat"
-      tabIndex={0}
-      aria-orientation="vertical"
-      aria-valuenow={drag ?? width}
-      aria-valuemin={minimumChatWidth}
-      aria-valuemax={viewport}
-      style={{ transform: drag === undefined ? undefined : 'translateX(' + (width - drag) + 'px)' }}
-      onPointerDown={(e) => {
-        if (e.button === 0) {
-          start.current = e.clientX
-          e.currentTarget.setPointerCapture(e.pointerId)
-          setDrag(width)
-        }
-      }}
-      onPointerMove={(e) => {
-        if (drag !== undefined) setDrag(resize(e.clientX))
-      }}
-      onPointerCancel={() => setDrag(undefined)}
-      onPointerUp={(e) => {
-        if (drag !== undefined) {
-          setDrag(undefined)
-          if (e.clientX !== start.current) save(resize(e.clientX))
-        }
-      }}
-      onDoubleClick={() => save(370)}
-      onKeyDown={(e) => {
-        if (e.key === 'Home') save(minimumChatWidth)
-        else if (e.key === 'End') save(viewport)
-        else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft')
-          save(width + (e.key === 'ArrowLeft' ? 20 : -20))
-        else return
-        e.preventDefault()
-        e.stopPropagation()
-      }}
-    />
-  )
-}
-
 export default function ChatPane(props: ChatProps) {
   const { book, open, close, reading, port, go, zoom, clips, setClips, width, viewport, overlay } =
     props
   const {
     library: { settings },
+    configure,
     showSettings,
     alert,
   } = useApp()
@@ -673,7 +623,14 @@ export default function ChatPane(props: ChatProps) {
           <span>Images, PDFs, Word documents and text</span>
         </div>
       )}
-      <ResizeHandle width={width} viewport={viewport} />
+      <PanelResize
+        label="Resize chat"
+        edge="left"
+        width={width}
+        min={Math.min(minimumChatWidth, viewport)}
+        max={viewport}
+        onResize={(next) => configure({ chatWidth: next >= viewport ? 'full' : next })}
+      />
       <div
         className="chat-top drag-region"
         style={{ '--chat-left': viewport - width + 'px' } as CSSProperties}
@@ -693,13 +650,15 @@ export default function ChatPane(props: ChatProps) {
         </IconButton>
         <HistoryButton session={session} choose={choose} book={book} />
         {overlay && (
-          <IconButton label="Settings" side="bottom" shortcut="⌘," onClick={showSettings}>
-            <Settings size={17} />
-          </IconButton>
+          <>
+            <IconButton label="Settings" side="bottom" shortcut="⌘," onClick={showSettings}>
+              <Settings size={17} />
+            </IconButton>
+            <IconButton label="Close chat" side="bottom" shortcut="⌘J" onClick={close}>
+              <X size={18} />
+            </IconButton>
+          </>
         )}
-        <IconButton label="Close chat" side="bottom" shortcut="⌘J" onClick={close}>
-          <X size={18} />
-        </IconButton>
       </div>
       <div
         className="chat-log grow"

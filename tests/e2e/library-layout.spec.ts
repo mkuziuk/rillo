@@ -52,7 +52,7 @@ test('Rest blinks once in an empty shelf and chat, and stays still with reduced 
   expect(await rest('.chat-welcome')).toBe(art)
 })
 
-test('Rest follows dark surfaces without moving the layout or replacing the illustration', async ({
+test('Rest follows dark and tinted surfaces without moving the layout or replacing the illustration', async ({
   reader: r,
 }) => {
   const page = r.page
@@ -81,6 +81,10 @@ test('Rest follows dark surfaces without moving the layout or replacing the illu
   await r.button('All books').click()
   await r.open('The Great Gatsby')
   await r.button('Ask Codex').click()
+  await masked('.chat-welcome', true)
+  await r.button('Reading settings').click()
+  await page.getByRole('switch', { name: 'Match book' }).click()
+  await page.keyboard.press('Escape')
   await masked('.chat-welcome', false)
   for (const paper of ['Night', 'Dusk', 'Paper']) {
     await r.button('Reading settings').click()

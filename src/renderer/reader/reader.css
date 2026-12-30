@@ -9,6 +9,40 @@
   display: flex;
   align-items: center;
 }
+/* The paper stays untouched. Mix a little ink into the surface around it,
+   including menus rendered outside the reader by Radix. */
+.match-book {
+  --surface: light-dark(
+    color-mix(in srgb, var(--ink) 5.5%, var(--paper)),
+    color-mix(in srgb, var(--ink) 10%, var(--paper))
+  );
+  --raised: light-dark(
+    color-mix(in srgb, white 42%, var(--surface)),
+    color-mix(in srgb, var(--ink) 6.4%, var(--surface))
+  );
+  --bg: var(--surface);
+  --floating: var(--raised);
+  --text: var(--ink);
+  --sub: color-mix(in srgb, var(--text) 82%, var(--surface));
+  --muted: color-mix(in srgb, var(--text) 78%, var(--surface));
+  --faint: color-mix(in srgb, var(--text) 62%, var(--surface));
+  --line: color-mix(in srgb, var(--text) 13%, var(--surface));
+  --hover: color-mix(in srgb, var(--text) 6.5%, transparent);
+  --pressed: color-mix(in srgb, var(--text) 9%, transparent);
+  --control: color-mix(in srgb, var(--text) 7.5%, var(--surface));
+  --accent: var(--ink-accent);
+  --accent-bold: light-dark(
+    color-mix(in srgb, var(--accent) 87%, black),
+    color-mix(in srgb, var(--accent) 84%, white)
+  );
+  --accent-tint: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  --action: var(--ink);
+  --on-action: var(--paper);
+  --danger: light-dark(#b52a20, #ff8a7f);
+  --shadow:
+    0 12px 40px -6px light-dark(#30261422, #0006), 0 3px 8px light-dark(#2b200913, #0003),
+    0 0 0 1px var(--line);
+}
 .reader {
   height: 100%;
   display: flex;
@@ -20,11 +54,22 @@
   --ink-hover: color-mix(in srgb, var(--ink) 7%, transparent);
   --ink-selected: color-mix(in srgb, var(--ink-accent) 11%, transparent);
 }
+.reader-workspace {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.chat-overlay .reader-workspace {
+  isolation: isolate;
+}
+/* Reserve the saved width even before pagination supplies the navigation. */
+.nav-docked .reader-workspace {
+  padding-left: var(--nav-width);
+}
 .reading-pane {
   position: relative;
   display: flex;
   flex-direction: column;
-  flex: 1;
   min-width: 0;
   height: 100%;
   color: var(--ink);
@@ -60,7 +105,7 @@
   font-size: 13px;
   font-weight: 510;
   letter-spacing: 0.03px;
-  max-width: calc(100% - 650px);
+  max-width: calc(100% - 785px);
   text-align: center;
   pointer-events: none;
 }
@@ -187,7 +232,7 @@
 }
 @container (max-width:850px) {
   .reader-title {
-    max-width: calc(100% - 630px);
+    max-width: calc(100% - 775px);
   }
 }
 @container (max-width:740px) {
@@ -195,7 +240,7 @@
     display: none;
   }
   .reader-title {
-    max-width: calc(100% - 575px);
+    max-width: calc(100% - 590px);
   }
   .reader-bar {
     padding-right: 8px;
@@ -453,6 +498,88 @@
 :is(.fixed-reader, .scroll-reader) .reader-bottom {
   border-top: 1px solid var(--ink-line);
 }
+.panel-handle {
+  position: absolute;
+  inset: 0 auto 0 -4px;
+  z-index: 7;
+  width: 8px;
+  cursor: col-resize;
+  -webkit-app-region: no-drag;
+  touch-action: none;
+  outline: none;
+}
+.panel-handle.right {
+  inset: 0 -4px 0 auto;
+}
+.panel-handle.full {
+  width: 16px;
+}
+.panel-handle.full::after {
+  right: 11px;
+}
+.panel-handle::after {
+  content: '';
+  position: absolute;
+  inset: 0 3px;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.panel-handle:hover::after,
+.panel-handle:focus-visible::after {
+  opacity: 0.55;
+}
+.panel-handle.resizing::after {
+  opacity: 0.9;
+}
+.framed,
+.framed .reading-pane {
+  background: var(--surface);
+}
+.framed .reader-stage {
+  width: auto;
+  z-index: 1;
+  border-radius: 7px;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent),
+    0 2px 6px #00000014,
+    0 7px 18px #211a1114;
+}
+.framed:not(.nav-docked) .reader-stage {
+  margin-left: 12px;
+}
+.framed:not(.chat-open) .reader-stage {
+  margin-right: 12px;
+}
+.framed :is(.reader-bar, .reader-bottom, .find-strip) {
+  border: none;
+  --ink: var(--text);
+  --ink-sub: var(--sub);
+  --ink-accent: var(--accent);
+  --ink-line: var(--line);
+  --ink-hover: var(--hover);
+  --ink-selected: var(--accent-tint);
+}
+.nav-docked .reader-bar {
+  padding-left: 0;
+}
+.framed.chat-open .reader-bar {
+  padding-right: 0;
+}
+.nav-docked .reader-bottom .reader-history {
+  margin-left: 0;
+}
+.framed.chat-open .reader-bottom .zoom-controls {
+  margin-right: 0;
+}
+.nav-docked .reader-title {
+  max-width: calc(100% - 480px);
+}
+.nav-docked.chat-open .reader-title {
+  max-width: calc(100% - 340px);
+  display: block;
+}
+
 .chat-pane,
 .chat-loading {
   background: var(--surface);

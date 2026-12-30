@@ -137,7 +137,7 @@ test('keeps a large EPUB in spine order, loads distant figures and restores a bo
   await r.button('Table of contents').click()
   await r.page.locator('.chapter-row').filter({ hasText: 'Station 127' }).click()
   await expect(sections.nth(126).locator('h2')).toBeInViewport()
-  await r.button('Search book').click()
+  await expect(r.button('Close navigation')).toBeVisible()
   await r.label('Search in book').fill('Log entry 106.')
   await r.page.locator('.search-hit').first().click()
   await expect(sections.nth(105).locator('h2')).toBeInViewport()

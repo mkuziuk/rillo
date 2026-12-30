@@ -28,7 +28,10 @@ test('overlays a zoomed PDF without resizing, repainting or turning its pages', 
       const style = getComputedStyle(el)
       return {
         flush: nav.left === 0 && nav.top === bar.bottom && nav.bottom === innerHeight,
-        opaque: style.backgroundColor.startsWith('rgb(') && style.backdropFilter === 'none',
+        // CSS color-mix serializes as color(srgb …) in Chromium.
+        opaque:
+          /^(rgb\(|color\(srgb [^/]+\)$)/.test(style.backgroundColor) &&
+          style.backdropFilter === 'none',
         pageUnderneath: document.querySelector('.reader-stage')!.getBoundingClientRect().left === 0,
       }
     }),
@@ -158,14 +161,16 @@ test('remembers the last tab and open state per book without saving searches', a
   await expect(r.button('Notes')).toHaveAttribute('aria-pressed', 'true')
 })
 
-test('follows app appearance in Codex without changing the open book’s paper or ink', async ({
-  reader: r,
-}) => {
+test('follows app appearance in both panels when Match book is off', async ({ reader: r }) => {
   const p = r.page
   await r.open('The Great Gatsby')
   await r.button('Ask Codex').click()
   await expect(r.label('Question for Codex')).toBeFocused()
   const chat = p.locator('.chat-pane')
+  await r.button('Table of contents').click()
+  await r.button('Reading settings').click()
+  await p.getByRole('switch', { name: 'Match book' }).click()
+  await p.keyboard.press('Escape')
   for (const paper of ['Night', 'Dusk', 'Paper', 'Sepia']) {
     await r.button('Reading settings').click()
     const swatch = r.button(paper)
@@ -182,7 +187,9 @@ test('follows app appearance in Codex without changing the open book’s paper o
       await expect(chat).toHaveCSS('color', dark ? 'rgb(244, 243, 239)' : 'rgb(39, 38, 34)')
       await expect(chat).toHaveCSS('background-color', surface)
       await expect(p.locator('.composer')).toHaveCSS('background-color', surface)
-      await expect(p.locator('.reading-pane')).toHaveCSS('background-color', background)
+      await expect(p.locator('.book-panel')).toHaveCSS('background-color', surface)
+      await expect(p.locator('.reading-pane')).toHaveCSS('background-color', surface)
+      await expect(p.locator('.reader-stage')).toHaveCSS('background-color', background)
       await expect(p.locator('.flow-book')).toHaveCSS('color', ink)
     }
     await p.emulateMedia({ colorScheme: 'light' })
@@ -203,7 +210,7 @@ test('follows app appearance in Codex without changing the open book’s paper o
   }
 })
 
-test('keeps reader and canvas panels dark on Night paper while chat menus stay light', async ({
+test('matches reader, canvas and chat menus to Night paper while app settings stay light', async ({
   reader: r,
 }) => {
   const p = r.page
@@ -219,7 +226,7 @@ test('keeps reader and canvas panels dark on Night paper while chat menus stay l
   await expect(p.locator('.preferences')).toHaveCSS('color-scheme', 'light')
   await r.button('Close').click()
   await r.button('Chat history').click()
-  await expect(p.locator('.chat-history')).toHaveCSS('color-scheme', 'light')
+  await expect(p.locator('.chat-history')).toHaveCSS('color-scheme', 'dark')
   await p.keyboard.press('Escape')
   await r.button('Close chat').click()
   await r.button('Table of contents').click()

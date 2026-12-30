@@ -11,7 +11,7 @@ import type {
   TextSpan,
 } from '../../shared/model'
 import type { Chapter } from '../books/types'
-import { clamp } from '../../shared/model'
+import { clamp, defaultPanelWidth } from '../../shared/model'
 import { zoomImage } from '../../shared/geometry'
 
 // The restored chat and its loading placeholder must occupy the same space.
@@ -19,8 +19,26 @@ import { zoomImage } from '../../shared/geometry'
 export const minimumChatWidth = 318
 export function chatPanelWidth(preferred: number | 'full', viewport = window.innerWidth) {
   if (preferred === 'full') return viewport
-  const width = Number.isFinite(preferred) ? Math.round(preferred) : 370
+  const width = Number.isFinite(preferred) ? Math.round(preferred) : defaultPanelWidth
   return Math.min(viewport, Math.max(minimumChatWidth, width))
+}
+
+// On compact windows keep the current page intact under temporary navigation.
+// In a three-column layout keep enough room for the page and its controls.
+export const minimumNavigationWidth = 280
+export function navigationLayout(
+  preferred = defaultPanelWidth,
+  viewport: number,
+  chatWidth: number,
+) {
+  const available = viewport - chatWidth
+  const minPage = 480
+  const docked = viewport >= 960 && available >= minimumNavigationWidth + minPage
+  // Leave room to click outside an overlay, or fill a very narrow pane.
+  const full = available < 465
+  const max = full ? available : available - (docked ? minPage : 96)
+  const width = Number.isFinite(preferred) ? Math.round(preferred) : defaultPanelWidth
+  return { docked, full, max, width: full ? available : clamp(width, minimumNavigationWidth, max) }
 }
 
 export const zoomLimits = { min: 50, max: 400 }
