@@ -1,11 +1,7 @@
-**Rillo 1.14.0** lets you move and resize several objects together in a canvas note. Drag a **Rectangle** (R) or draw a **Lasso** (F) around a plot, its labels and your handwriting. Drag inside the selection to move it or pull the round corner to scale it. Each object stays editable. [Watch both tools in action](https://github.com/mkuziuk/rillo/blob/main/docs/canvas-selection.webp)
+**Rillo 1.14.1** lets Codex edit an existing note without an attachment. With **Full access** on, try “Add both solutions to my Lecture 3 note on page 25.” Codex can update the Markdown or individual objects on the canvas while keeping your handwriting editable. If several notes match, reply with the label Codex offers, such as `@note2`.
 
-With **Full access**, Codex can find saved notes in the open book without an attachment. An image-capable model can read your handwriting. With **Search the open book** also enabled, ask it to pin an explanation directly to a diagram or a group of equations. [See the textbook example with scripted replies](https://github.com/mkuziuk/rillo/blob/main/docs/codex-notes.webp)
-
-- On a paired tablet, tap the diagonal arrows at the top right to [write in full screen](https://github.com/mkuziuk/rillo/blob/main/docs/tablet-fullscreen.webp) in supported browsers. Switch notes without leaving full screen.
-- Notes open in a larger window. Adjust width and height independently in [**Settings → Note window**](https://github.com/mkuziuk/rillo/blob/main/docs/note-size.webp).
-- The zoom menu now stops at 200%. Choose **Custom zoom…** for magnification up to 400%. Saved zoom levels still work.
-- All five **Library Sync** schedules are readable in dark mode on Ubuntu.
+- **Avoid spoilers** checks where a note’s text and drawings came from. If you paste a solution from page 50 into an earlier note, Rillo leaves that note out of automatic lookups until you reach page 50 or remove the solution. Rillo also rechecks chat history, quotes and the chapter outline after text reflows or you undo a book edit.
+- **Settings → Note window** now applies to Edit, Read and Canvas, including notes with drawings. [See how the same note fits in Read and Canvas](https://github.com/mkuziuk/rillo/blob/main/docs/note-views.webp)
 
 **Upgrading from 1.11.4 or earlier on a Mac with Library Sync?** Save your recovery key from **Settings → Manage Sync → Show Recovery Key** first. After updating, reconnect to the same folder or account with that key or approval from a trusted computer. Choose your preferred schedule again.
 

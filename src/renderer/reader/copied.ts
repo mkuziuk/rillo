@@ -3,7 +3,7 @@ import { sourceLimits } from '../../shared/bookContext'
 
 // Keep provenance local to this reader. The system clipboard still contains
 // just the selected text or PNG. Browsers can re-encode PNGs between events.
-type Selection = string | HTMLImageElement | HTMLCanvasElement
+type Selection = string | HTMLImageElement
 type Copy = {
   book: string
   value: string
@@ -16,10 +16,10 @@ function key(selection: Selection) {
   if (typeof selection === 'string') return selection.replaceAll('\r\n', '\n').trim()
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 32
-  canvas.getContext('2d')!.drawImage(selection, 0, 0, 32, 32)
-  const width = selection instanceof HTMLImageElement ? selection.naturalWidth : selection.width
-  const height = selection instanceof HTMLImageElement ? selection.naturalHeight : selection.height
-  return [width, height, canvas.toDataURL()].join('/')
+  // Keep the sample on the CPU even if the image has already been drawn
+  // on a GPU-backed canvas. The two paths can choose different filters.
+  canvas.getContext('2d', { willReadFrequently: true })!.drawImage(selection, 0, 0, 32, 32)
+  return [selection.naturalWidth, selection.naturalHeight, canvas.toDataURL()].join('/')
 }
 
 export function rememberCopy(book: string, selection: Selection, sources: Citation[]) {

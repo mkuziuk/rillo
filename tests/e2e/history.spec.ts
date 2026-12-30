@@ -87,10 +87,15 @@ test('keeps new questions usable after Undo shortens a reflowable book', async (
   ])
 })
 
+const compass = (r: ReaderApp) =>
+  r.page.locator('.flow-book p').filter({ hasText: 'Charts and a compass.' })
+
 async function askAboutRoute(r: ReaderApp, request: string) {
-  const start = 'A sailor checked the tide at dawn. '.repeat(16)
+  // Keep the second match on the tall page and beyond the shorter page
+  // without depending on the width of the platform's fallback font.
+  const start = 'The tide rose at dawn.\n\n'.repeat(14)
   const path = await r.newDocument(
-    'Charts. ' + start + 'Charts and a compass. ' + start.repeat(6),
+    'Charts.\n\n' + start + 'Charts and a compass.\n\n' + start.repeat(3),
     'Route.txt',
   )
   await r.import(path)
@@ -99,6 +104,7 @@ async function askAboutRoute(r: ReaderApp, request: string) {
   await r.button('Ask Codex').click()
   await r.allowSpoilers()
   await r.button('Remove current page').click()
+  await expect(compass(r)).toBeInViewport()
   await r.ask(request)
   expect((await lastQuestion(r)).references).toEqual([])
   const original = (await r.audit()).at(-1).text
@@ -120,6 +126,7 @@ for (const request of ['Read the opening', 'Search the opening']) {
     await r.size(810, 590)
     await avoidSpoilers(r)
     await r.go(1)
+    await expect(compass(r)).not.toBeInViewport()
     await r.ask(request)
     const narrowed = (await r.audit()).at(-1)
     expect(narrowed).toMatchObject({ success: true })
@@ -180,6 +187,7 @@ test('rechecks a saved search answer and replies that reused it after reflow', a
   await r.size(810, 590)
   await r.open('Route')
   await r.go(1)
+  await expect(compass(r)).not.toBeInViewport()
   await r.button('New chat').click()
   await r.button('Full access').click()
   // Isolate the note from page lookups and from the original chat.

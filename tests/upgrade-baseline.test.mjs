@@ -26,6 +26,10 @@ it.each(['previous-to-checkout', 'published'])('uses a strictly earlier release 
     RILLO_BASE_VERSION: '1.13.1',
     BASE_COMMIT: '9d601b230b7620a06b7feff2596a26263a8f7af6',
   })
+  expect(upgradeBaseline('1.14.1', mode)).toEqual({
+    RILLO_BASE_VERSION: '1.14.0',
+    BASE_COMMIT: '79f416106f157d646ca0d1b83467523c1b45ea43',
+  })
   expect(() => upgradeBaseline('0.0.0', mode)).toThrow('No earlier release')
   expect(() => upgradeBaseline('1.11.5-rc.1', mode)).toThrow()
 })
@@ -39,14 +43,14 @@ it('passes both pinned values to subsequent Actions steps before installation', 
   const cwd = mkdtempSync(join(tmpdir(), 'rillo-upgrade-'))
   const file = join(cwd, 'env')
   try {
-    writeFileSync(join(cwd, 'package.json'), JSON.stringify({ version: '1.14.0' }))
+    writeFileSync(join(cwd, 'package.json'), JSON.stringify({ version: '1.14.1' }))
     execFileSync(process.execPath, [resolve('tests/fixtures/updates/baseline.mjs')], {
       cwd,
       env: { ...process.env, RILLO_TEST_UPGRADE: 'previous-to-checkout', GITHUB_ENV: file },
     })
     expect(readFileSync(file, 'utf8').trim().split('\n')).toEqual([
-      'RILLO_BASE_VERSION=1.13.1',
-      'BASE_COMMIT=9d601b230b7620a06b7feff2596a26263a8f7af6',
+      'RILLO_BASE_VERSION=1.14.0',
+      'BASE_COMMIT=79f416106f157d646ca0d1b83467523c1b45ea43',
     ])
   } finally {
     rmSync(cwd, { force: true, recursive: true })
