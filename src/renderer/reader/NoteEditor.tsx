@@ -22,7 +22,7 @@ import { clamp, errorMessage, highlightColors } from '../../shared/model'
 import { labeledPage } from '../../shared/pageLabels'
 import { chapterAt, type ReadingState, type ViewPort } from './viewer'
 import type { Citation, HighlightColor, Mark } from '../../shared/model'
-import { anchorSources, markSources, sameSources } from '../../shared/noteSources'
+import { anchorSources, markSources, sameSources, sameTextSources } from '../../shared/noteSources'
 import { sourceLimits } from '../../shared/bookContext'
 import type { CanvasItem, CanvasNote } from '../../shared/canvas'
 import type { CanvasHandle } from '../canvas/CanvasEditor'
@@ -199,7 +199,9 @@ export function NoteEditor({
   const board = useRef<CanvasHandle>(null)
   const drawing = mode === 'canvas'
   const hasCanvas = draft !== undefined ? draft.length > 0 : !!initial.canvas
+  const [originalRanges] = useState(() => originalTextSources(initial))
   const [note, setNote] = useState(initial.note)
+  const [textSources, setTextSources] = useState(originalRanges)
   const [color, setColor] = useState(initial.color)
   const [confirm, setConfirm] = useState(false)
   const [sending, setSending] = useState(false)
@@ -221,7 +223,8 @@ export function NoteEditor({
   const ready = !saving && !sending && !busy && valid
   const canSave = ready && (!plainNote || !!note.trim() || hasCanvas)
   const canShare = ready && (!openedExisting || canSave)
-  const changed = note !== initial.note || color !== initial.color || moved || draft !== undefined
+  const textChanged = note !== initial.note || !sameTextSources(originalRanges, textSources)
+  const changed = textChanged || color !== initial.color || moved || draft !== undefined
   const saved = existing && !changed
   const location = useMemo(() => {
     // Keep an unchanged note at its exact text offset, even after reflow.
@@ -237,7 +240,6 @@ export function NoteEditor({
   }, [moved, valid, originalPage, initial, port, page, reading])
   const printed = reading.pageLabels?.[page - 1]
   const writtenAt = useCurrent(sourceLimits([...sources, location]))
-  const textSources = useRef(initial.textSources)
   const copySource = useCallback(
     (text: string) => {
       const bounds = initial.question
@@ -249,14 +251,13 @@ export function NoteEditor({
   )
   const copied = useCallback(
     (text: string) => {
-      const ranges = textSources.current ?? originalTextSources(initial)
       // Rendered text may differ from the Markdown, particularly for formulas.
       // When the selection is ambiguous, keep the sources of the whole text.
       const start = note.indexOf(text)
       const unique = start >= 0 && start === note.lastIndexOf(text)
-      rememberMarkdown(markdownCopy(initial.bookId, text, ranges, unique ? start : undefined))
+      rememberMarkdown(markdownCopy(initial.bookId, text, textSources, unique ? start : undefined))
     },
-    [initial, note],
+    [initial, note, textSources],
   )
   const scroll = useRef({ edit: 0, read: 0 })
 
@@ -277,7 +278,7 @@ export function NoteEditor({
         initial,
         () => writtenAt.current,
         (text, origins) => {
-          textSources.current = origins
+          setTextSources(origins)
           setNote(text)
         },
       )
@@ -324,13 +325,13 @@ export function NoteEditor({
       color,
       type: initial.image ? 'clip' : text || canvas ? 'note' : 'highlight',
     }
-    if (text !== initial.note) {
-      const ranges = text ? textSources.current : []
+    if (textChanged || text !== initial.note) {
+      const ranges = text ? textSources : []
       const anchor = anchorSources(next)
       if (
         plainNote ||
         initial.textSources ||
-        ranges?.some((range) => !sameSources(range.sources, anchor))
+        ranges.some((range) => !sameSources(range.sources, anchor))
       )
         next.textSources = ranges
     }

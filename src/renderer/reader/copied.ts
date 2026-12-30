@@ -67,5 +67,9 @@ export function pastedMarkdown(book: string, text: string, transfer = last) {
   // CodeMirror adds a newline when pasting a line copied without a selection.
   // A trimmed match alone is enough for the limits, but not for positions.
   const exact = copy && (text === copy.text || (copy.linewise && text === copy.text + '\n'))
-  return { sources: transfer.sources, ranges: exact ? copy.ranges : undefined }
+  // Even identical pasted words can replace an earlier passage. When the
+  // exact runs are unknown, apply the combined bounds to the insertion.
+  const sources = transfer.sources
+  const ranges = exact ? copy.ranges : [{ start: 0, end: text.length, sources }]
+  return { sources, ranges }
 }

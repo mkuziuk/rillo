@@ -1,7 +1,7 @@
 import { canvasSource, type CanvasItem, type Label, type Plot } from '../../shared/canvas'
 import { sourceLimits } from '../../shared/bookContext'
 import type { Citation, Location, Mark, TextSources, TextSpan } from '../../shared/model'
-import { anchorSources } from '../../shared/noteSources'
+import { anchorSources, sameSources, sameTextSources } from '../../shared/noteSources'
 import type { DrawingEdit, Scene } from '../../shared/tablet'
 import {
   markdownCopy,
@@ -54,6 +54,17 @@ export function desktopSources(book: string, sources: Citation[]) {
   return {
     add: (item: CanvasItem) => (item[canvasSource] ? item : sourced(item, sources)),
     pastedImage: (image: HTMLImageElement) => pastedSources(book, image),
+    sameLabelSources(previous: CanvasItem, next: CanvasItem) {
+      const a = previous[canvasSource],
+        b = next[canvasSource]
+      return (
+        a === b ||
+        (!!a &&
+          !!b &&
+          sameSources(a.sources, b.sources) &&
+          sameTextSources(a.ranges ?? [], b.ranges ?? []))
+      )
+    },
     copyText(item: CanvasItem | undefined, text: string, start: number, paste?: LabelPaste) {
       const origin = item?.[canvasSource]
       if (item?.type === 'text' && origin?.ranges) {
@@ -65,7 +76,12 @@ export function desktopSources(book: string, sources: Citation[]) {
       const bounds = origin?.sources ?? sources
       rememberCopy(book, text, copied ? sourceLimits([...bounds, ...copied]) : bounds)
     },
-    label<T extends Label | Plot>(previous: CanvasItem | undefined, next: T, paste?: LabelPaste) {
+    label<T extends Label | Plot>(
+      previous: CanvasItem | undefined,
+      next: T,
+      paste?: LabelPaste,
+      range?: TextSpan,
+    ) {
       const copied = paste && pastedMarkdown(book, paste.text)
       const selection = paste?.selection
       const exact =
@@ -78,7 +94,7 @@ export function desktopSources(book: string, sources: Citation[]) {
         previous,
         next,
         copied?.sources ?? sources,
-        exact ? { ...selection, pasted: copied?.ranges } : undefined,
+        exact ? { ...selection, pasted: copied?.ranges } : range,
       )
     },
   }

@@ -369,7 +369,12 @@ export function CanvasBoard({
     const { index, label } = typing
     const source = items[index]
     setTyping(undefined)
-    if (cancel || (source?.type === 'text' && label.text === source.text)) {
+    if (
+      cancel ||
+      (source?.type === 'text' &&
+        label.text === source.text &&
+        (!origins || origins.sameLabelSources(source, label)))
+    ) {
       result(items)
       return
     }
@@ -752,7 +757,7 @@ export function CanvasBoard({
           if (origins && (typing || plot !== undefined)) {
             const input = textInput.current
             pasted.current = {
-              text: e.clipboardData.getData('text/plain'),
+              text: e.clipboardData.getData('text/plain').replaceAll('\r\n', '\n'),
               selection: input
                 ? { start: input.selectionStart, end: input.selectionEnd }
                 : undefined,
@@ -867,15 +872,15 @@ export function CanvasBoard({
             height: labelBox.height + 2,
             transform: 'scale(' + view.zoom + ')',
           }}
-          onChange={(e) => {
-            const value = { ...label, text: e.target.value }
+          onInput={(e) => {
+            const value = { ...label, text: e.currentTarget.value }
             const next =
               labelHistory.current?.change(
                 label.text,
                 label,
-                value.text,
-                (e.nativeEvent as InputEvent).inputType,
-                () => origins?.label(label, value, pasted.current) ?? value,
+                e.currentTarget,
+                e.nativeEvent,
+                (range) => origins?.label(label, value, pasted.current, range) ?? value,
               ) ?? value
             pasted.current = undefined
             setTyping({ ...typing, label: next })

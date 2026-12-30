@@ -77,6 +77,51 @@ async function pasteAndRedo(field: Locator) {
   await expect(field).toHaveValue('seventh day')
 }
 
+test('keeps the later copy when deleting identical earlier text in a draft and canvas', async ({
+  reader: r,
+}) => {
+  const book = await laterPassage(r)
+  const words = 'seventh day'
+  async function replaceFirst(field: Locator) {
+    await field.press('ArrowRight')
+    await paste(field, words)
+    await r.page.keyboard.insertText(words)
+    await expect(field).toHaveValue(words + words)
+    await field.evaluate(
+      (el: HTMLTextAreaElement, length) => el.setSelectionRange(0, length),
+      words.length,
+    )
+    await field.press('Backspace')
+    await expect(field).toHaveValue(words)
+  }
+  const draft = r.label('Question for Codex')
+  await draft.fill(words)
+  await replaceFirst(draft)
+  await r.button('Send question').click()
+  await expect(r.page.locator('.chat-question')).toContainText(words)
+  const [chat] = await r.page.evaluate((id) => window.rillo.chats(id), book.id)
+  const [question] = await r.page.evaluate((id) => window.rillo.history(id), chat.id)
+  expect(question.sources).toEqual([{ page: 5 }])
+
+  await r.button('Close chat').click()
+  await r.button('Table of contents').click()
+  await r.button('Notes').click()
+  await r.button('Add canvas note').click()
+  await r.button('Text box').click()
+  const board = r.page.locator('.drawing-board')
+  await board.click({ position: { x: 240, y: 160 } })
+  const label = r.label('Canvas text')
+  await label.fill(words)
+  await label.press('Enter')
+  await board.press('Enter')
+  await replaceFirst(label)
+  await label.press('Enter')
+  await r.button('Save').click()
+  await expect(board).toHaveCount(0)
+  const [mark] = await r.marks(book.id)
+  expect(mark.canvas).toMatchObject({ label: words, origins: [{ sources: [{ page: 5 }] }] })
+})
+
 test('protects pasted questions through a draft restart, saving the answer and copying its question', async ({
   reader: r,
 }) => {
@@ -231,3 +276,26 @@ for (const action of ['cut and paste', 'drag and drop']) {
     ])
   })
 }
+
+test('saves the new source when identical Markdown replaces an earlier passage', async ({
+  reader: r,
+}) => {
+  const book = await laterPassage(r)
+  await r.button('Close chat').click()
+  await r.button('Table of contents').click()
+  await r.button('Notes').click()
+  await r.button('Add page note').click()
+  const note = r.label('Note')
+  await r.page.keyboard.insertText('seventh day')
+  await r.button('Save').click()
+  await r.button('Read note on page 1').click()
+  await r.button('Edit').click()
+  await note.press('ControlOrMeta+a')
+  await paste(note, 'seventh day')
+  await r.button('Read').click()
+  await r.button('Save').click()
+  await expect(note).toHaveCount(0)
+  expect(await r.marks(book.id)).toMatchObject([
+    { note: 'seventh day', page: 1, textSources: [{ start: 0, end: 11, sources: [{ page: 5 }] }] },
+  ])
+})

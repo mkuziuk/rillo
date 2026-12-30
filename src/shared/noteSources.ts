@@ -1,4 +1,4 @@
-import type { Citation, Mark, Message } from './model'
+import type { Citation, Mark, Message, TextSources } from './model'
 import { clipSources, sourceLimits } from './bookContext'
 
 export function sameSources(a: Citation[], b: Citation[]) {
@@ -11,6 +11,17 @@ export function sameSources(a: Citation[], b: Citation[]) {
         (offset !== undefined || page === b[i].page) &&
         endOffset === b[i].endOffset,
     )
+  )
+}
+
+export function sameTextSources(a: TextSources, b: TextSources) {
+  return (
+    a === b ||
+    (a.length === b.length &&
+      a.every(
+        ({ start, end, sources }, i) =>
+          start === b[i].start && end === b[i].end && sameSources(sources, b[i].sources),
+      ))
   )
 }
 

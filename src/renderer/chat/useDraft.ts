@@ -4,7 +4,7 @@ import {
   useRef,
   useState,
   type ClipboardEvent,
-  type ChangeEvent,
+  type InputEvent,
 } from 'react'
 import type { ChatDraft, ChatOptions, TextSources } from '../../shared/model'
 import { markdownCopy, pastedMarkdown, rememberMarkdown } from '../reader/copied'
@@ -69,30 +69,25 @@ export function useDraft(bookId: string) {
       end: field.selectionEnd,
     }
   }
-  function onChange({ currentTarget: field, nativeEvent }: ChangeEvent<HTMLTextAreaElement>) {
+  // onInput also fires when pasted words replace identical text from another page.
+  function onInput({ currentTarget: field, nativeEvent }: InputEvent<HTMLTextAreaElement>) {
     const { text: before, textSources: old = [] } = current.current
     const text = field.value
     const input = paste.current
     paste.current = undefined
-    const ranges = history.current.change(
-      before,
-      old,
-      text,
-      (nativeEvent as InputEvent).inputType,
-      () => {
-        const copied = input && pastedMarkdown(bookId, input.text)
-        if (!old.length && !copied) return []
-        const exact =
-          input && text === before.slice(0, input.start) + input.text + before.slice(input.end)
-        return editTextSources(
-          before,
-          old,
-          text,
-          copied?.sources ?? [],
-          exact ? { start: input.start, end: input.end, pasted: copied?.ranges } : undefined,
-        ).filter((range) => range.sources.length)
-      },
-    )
+    const ranges = history.current.change(before, old, field, nativeEvent, (range) => {
+      const copied = input && pastedMarkdown(bookId, input.text)
+      if (!old.length && !copied) return []
+      const exact =
+        input && text === before.slice(0, input.start) + input.text + before.slice(input.end)
+      return editTextSources(
+        before,
+        old,
+        text,
+        copied?.sources ?? [],
+        exact ? { start: input.start, end: input.end, pasted: copied?.ranges } : range,
+      ).filter((range) => range.sources.length)
+    })
     change({ text, textSources: ranges.length ? ranges : undefined })
   }
   return {
@@ -102,7 +97,7 @@ export function useDraft(bookId: string) {
     setOptions: (options: ChatOptions) => change({ options }),
     value: draft.text,
     textSources: draft.textSources,
-    input: { onChange, onPaste, onCopy, onCut: onCopy },
+    input: { onInput, onPaste, onCopy, onCut: onCopy },
     clear: (submitted: string) => {
       if (current.current.text !== submitted) return
       history.current = new InputHistory()

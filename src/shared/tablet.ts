@@ -335,6 +335,10 @@ export class TabletDrawing {
     const fields = Object.keys(after).filter(
       (key) => Reflect.get(before, key) !== Reflect.get(after, key),
     )
+    // Replacing identical words can change their source. Keep both Undo
+    // stacks aligned with a regular text edit. The symbol stays local.
+    if (!fields.length && after.type === 'text' && after[canvasSource] !== before[canvasSource])
+      fields.push('text')
     // A formula and its domain have to remain a valid combination.
     if (after.type === 'plot') {
       const formula = ['expression', 'from', 'to']
