@@ -1,4 +1,5 @@
 import {
+  canvasLabel,
   checkCanvas,
   cropPicture,
   isSegment,
@@ -172,12 +173,7 @@ export function describeCanvas(items: CanvasItem[]) {
   for (const [i, item] of items.entries()) {
     const { x, y, width, height } = boxFor(item)
     const box = [x, y, width, height].map(Math.round).join(',')
-    const title =
-      item.type === 'text'
-        ? item.text
-        : item.type === 'plot'
-          ? 'y = ' + item.expression.replace(/^\s*y\s*=\s*/i, '')
-          : ''
+    const title = canvasLabel(item)
     if (title) labels.push(title)
     parts.push(
       '#' +

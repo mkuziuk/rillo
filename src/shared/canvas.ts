@@ -40,6 +40,12 @@ export const fullImage: Crop = { left: 0, top: 0, right: 1, bottom: 1 }
 export type Picture = Rect & { type: 'image'; src: string; crop?: Crop }
 export type CanvasItem = Stroke | Label | Plot | Picture
 
+export function canvasLabel(item: CanvasItem) {
+  if (item.type === 'text') return item.text
+  if (item.type === 'plot') return 'y = ' + item.expression.replace(/^\s*y\s*=\s*/i, '')
+  return ''
+}
+
 // Keep the two endpoints in drawing order. The arrowhead is derived from the
 // second endpoint, so reversing or resizing the shaft never leaves it behind.
 export type Segment = Stroke & { type: 'line' | 'arrow' }

@@ -97,7 +97,7 @@ function replyMessage(
     revisionId: turn.revisionId,
     bookEditId: turn.bookEditId,
     noteIds: turn.noteIds,
-    noteChoices: interrupted || turn.noteIds ? undefined : noteChoices(text, turn.notes?.notes),
+    noteChoices: interrupted ? undefined : noteChoices(text, turn.notes?.notes, turn.noteIds),
     lookups: turn.lookups.length ? turn.lookups : undefined,
     referenceSources: turn.referenceSources.length ? turn.referenceSources : undefined,
     interrupted,

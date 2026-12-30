@@ -10,7 +10,7 @@ import {
   type Ask,
   type Box,
   type FullAccess,
-  type Location,
+  type Citation,
   type NoteCall,
   type WritingTool,
   type HighlightColor,
@@ -52,14 +52,14 @@ export class WritingSession {
   // any strokes or labels beyond the compact summary sent to the reader.
   checkNoteChanges(ids: Set<string>, target: string, filter: NonNullable<NoteCall['filter']>) {
     const { last, boundary, start, end } = filter
-    const later = ({ page, offset }: Location) =>
-      offset !== undefined && boundary !== undefined ? offset >= boundary : page > last
+    const later = ({ page, offset, boxes, span }: Citation) =>
+      (offset !== undefined && boundary !== undefined ? offset >= boundary : page > last) ||
+      boxes?.some((box) => (box.page ?? page) > last) ||
+      (span && boundary !== undefined && span.end > boundary)
     for (const id of ids) {
       if (id === target) continue
       const mark = this.storage.mark(this.bookId, id)
       if (!mark || later(mark) || mark.citations?.some(later)) continue
-      if (mark.boxes?.some((box) => (box.page ?? mark.page) > last)) continue
-      if (mark.span && boundary !== undefined && mark.span.end > boundary) continue
       let page = mark.page
       if (mark.offset !== undefined && start !== undefined && end !== undefined && filter.page) {
         if (mark.offset < start || mark.offset >= end) continue

@@ -6,6 +6,7 @@ import {
   noteChoices,
   noteForUpdate,
   noteText,
+  savedNotes,
 } from '../src/renderer/chat/notes'
 import type { BookPages } from '../src/renderer/reader/viewer'
 import type { Mark, NoteLookup } from '../src/shared/model'
@@ -120,7 +121,7 @@ describe('Full access note lookups', () => {
     expect(() => update(2)).toThrow('read_note')
     await read(2)
     expect(() => update(2)).toThrow('ask the reader')
-    const choices = noteChoices('Use @note1 or @note2?', ctx.notes)
+    const choices = noteChoices('Use @note1 or @note2?', ctx.notes, ['another-save'])
     expect(chosenNote('Use @note2, please.', choices)).toBe(twin.id)
     expect(() => chosenNote('Leave @note1 alone', choices)).toThrow()
     expect(chosenNote('Add [@note2]', choices)).toBeUndefined()
@@ -131,6 +132,13 @@ describe('Full access note lookups', () => {
     expect(() => update(2)).toThrow('changed')
     await read(2)
     expect(() => update(2)).toThrow('changed')
+  })
+
+  it('checks for a new competitor after preparing savedNotes', () => {
+    const { ctx, update } = access([mark('first')])
+    savedNotes(ctx, [{ role: 'assistant', noteIds: ['first'] }], 'Recolor my note')
+    ctx.marks = [mark('second'), ...ctx.marks]
+    expect(() => update(1)).toThrow('ask the reader')
   })
 
   it('requires a unique excerpt and respects the editor limit', () => {
@@ -209,10 +217,12 @@ describe('Full access note lookups', () => {
     await list()
     const first = await read(1)
     expect(first.text).toContain('nextOffset 24000')
-    const edit = () => noteForUpdate(ctx, { note: 1, canvas: [{ type: 'remove', item: 701 }] })
-    expect(edit).toThrow('offset 24000')
+    const edit = (item: number) =>
+      noteForUpdate(ctx, { note: 1, canvas: [{ type: 'remove', item }] })
+    expect(edit(30)).toBe(ctx.marks[0])
+    expect(() => edit(701)).toThrow('offset 24000')
     expect((await read(1, 24000)).text).toContain('#701 arrow')
-    expect(edit()).toBe(ctx.marks[0])
+    expect(edit(701)).toBe(ctx.marks[0])
   })
 
   it('shares the saved preview only on read and gives text-only models a description', async () => {

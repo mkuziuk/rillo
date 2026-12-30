@@ -40,7 +40,7 @@ export type NoteAccess = {
   record: (entry: BookLookup) => void
 }
 
-export function notePage(mark: Mark, { bookId, port, last }: NoteAccess) {
+function notePage(mark: Mark, { bookId, port, last }: NoteAccess) {
   if (mark.bookId !== bookId || mark.type === 'bookmark' || (!mark.note && !mark.canvas)) return
   if (mark.citations?.some((c) => !accessiblePage(c, port, last))) return
   return accessiblePage(mark, port, last)
@@ -58,12 +58,12 @@ const labels = (text: string) =>
       .match(/(?<![\p{L}\p{N}_])@note\d+(?![\p{L}\p{N}_])/gu),
   )
 
-export function noteChoices(text: string, notes?: TurnNote[]) {
+export function noteChoices(text: string, notes?: TurnNote[], saved?: string[]) {
   if (!notes?.length) return
   const choices: Record<string, string> = {}
   for (const label of labels(text)) {
     const target = notes[Number(label.slice(5)) - 1]
-    if (target) choices[label] = target.id
+    if (target && !saved?.includes(target.id)) choices[label] = target.id
   }
   return Object.keys(choices).length ? choices : undefined
 }
@@ -96,7 +96,11 @@ function attachedNotes(ctx: NoteAccess) {
   return ids
 }
 
-export function savedNotes(ctx: NoteAccess, context: Message[], question: string) {
+export function savedNotes(
+  ctx: NoteAccess,
+  context: Pick<Message, 'role' | 'noteIds' | 'noteChoices'>[],
+  question: string,
+) {
   const previous = context.at(-1)
   const choice = chosenNote(
     question,
@@ -130,10 +134,6 @@ export function savedNotes(ctx: NoteAccess, context: Message[], question: string
     if (notes.length === 12) break
   }
   if (choice && !notes.length) throw new Error('The chosen note is no longer available.')
-  // A chat can know about only one of several notes in this book.
-  const only = ctx.notes.length === 1 && ctx.notes[0].original
-  if (only && !ctx.marks.some((m) => m !== only && notePage(m, ctx)))
-    ctx.match = { mark: only, filter: {} }
   return notes
 }
 
@@ -169,6 +169,12 @@ export function noteForUpdate(
     throw new Error(
       'An attached note is unavailable. Ask the reader to remove it or choose a note.',
     )
+  // A second note can arrive while the outgoing message is being saved,
+  // before the main process begins tracking changes for this question.
+  if (!ctx.search && ctx.selected !== mark.id)
+    ctx.match = ctx.marks.some((m) => m !== mark && notePage(m, ctx))
+      ? undefined
+      : { mark, filter: {} }
   if (ctx.selected !== mark.id && ctx.match?.mark.id !== mark.id)
     throw new Error(
       'Several notes may match. Narrow list_notes or ask the reader to choose using @note labels.',
@@ -234,10 +240,15 @@ export async function consultNotes(tool: NoteLookup, ctx: NoteAccess): Promise<T
     const header = `[p. ${page}] Note ${tool.note} · highlight ${mark.color}`
     // The database keeps a short description. Read the original vectors
     // on demand when a large drawing or a specific object is requested.
+    const clip = markClip(mark, page)
+    const textEnd = clip.text.length - (mark.canvas?.description.length ?? 0)
+    const end = offset + 24000
+    const splitsCanvas = textEnd < end && end < clip.text.length
     let details
-    if (mark.canvas && (tool.item || mark.canvas.description.length === 12000)) {
+    if (mark.canvas && (tool.item || mark.canvas.description.length === 12000 || splitsCanvas)) {
       const { describeCanvas, readCanvas } = await import('../canvas/document')
       details = describeCanvas(await readCanvas(mark))
+      clip.text = clip.text.slice(0, textEnd) + details.description
     }
     const location = { page, offset: mark.offset }
     if (tool.item) {
@@ -249,24 +260,25 @@ export async function consultNotes(tool: NoteLookup, ctx: NoteAccess): Promise<T
       ctx.record({ kind: 'text', locations: [location] })
       return { text: header + '\n' + item }
     }
-    const clip = markClip(
-      details && mark.canvas
-        ? { ...mark, canvas: { ...mark.canvas, description: details.description } }
-        : mark,
-      page,
-    )
     if (offset > clip.text.length) return { text: 'Invalid note offset.', error: true }
     const image = tool.clipping ? mark.image : images && !offset ? clip.image : undefined
-    const end = offset + 24000
     // Advance only through consecutive chunks. Reading the original clipping
     // at offset zero must not reset progress on an unchanged note.
     if (offset === (target.original === mark ? target.nextOffset : 0)) {
       if (target.original !== mark) target.inspected = undefined
       target.original = mark
-      target.unreadText =
-        end <
-        clip.text.length - (details?.description.length ?? mark.canvas?.description.length ?? 0)
+      target.unreadText = end < textEnd
       target.nextOffset = end < clip.text.length ? end : undefined
+      if (details && target.nextOffset) {
+        // Count only complete item descriptions in the consecutive prefix.
+        // Work backwards from the end so embedded newlines stay inside labels.
+        let position = clip.text.length
+        target.inspected ??= new Set()
+        for (let i = details.parts.length; i > 0; i--) {
+          if (position <= end) target.inspected.add(i)
+          position -= details.parts[i - 1].length + 1
+        }
+      }
     }
     const more = end < clip.text.length ? ' · nextOffset ' + end : ''
     const count = more && details ? ' · ' + details.parts.length + ' canvas items' : ''
@@ -286,8 +298,8 @@ export async function consultNotes(tool: NoteLookup, ctx: NoteAccess): Promise<T
     }
   }
 
-  const { page: requested, query, exact, color } = tool
-  const filter = { page: requested, query: query?.toLowerCase(), exact, color }
+  const { page, query, exact, color } = tool
+  const filter = { page, query: query?.toLowerCase(), exact, color }
   const previous = ctx.search
   const search = (ctx.search = { marks, filter })
   ctx.match = undefined

@@ -1,4 +1,11 @@
-import { inks, type CanvasNote, type CanvasEdit, type Ink, type ToolWidths } from './canvas'
+import {
+  canvasLabel,
+  inks,
+  type CanvasNote,
+  type CanvasEdit,
+  type Ink,
+  type ToolWidths,
+} from './canvas'
 
 export type PageMode = 'single' | 'spread' | 'scroll'
 export type Paper = 'paper' | 'cream' | 'white' | 'mist' | 'dusk' | 'night'
@@ -435,12 +442,8 @@ export function noteMatch(
   if (ink && canvas.description.includes('] ' + ink)) return true
   if (canvas.label.length < 2000 && (!ink || canvas.description.length < 12000)) return
   if (!items) return 'expand'
-  return items.some(
-    (item) =>
-      (ink && 'color' in item && item.color === ink) ||
-      (item.type === 'text' && matches(item.text)) ||
-      (item.type === 'plot' && matches('y = ' + item.expression)),
-  )
+  if (ink && items.some((item) => 'color' in item && item.color === ink)) return true
+  return matches(items.map(canvasLabel).filter(Boolean).join(' · '))
 }
 
 export type WritingTool =
