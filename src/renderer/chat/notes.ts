@@ -63,9 +63,12 @@ export function noteChoices(text: string, notes?: TurnNote[], saved?: string[]) 
   const choices: Record<string, string> = {}
   for (const label of labels(text)) {
     const target = notes[Number(label.slice(5)) - 1]
-    if (target && !saved?.includes(target.id)) choices[label] = target.id
+    if (target) choices[label] = target.id
   }
-  return Object.keys(choices).length ? choices : undefined
+  // A completion can mention the saved note. A fresh choice between
+  // several notes can still include that same note for a different edit.
+  const ids = Object.values(choices)
+  return ids.length > 1 || (ids.length && !saved?.includes(ids[0])) ? choices : undefined
 }
 
 export function chosenNote(question: string, choices?: Record<string, string>) {
@@ -211,15 +214,36 @@ export function noteCall(id: string, ctx: NoteAccess, mark?: Mark): NoteCall {
   if (!mark || mark.id === ctx.selected || !ctx.match) return { id }
   const { filter } = ctx.match
   const { port, last } = ctx
+  const boundary = port.locationFor(last + 1).offset
+  // locationFor skips leading whitespace. A selection starting in it still
+  // belongs to the page that pageFor reports. Only bisect for a mismatch.
+  const first = (page: number) => {
+    if (boundary === undefined) return
+    if (page === 1) return 0
+    const before = (offset: number) => port.pageFor({ page, offset }) < page
+    const anchor = port.locationFor(page).offset ?? boundary
+    let low = 0,
+      high = boundary + 1
+    if (before(anchor)) low = anchor + 1
+    else if (!anchor || before(anchor - 1)) return anchor
+    else high = anchor
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2)
+      if (before(mid)) low = mid + 1
+      else high = mid
+    }
+    return low
+  }
   return {
     id,
     canvasKey: mark.canvas?.key,
     filter: {
       ...filter,
       last,
-      start: filter.page && port.locationFor(filter.page).offset,
-      end: filter.page && port.locationFor(filter.page + 1).offset,
-      boundary: port.locationFor(last + 1).offset,
+      start: filter.page && first(filter.page),
+      end: filter.page && first(filter.page + 1),
+      boundary,
+      after: first(last + 1),
     },
   }
 }

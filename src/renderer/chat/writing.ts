@@ -48,7 +48,7 @@ export async function saveNote(
       const attached = clips[tool.reference - 1]
       if (!attached || !isBookClip(attached)) throw new Error('This book reference is unavailable.')
       if (attached.kind !== 'page') {
-        clip = attached
+        clip = tool.referenceImage ? { ...attached, image: tool.referenceImage } : attached
         if (attached.markId) {
           const source = marks.find((m) => m.id === attached.markId && m.bookId === opened.id)
           if (!source) throw new Error('This selection has been removed.')

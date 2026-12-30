@@ -121,7 +121,7 @@ describe('Full access note lookups', () => {
     expect(() => update(2)).toThrow('read_note')
     await read(2)
     expect(() => update(2)).toThrow('ask the reader')
-    const choices = noteChoices('Use @note1 or @note2?', ctx.notes, ['another-save'])
+    const choices = noteChoices('Use @note1 or @note2?', ctx.notes, [twin.id])
     expect(chosenNote('Use @note2, please.', choices)).toBe(twin.id)
     expect(() => chosenNote('Leave @note1 alone', choices)).toThrow()
     expect(chosenNote('Add [@note2]', choices)).toBeUndefined()

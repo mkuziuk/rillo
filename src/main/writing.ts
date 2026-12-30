@@ -51,9 +51,9 @@ export class WritingSession {
   // Check only rows saved during this turn. Use the current revision, including
   // any strokes or labels beyond the compact summary sent to the reader.
   checkNoteChanges(ids: Set<string>, target: string, filter: NonNullable<NoteCall['filter']>) {
-    const { last, boundary, start, end } = filter
+    const { last, boundary, start, end, after = boundary } = filter
     const later = ({ page, offset, boxes, span }: Citation) =>
-      (offset !== undefined && boundary !== undefined ? offset >= boundary : page > last) ||
+      (offset !== undefined && after !== undefined ? offset >= after : page > last) ||
       boxes?.some((box) => (box.page ?? page) > last) ||
       (span && boundary !== undefined && span.end > boundary)
     for (const id of ids) {
@@ -279,6 +279,9 @@ export function noteRequest(
     ...(canvas && { canvas }),
     ...(keepAnchor && { keepAnchor: true }),
     ...(valid(reference) && { reference }),
+    // History clips use media URLs. Keep the same resolved bytes as storage
+    // and the paired tablet so subsequent edits share a single snapshot.
+    ...(clip?.image && clip.kind !== 'page' && !clip.markId && { referenceImage: clip.image }),
     ...(typeof quote === 'string' && { quote }),
     ...(area && { area }),
     ...(valid(occurrence) && { occurrence }),

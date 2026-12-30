@@ -417,7 +417,13 @@ export type NoteLookup =
 export type NoteCall = {
   id: string
   canvasKey?: string
-  filter?: NoteFilter & { start?: number; end?: number; last: number; boundary?: number }
+  filter?: NoteFilter & {
+    start?: number
+    end?: number
+    last: number
+    boundary?: number
+    after?: number
+  }
 }
 
 // A concurrent save must use the same test as list_notes. Read the native
@@ -453,6 +459,7 @@ export type WritingTool =
       page: number
       text?: string
       reference?: number
+      referenceImage?: string
       quote?: string
       area?: Box
       occurrence?: number
