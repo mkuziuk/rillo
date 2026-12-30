@@ -1,6 +1,6 @@
 import type { Ask, Citation, Clip, Location, Mark, Message } from '../../shared/model'
 import { clipSources, sourceLimits } from '../../shared/bookContext'
-import { markSources } from '../../shared/noteSources'
+import { snapshotSources } from '../../shared/noteSources'
 import type { BookPages } from '../reader/viewer'
 import { accessiblePage, withinLimit } from './context'
 
@@ -19,13 +19,9 @@ export function replySources(messages: Message[], bookEnd: Location, marks?: Mar
   }
   let byId: Map<string, Mark> | undefined
   function resolveClip(clip: Clip): Clip {
-    // An attachment is a snapshot. Later edits or deletion can remove
-    // evidence from the note without changing the old text or bitmap.
     if (clip.markId && !clip.sources) {
       byId ??= new Map(marks?.map((mark) => [mark.id, mark]))
-      const mark = byId.get(clip.markId)
-      const sources = mark ? sourceLimits([bookEnd, ...markSources(mark)]) : [bookEnd]
-      return { ...clip, sources }
+      return { ...clip, sources: snapshotSources(byId.get(clip.markId), bookEnd) }
     }
     if (clip.kind !== 'reply') return clip
     const original = clip.reply && replies.get(clip.reply.id)
@@ -45,7 +41,7 @@ export function replySources(messages: Message[], bookEnd: Location, marks?: Mar
   for (const message of messages) {
     if (message.role === 'user') {
       const clips = message.clips?.map(resolveClip) ?? []
-      const sources: Citation[] = message.readAt ? [message.readAt] : []
+      const sources = [...(message.sources ?? []), ...(message.readAt ? [message.readAt] : [])]
       question = [...sources, ...clips.flatMap(clipSources)]
       // The next prompt could include this question even if its answer
       // was interrupted or never arrived.
@@ -76,9 +72,8 @@ export function priorTurns(
   for (const message of messages.slice(-20)) {
     if (message.interrupted) continue
     if (message.role === 'user') {
-      if (!allowUnavailable && message.readAt && !accessiblePage(message.readAt, port, last))
-        continue
-      const sources: Citation[] = message.readAt ? [message.readAt] : []
+      const sources = [...(message.sources ?? []), ...(message.readAt ? [message.readAt] : [])]
+      if (!allowUnavailable && sources.some((loc) => !accessiblePage(loc, port, last))) continue
       const clips = message.clips?.map(resolveClip) ?? []
       const refs = []
       for (const clip of clips) {

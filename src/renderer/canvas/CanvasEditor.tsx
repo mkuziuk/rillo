@@ -14,8 +14,7 @@ import type { CanvasItem } from '../../shared/canvas'
 import { errorMessage, type Citation, type Mark } from '../../shared/model'
 import { Busy, cx, IconButton, Pop, Tip } from '../components/UI'
 import { useApp } from '../state'
-import { pastedSources } from '../reader/copied'
-import { editLabel } from './sourceEdits'
+import { desktopSources } from './sourceEdits'
 import { picturesFor, readCanvas } from './document'
 import { inkColor, type Pictures } from './paint'
 import { Thickness, ThicknessIcon } from './Thickness'
@@ -99,14 +98,13 @@ export function SharedCanvas({
 function DesktopBoard({
   sources,
   ...props
-}: Omit<ComponentProps<typeof CanvasBoard>, 'controls'> & { sources: Citation[] }) {
+}: Omit<ComponentProps<typeof CanvasBoard>, 'controls' | 'origins'> & { sources: Citation[] }) {
   const { opened, update } = useApp()
   return (
     <CanvasBoard
       {...props}
       controls={DesktopControls}
-      copiedFrom={opened && ((selection) => pastedSources(opened.id, selection))}
-      editLabel={(previous, next, pasted) => editLabel(previous, next, pasted ?? sources)}
+      origins={opened && desktopSources(opened.id, sources)}
       initialWidths={opened?.canvasWidths}
       onWidths={(canvasWidths) => {
         if (opened) void update({ type: 'edit', ids: [opened.id], changes: { canvasWidths } })

@@ -4,7 +4,7 @@ import { withinLimit } from '../src/renderer/chat/context'
 import { consultNotes, notePage } from '../src/renderer/chat/notes'
 import { saveNote } from '../src/renderer/chat/writing'
 import { restoreOrigins, sourced, canvasOrigins } from '../src/renderer/canvas/origins'
-import { editLabel, sourceEdit } from '../src/renderer/canvas/sourceEdits'
+import { desktopSources, editLabel, sourceEdit } from '../src/renderer/canvas/sourceEdits'
 import { markClip, markFromClip } from '../src/renderer/reader/marks'
 import {
   editTextSources,
@@ -265,6 +265,19 @@ describe('sources of reused note content', () => {
     expect(canvasOrigins([editLabel(saved, text, late)], early)).toEqual([{ sources: early }])
     const copy = editLabel(saved, { ...text, text: 'proof' }, early)
     expect(canvasOrigins([copy], early)).toEqual([{ sources: late }])
+    const desktop = desktopSources('book', early)
+    desktop.copyText(saved, mixed.text, 0)
+    const empty = { ...text, text: '' }
+    const pasted = desktop.label(
+      empty,
+      { ...text, text: mixed.text },
+      {
+        text: mixed.text,
+        selection: { start: 0, end: 0 },
+      },
+    )
+    expect(canvasOrigins([pasted], early)).toEqual(origins)
+    expect(canvasOrigins([desktop.label(pasted, text)], early)).toEqual([{ sources: early }])
   })
 
   it('captures reflowed tablet edits once, then restores their limits without sending them to the tablet', () => {

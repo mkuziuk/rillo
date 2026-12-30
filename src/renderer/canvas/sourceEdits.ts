@@ -1,8 +1,15 @@
 import { canvasSource, type CanvasItem, type Label, type Plot } from '../../shared/canvas'
 import { sourceLimits } from '../../shared/bookContext'
-import type { Citation, Location, Mark } from '../../shared/model'
+import type { Citation, Location, Mark, TextSources, TextSpan } from '../../shared/model'
 import { anchorSources } from '../../shared/noteSources'
 import type { DrawingEdit, Scene } from '../../shared/tablet'
+import {
+  markdownCopy,
+  pastedMarkdown,
+  pastedSources,
+  rememberCopy,
+  rememberMarkdown,
+} from '../reader/copied'
 import { editTextSources } from '../reader/noteEdits'
 import type { ViewPort } from '../reader/viewer'
 import { sourced } from './origins'
@@ -26,14 +33,55 @@ export function editLabel<T extends Label | Plot>(
   previous: CanvasItem | undefined,
   next: T,
   added: Citation[],
+  changed?: TextSpan & { pasted?: TextSources },
 ): T {
   const before = content(previous)
   const origin = previous?.[canvasSource]
-  if (!origin || !before) return sourced(next, added)
-  const old = origin.ranges ?? [{ start: 0, end: before.length, sources: origin.sources }]
-  const ranges = editTextSources(before, old, content(next), added)
+  if ((!origin || !before) && !changed?.pasted) return sourced(next, added)
+  const old = origin?.ranges ?? [
+    { start: 0, end: before.length, sources: origin?.sources ?? added },
+  ]
+  const ranges = editTextSources(before, old, content(next), added, changed)
   const sources = sourceLimits(ranges.flatMap((range) => range.sources))
   return { ...next, [canvasSource]: ranges.length > 1 ? { sources, ranges } : { sources } }
+}
+
+export type LabelPaste = { text: string; selection?: TextSpan }
+
+// This adapter is installed only on the desktop. Native text fields use
+// the same local copy information as Markdown, without a clipboard format.
+export function desktopSources(book: string, sources: Citation[]) {
+  return {
+    add: (item: CanvasItem) => (item[canvasSource] ? item : sourced(item, sources)),
+    pastedImage: (image: HTMLImageElement) => pastedSources(book, image),
+    copyText(item: CanvasItem | undefined, text: string, start: number, paste?: LabelPaste) {
+      const origin = item?.[canvasSource]
+      if (item?.type === 'text' && origin?.ranges) {
+        rememberMarkdown(markdownCopy(book, text, origin.ranges, start))
+        return
+      }
+      // A plot field can be copied before the form has been submitted.
+      const copied = paste && pastedSources(book, paste.text)
+      const bounds = origin?.sources ?? sources
+      rememberCopy(book, text, copied ? sourceLimits([...bounds, ...copied]) : bounds)
+    },
+    label<T extends Label | Plot>(previous: CanvasItem | undefined, next: T, paste?: LabelPaste) {
+      const copied = paste && pastedMarkdown(book, paste.text)
+      const selection = paste?.selection
+      const exact =
+        selection &&
+        previous?.type === 'text' &&
+        next.type === 'text' &&
+        next.text ===
+          previous.text.slice(0, selection.start) + paste.text + previous.text.slice(selection.end)
+      return editLabel(
+        previous,
+        next,
+        copied?.sources ?? sources,
+        exact ? { ...selection, pasted: copied?.ranges } : undefined,
+      )
+    },
+  }
 }
 
 // Apply private metadata on the desktop only. Undo and Redo already carry

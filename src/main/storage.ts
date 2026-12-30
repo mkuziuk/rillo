@@ -7,7 +7,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { checkCanvas, rasterImage, validWidths, type CanvasItem } from '../shared/canvas'
 import { readTools } from '../shared/tablet'
-import { answerContext } from '../shared/noteSources'
+import { answerContext, snapshotSources } from '../shared/noteSources'
 import { sourceLimits } from '../shared/bookContext'
 import {
   clean,
@@ -734,6 +734,7 @@ export class Storage {
     if (!legacy.length) return marks
     type Turn = ReturnType<typeof answerContext> & { chat: string; quotes: string[] }
     const cache = new Map<string, Turn>()
+    const attachment = this.db.prepare('SELECT data FROM marks WHERE book=? AND id=?')
     const lookup = this.db.prepare(`
       SELECT a.data, a.chat, (
         SELECT q.data FROM messages q WHERE q.chat=a.chat
@@ -752,6 +753,11 @@ export class Storage {
       const question: Message | undefined = row.question
         ? JSON.parse(String(row.question))
         : undefined
+      for (const clip of question?.clips ?? []) {
+        if (!clip.markId || clip.sources) continue
+        const saved = attachment.get(book, clip.markId)
+        clip.sources = snapshotSources(saved && rowValue<Mark>(saved))
+      }
       const turn = {
         ...answerContext(answer, question),
         chat: String(row.chat),
@@ -915,6 +921,21 @@ export class Storage {
       )
     )
       throw new Error('Invalid model choice.')
+    let previous = 0
+    const textSources = draft.textSources?.map(({ start, end, sources }) => {
+      if (
+        !Number.isSafeInteger(start) ||
+        !Number.isSafeInteger(end) ||
+        start < previous ||
+        start >= end ||
+        end > draft.text.length ||
+        !Array.isArray(sources) ||
+        sources.length > 2
+      )
+        throw new Error('Invalid chat draft ranges.')
+      previous = end
+      return { start, end, sources: sourceLimits(sources) }
+    })
     this.db
       .prepare(
         'INSERT INTO chat_state (book,chat,draft) VALUES (?,?,?) ON CONFLICT(book,chat) DO UPDATE SET draft=excluded.draft',
@@ -924,6 +945,7 @@ export class Storage {
         chat,
         JSON.stringify({
           text: draft.text,
+          textSources,
           sharePage: draft.sharePage,
           options: options && {
             model: options.model,

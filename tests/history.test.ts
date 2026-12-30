@@ -108,6 +108,17 @@ describe('reusing book context across turns', () => {
     expect(accessiblePage({ page: 8, offset: 135, endOffset: 200 }, flow, 2)).toBe(2)
   })
 
+  it('keeps a copied question and the reply it influenced out of narrower history', () => {
+    const copied = { ...question, sources: [{ page: 1, offset: 75, endOffset: 150 }] }
+    const turns = [copied, { ...answer, sources: [] }]
+    expect(priorTurns(turns, flow, 1).history).toEqual([])
+    expect(priorTurns(turns, flow, 2).history.map((m) => m.text)).toEqual([
+      question.text,
+      answer.text,
+    ])
+    expect(priorTurns(turns, flow, 2).sources).toEqual(copied.sources)
+  })
+
   it('binds old nested quotes outside the recent window to the original question', () => {
     const second = { ...answer, id: 'second', text: 'Another secret' }
     const messages = [

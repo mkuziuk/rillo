@@ -156,6 +156,51 @@ describe('library storage', () => {
     expect(db.marks(bookId)).toEqual(before)
   })
 
+  it('keeps bounds for an old attached note after its chat and original are removed', async () => {
+    const { id: bookId } = await add()
+    const chat = { bookId, id: 'legacy-note', title: 'Review', updated: 1 }
+    const base = { bookId, chatId: chat.id, time: 1 }
+    const earlier: Mark = {
+      bookId,
+      id: 'original',
+      type: 'note',
+      color: 'blue',
+      page: 1,
+      created: 1,
+      chapter: '',
+      quote: '',
+      note: 'Solution',
+      citations: [{ page: 5 }],
+    }
+    db.putMark(earlier)
+    for (const id of ['original', 'missing']) {
+      db.saveMessage(
+        {
+          ...base,
+          id: 'ask-' + id,
+          role: 'user',
+          text: 'Explain',
+          readAt: { page: 1 },
+          clips: [{ markId: id, kind: 'text', label: 'Note', page: 1, text: earlier.note }],
+        },
+        chat,
+      )
+      const answerId = 'answer-' + id
+      db.saveMessage({ ...base, id: answerId, role: 'assistant', text: 'Later answer' })
+      db.putMark({ ...earlier, id: 'saved-' + id, note: 'Later answer', answerId, citations: [] })
+    }
+    db.deleteChat(chat.id)
+    db.removeMark(earlier.id)
+    db.close()
+    db = connect()
+    expect(db.mark(bookId, 'saved-original')?.textSources?.[0].sources).toEqual([
+      { page: 5, wholeBook: true },
+    ])
+    expect(db.mark(bookId, 'saved-missing')?.textSources?.[0].sources).toEqual([
+      { page: 1, wholeBook: true },
+    ])
+  })
+
   it('stores canvas objects separately, protects newer saves and removes them with the note', async () => {
     const { id: bookId } = await add()
     const mark: Mark = {
@@ -766,10 +811,17 @@ describe('saved workspaces', () => {
     const chat = { id: 'lesson', bookId: book, title: 'Course', updated: 1 }
     const draft = {
       text: 'Read this next',
+      textSources: [{ start: 5, end: 9, sources: [{ page: 3 }] }],
       sharePage: false,
       options: { model: 'fixture', effort: 'low', speed: 'default' },
     }
     db.saveChat(chat)
+    expect(() =>
+      db.saveDraft(book, chat.id, {
+        ...draft,
+        textSources: [{ start: 4, end: 40, sources: [{ page: 3 }] }],
+      }),
+    ).toThrow('Invalid chat draft ranges')
     db.saveAccess(book, chat.id, { kind: 'full' })
     db.saveDraft(book, chat.id, draft)
     db.saveAccess(book, 'abandoned', { kind: 'full' })

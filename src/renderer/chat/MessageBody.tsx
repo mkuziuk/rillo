@@ -21,6 +21,7 @@ import {
 import type { BookLookup, Citation, Clip, Location, Message } from '../../shared/model'
 import { isBookClip } from '../../shared/model'
 import { messageSources } from '../../shared/noteSources'
+import { clipSources } from '../../shared/bookContext'
 import { rememberCopy } from '../reader/copied'
 import { QuotePreview, quoteCaption, showReply } from './ReplyQuote'
 import { ChatVisual } from './ChatVisual'
@@ -40,6 +41,16 @@ export function ClipIcon({ clip }: { clip: Clip }) {
 }
 
 function ReferenceBody({ clip, show }: { clip: Clip; show: (clip: Clip) => void }) {
+  const { opened } = useApp()
+  function copySelection() {
+    const text = window.getSelection()?.toString()
+    if (!text || !opened) return
+    const bounds =
+      clip.kind === 'reply' && !clip.sources
+        ? [{ page: 1, wholeBook: true as const }]
+        : clipSources(clip)
+    rememberCopy(opened.id, text, bounds)
+  }
   const mark = useRef<HTMLElement>(null)
   const text = clip.text.slice(0, 16000)
   const match = clip.match
@@ -75,10 +86,10 @@ function ReferenceBody({ clip, show }: { clip: Clip; show: (clip: Clip) => void 
         </small>
       )}
       {clip.kind === 'reply' ? (
-        <QuotePreview clip={clip} />
+        <QuotePreview clip={clip} onCopy={copySelection} />
       ) : (
         text && (
-          <blockquote>
+          <blockquote onCopy={copySelection}>
             {match ? (
               <>
                 {text.slice(0, match.start)}

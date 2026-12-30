@@ -22,7 +22,7 @@ import { clamp, errorMessage, highlightColors } from '../../shared/model'
 import { labeledPage } from '../../shared/pageLabels'
 import { chapterAt, type ReadingState, type ViewPort } from './viewer'
 import type { Citation, HighlightColor, Mark } from '../../shared/model'
-import { anchorSources, sameSources } from '../../shared/noteSources'
+import { anchorSources, markSources, sameSources } from '../../shared/noteSources'
 import { sourceLimits } from '../../shared/bookContext'
 import type { CanvasItem, CanvasNote } from '../../shared/canvas'
 import type { CanvasHandle } from '../canvas/CanvasEditor'
@@ -33,7 +33,7 @@ import { Busy, Confirm, cx, IconButton, Modal, Segment, Tip, useCurrent } from '
 import type { EditorView } from '@codemirror/view'
 import { createNoteEditor, formatNote } from './liveNotes'
 import { originalTextSources, preserveOrigins } from './noteEdits'
-import { markdownCopy, rememberMarkdown } from './copied'
+import { markdownCopy, rememberCopy, rememberMarkdown } from './copied'
 import type { NoteFormat } from './noteFormat'
 import type { WriteOnTablet } from './Tablet'
 import { tabletNote } from './tabletSession'
@@ -238,6 +238,15 @@ export function NoteEditor({
   const printed = reading.pageLabels?.[page - 1]
   const writtenAt = useCurrent(sourceLimits([...sources, location]))
   const textSources = useRef(initial.textSources)
+  const copySource = useCallback(
+    (text: string) => {
+      const bounds = initial.question
+        ? (initial.questionSources ?? markSources(initial))
+        : anchorSources(initial)
+      rememberCopy(initial.bookId, text, bounds)
+    },
+    [initial],
+  )
   const copied = useCallback(
     (text: string) => {
       const ranges = textSources.current ?? originalTextSources(initial)
@@ -497,8 +506,17 @@ export function NoteEditor({
               <blockquote
                 className="note-source"
                 style={{ borderColor: 'var(--mark-' + color + ')' }}
+                onCopy={() => {
+                  if (initial.question) return
+                  const text = window.getSelection()?.toString()
+                  if (text) copySource(text)
+                }}
               >
-                {initial.question ? <MarkdownView text={initial.question} /> : initial.quote}
+                {initial.question ? (
+                  <MarkdownView text={initial.question} onCopyText={copySource} />
+                ) : (
+                  initial.quote
+                )}
               </blockquote>
             ))}
       <div className="note-writing" hidden={!editing}>

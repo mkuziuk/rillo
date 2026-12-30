@@ -5,7 +5,8 @@ export function sameSources(a: Citation[], b: Citation[]) {
   return (
     a.length === b.length &&
     a.every(
-      ({ page, offset, endOffset }, i) =>
+      ({ page, offset, endOffset, wholeBook }, i) =>
+        wholeBook === b[i].wholeBook &&
         offset === b[i].offset &&
         (offset !== undefined || page === b[i].page) &&
         endOffset === b[i].endOffset,
@@ -42,6 +43,12 @@ export function markSources(mark: Mark) {
     ...(mark.textSources?.flatMap((range) => range.sources) ?? mark.citations ?? []),
     ...(mark.questionSources ?? []),
   ])
+}
+
+// Later edits can remove evidence from a note without changing its old
+// text or bitmap. Require the entire book, plus any known stricter bounds.
+export function snapshotSources(mark?: Mark, end: Citation = { page: 1, wholeBook: true }) {
+  return mark ? sourceLimits([end, ...markSources(mark)]) : [end]
 }
 
 export function answerContext(answer: Message, question?: Message) {

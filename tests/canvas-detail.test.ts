@@ -1,6 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { canvasOrigins, sourced } from '../src/renderer/canvas/origins'
 import { detailSources, markClip } from '../src/renderer/reader/marks'
+import { withinLimit } from '../src/renderer/chat/context'
+import type { BookPages } from '../src/renderer/reader/viewer'
 import { cropPicture, type CanvasItem, type Picture } from '../src/shared/canvas'
 import type { Mark } from '../src/shared/model'
 
@@ -83,4 +85,23 @@ it('resolves a saved reference only while the matching revision and layout are a
   mark.canvas!.key = 'new revision'
   expect(await detailSources('book', clip, left, image)).toEqual(late)
   expect(getCanvas).not.toHaveBeenCalled()
+})
+
+it('keeps an old image restricted even after detaching a detail from its original note', async () => {
+  const { clip } = scene(cut)
+  const old = { ...clip, canvasPreview: undefined, sources: undefined, imageSources: undefined }
+  const sources = await detailSources('book', old, left, image)
+  const detail = { ...old, markId: undefined, sources }
+  const pages: BookPages = {
+    bookEnd: { page: 5 },
+    pageFor: ({ page }) => page,
+    locationFor: (page) => ({ page }),
+    search: vi.fn(),
+    getPage: vi.fn(),
+    getArea: vi.fn(),
+  }
+  for (const ref of [old, detail]) {
+    expect(withinLimit(ref, pages, 1)).toBe(false)
+    expect(withinLimit(ref, pages, 5)).toBe(true)
+  }
 })

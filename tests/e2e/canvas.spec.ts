@@ -1652,6 +1652,14 @@ test('removing the later words of an existing canvas label restores its earlier 
   await r.button('Close chat').click()
   await open()
   await expect(label()).toHaveValue('Trip lasted seven days')
+  // Simulate the native selection without touching the system clipboard.
+  const copied = await label().evaluate((el) => {
+    const input = el as HTMLTextAreaElement
+    input.select()
+    const clipboardData = new DataTransfer()
+    input.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, clipboardData }))
+    return input.value
+  })
   await save('Trip')
   const [restored] = await r.marks(book.id)
   expect(restored).toMatchObject({
@@ -1659,9 +1667,25 @@ test('removing the later words of an existing canvas label restores its earlier 
     page: 1,
     canvas: { origins: original.canvas!.origins, label: 'Trip' },
   })
+  await r.button('Add page note').click()
+  await r.label('Note').evaluate((el, text) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', text)
+    el.dispatchEvent(
+      new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }),
+    )
+  }, copied)
+  await r.button('Save').click()
+  await expect(r.label('Note')).toHaveCount(0)
+  const pasted = (await r.marks(book.id)).find((m) => m.note === copied)
+  expect(pasted?.textSources?.map((row) => row.sources)).toEqual([[{ page: 1 }], [{ page: 5 }]])
   await r.button('Ask Codex').click()
   await r.ask('Review my handwritten solution')
-  expect((await r.audit()).at(-1)).toMatchObject({
+  const audit = await r.audit()
+  const sent = audit.findLastIndex((entry) => entry.type === 'question')
+  expect(audit[sent].savedNotes).toEqual([])
+  expect(JSON.parse(audit[sent + 1].text).notes).toHaveLength(1)
+  expect(audit.at(-1)).toMatchObject({
     success: true,
     hasImage: true,
     text: expect.stringContaining('Trip'),

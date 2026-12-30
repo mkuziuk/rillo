@@ -171,6 +171,7 @@ export interface Position extends Location {
 }
 export type Box = { x: number; y: number; w: number; h: number; page?: number }
 export type TextSpan = { start: number; end: number }
+export type TextSources = (TextSpan & { sources: Citation[] })[]
 export interface Clip extends Location {
   /** A note's preview can be reused without its Markdown. */
   imageSources?: Citation[]
@@ -220,7 +221,7 @@ export interface Mark extends Location {
   endOffset?: number
   /** Extra sources of the clipping or quoted passage, independent of the body. */
   sources?: Citation[]
-  textSources?: (TextSpan & { sources: Citation[] })[]
+  textSources?: TextSources
   questionSources?: Citation[]
   canvas?: CanvasNote
   answerId?: string
@@ -330,6 +331,8 @@ export interface Model {
 }
 export type CodexStatus = { models: Model[]; connected: boolean; problem?: string }
 export interface Citation extends Location {
+  /** An older snapshot lacks the end of the material it contained. */
+  wholeBook?: true
   /** Exclusive end of the supplied excerpt, which may extend beyond a match. */
   endOffset?: number
   label?: string
@@ -342,7 +345,12 @@ export type BookLookup = {
   query?: string
   locations: Citation[]
 }
-export type ChatDraft = { text: string; sharePage: boolean; options?: ChatOptions }
+export type ChatDraft = {
+  text: string
+  textSources?: TextSources
+  sharePage: boolean
+  options?: ChatOptions
+}
 export type ReferenceFolder = { remembered?: boolean; id: string; name: string; chatId: string }
 // A session capability, issued in the main process. Never persist it in history.
 export type FullAccess = { id: string; chatId: string; full: true }
@@ -369,7 +377,7 @@ export type Message = {
   visuals?: ChatVisual[]
   clips?: Clip[]
   readAt?: Location
-  /** Book ranges behind this reply, including uncited context. */
+  /** Ranges behind a pasted question or a reply, including uncited context. */
   sources?: Citation[]
   citations?: Citation[]
   lookups?: BookLookup[]

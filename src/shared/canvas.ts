@@ -1,5 +1,5 @@
 import { samplePlot } from './plot'
-import type { Citation, Mark } from './model'
+import type { Citation, TextSources } from './model'
 
 export const inks = [
   'ink',
@@ -42,7 +42,7 @@ export type Picture = Rect & { type: 'image'; src: string; crop?: Crop }
 // Desktop-only metadata. Immutable edits, including Undo, retain the symbol.
 // Object.keys, structured clone and JSON omit it from vectors and tablet edits.
 export const canvasSource = Symbol('canvas origin')
-export type CanvasOrigin = { sources: Citation[]; ranges?: Mark['textSources'] }
+export type CanvasOrigin = { sources: Citation[]; ranges?: TextSources }
 export type CanvasItem = (Stroke | Label | Plot | Picture) & { [canvasSource]?: CanvasOrigin }
 
 // Keep the two endpoints in drawing order. The arrowhead is derived from the

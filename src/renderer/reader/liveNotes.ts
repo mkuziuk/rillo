@@ -11,7 +11,7 @@ import { standardKeymap, history, historyKeymap, invertedEffects } from '@codemi
 import type { Root } from 'mdast'
 import { visit } from 'unist-util-visit'
 import { parseMarkdown } from '../../shared/markdown'
-import type { Citation, Mark } from '../../shared/model'
+import type { Citation, Mark, TextSources } from '../../shared/model'
 import { renderFormula } from '../components/renderFormula'
 import { noteChange, type NoteFormat } from './noteFormat'
 import { editTextSources, originalTextSources } from './noteEdits'
@@ -173,12 +173,11 @@ export function createNoteEditor(
   parent: HTMLElement,
   initial: Mark,
   writtenAt: () => Citation[],
-  change: (value: string, origins: Mark['textSources']) => void,
+  change: (value: string, origins: TextSources) => void,
 ) {
-  type Ranges = NonNullable<Mark['textSources']>
   let drag: { copy?: ReturnType<typeof markdownCopy> } | undefined
-  const restore = StateEffect.define<Ranges>()
-  const origins = StateField.define<Ranges>({
+  const restore = StateEffect.define<TextSources>()
+  const origins = StateField.define<TextSources>({
     create: () => originalTextSources(initial),
     update(previous, tr) {
       if (!tr.docChanged) return previous

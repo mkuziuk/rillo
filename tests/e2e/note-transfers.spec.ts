@@ -1,5 +1,5 @@
 import type { Locator } from '@playwright/test'
-import { test, expect } from './app'
+import { test, expect, type ReaderApp } from './app'
 
 const redo = process.platform === 'darwin' ? 'Meta+Shift+z' : 'Control+y'
 
@@ -35,6 +35,118 @@ function paste(note: Locator, text: string) {
     )
   }, text)
 }
+
+async function copySelection(block: Locator, text: string) {
+  await expect(block).toContainText(text)
+  await block.evaluate((el, text) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const start = node.textContent!.indexOf(text)
+      if (start < 0) continue
+      const selection = window.getSelection()!
+      selection.setBaseAndExtent(node, start, node, start + text.length)
+      el.dispatchEvent(
+        new ClipboardEvent('copy', { bubbles: true, clipboardData: new DataTransfer() }),
+      )
+      selection.removeAllRanges()
+      return
+    }
+    throw new Error('Missing passage')
+  }, text)
+}
+
+async function laterPassage(r: ReaderApp) {
+  await r.pdf()
+  await r.go(5)
+  await r.button('Ask Codex').click()
+  await r.button('Preview current page').click()
+  await copySelection(r.page.locator('.ref-body blockquote'), 'seventh day')
+  await r.page.keyboard.press('Escape')
+  await r.go(1)
+  return (await r.shelf()).books.find((b) => b.title === 'Harbor Almanac')!
+}
+
+async function pasteAndRedo(field: Locator) {
+  await field.focus()
+  await paste(field, 'seventh day')
+  // Synthetic paste events do not insert characters into native controls.
+  await field.page().keyboard.insertText('seventh day')
+  await field.press('ControlOrMeta+z')
+  await expect(field).toHaveValue('')
+  await field.press(redo)
+  await expect(field).toHaveValue('seventh day')
+}
+
+test('protects pasted questions through a draft restart, saving the answer and copying its question', async ({
+  reader: r,
+}) => {
+  const book = await laterPassage(r)
+  await pasteAndRedo(r.label('Question for Codex'))
+  await r.restart()
+  await r.open(book.title)
+  await expect(r.label('Question for Codex')).toHaveValue('seventh day')
+  await r.button('Send question').click()
+  await r.button('Save answer to Notes').click()
+  await r.button('Save').click()
+  await expect
+    .poll(() => r.marks(book.id))
+    .toMatchObject([{ page: 1, question: 'seventh day', questionSources: [{ page: 5 }] }])
+  await r.button('Close chat').click()
+  await r.button('Table of contents').click()
+  await r.button('Notes').click()
+  await r.button('Read note on page 1').click()
+  await copySelection(r.page.locator('.note-source p'), 'seventh')
+  await r.button('Done').click()
+  await r.button('Add page note').click()
+  await paste(r.label('Note'), 'seventh')
+  await r.button('Save').click()
+  await expect(r.label('Note')).toHaveCount(0)
+  const copy = (await r.marks(book.id)).find((m) => !m.answerId)
+  expect(copy?.textSources?.[0].sources).toEqual([{ page: 5 }])
+  await r.button('Ask Codex').click()
+  await r.button('Full access').click()
+  await r.ask('Review my handwritten solution')
+  const audit = await r.audit()
+  expect(
+    JSON.stringify(audit.findLast((event) => event.type === 'question').earlierConversation),
+  ).not.toContain('seventh')
+  expect(JSON.parse(audit.at(-1).text).notes).toEqual([])
+  await r.go(5)
+  await r.ask('Review my handwritten solution')
+  expect(JSON.parse((await r.audit()).at(-1).text).notes).toHaveLength(2)
+})
+
+test('captures the draft page of new ink and restores pasted label sources on native Redo', async ({
+  reader: r,
+}) => {
+  const book = await laterPassage(r)
+  await r.button('Close chat').click()
+  await r.button('Table of contents').click()
+  await r.button('Notes').click()
+  await r.button('Add canvas note').click()
+  const page = r.label('Note page number')
+  await page.fill('5')
+  const board = r.page.locator('.drawing-board')
+  await board.click({ position: { x: 120, y: 170 } })
+  await page.fill('1')
+  await r.button('Text box').click()
+  await board.click({ position: { x: 240, y: 160 } })
+  await pasteAndRedo(r.label('Canvas text'))
+  await r.label('Canvas text').press('Enter')
+  await r.button('Save').click()
+  await expect(board).toHaveCount(0)
+  const [mark] = await r.marks(book.id)
+  expect(mark.page).toBe(1)
+  expect(mark.canvas?.description).toContain('seventh day')
+  expect(
+    await r.page.evaluate(({ book, id, key }) => window.rillo.getCanvas(book, id, key), {
+      book: book.id,
+      id: mark.id,
+      key: mark.canvas!.key,
+    }),
+  ).toMatchObject([{ type: 'pen' }, { type: 'text' }])
+  expect(mark.canvas?.origins).toEqual([{ sources: [{ page: 5 }] }])
+})
 
 for (const action of ['cut and paste', 'drag and drop']) {
   test(`keeps independent Markdown sources through ${action}, Undo, Redo and deletion`, async ({

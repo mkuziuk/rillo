@@ -25,7 +25,7 @@ import type {
   ReaderSettings,
 } from '../../shared/model'
 import { clamp, defaultReader, isBookClip } from '../../shared/model'
-import { anchorSources, answerSources } from '../../shared/noteSources'
+import { anchorSources, answerSources, snapshotSources } from '../../shared/noteSources'
 import { clipSources } from '../../shared/bookContext'
 import { quarterTurn } from '../../shared/geometry'
 import type { BookSource } from '../books/types'
@@ -384,6 +384,10 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
     })
   }
   const showImage = (clip: Clip, illustration?: HTMLImageElement, initial?: Box) => {
+    if (clip.markId && !clip.sources) {
+      const mark = annotations.marks.find((m) => m.id === clip.markId)
+      clip = { ...clip, sources: snapshotSources(mark, port.current?.bookEnd) }
+    }
     setLightbox({ clip, illustration, initial })
     closeSelection()
   }

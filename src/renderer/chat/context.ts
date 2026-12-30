@@ -94,6 +94,7 @@ export function withinLimit(clip: Clip, port: BookPages, last: number) {
 }
 
 export function accessiblePage(clip: Citation, port: BookPages, last: number) {
+  if (clip.wholeBook && last < port.bookEnd.page) return
   const page = port.pageFor(clip)
   if (!Number.isSafeInteger(page) || page < 1 || page > last) return
   // Navigation can clamp a deleted fixed page to the last page. Remap

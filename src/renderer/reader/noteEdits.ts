@@ -1,9 +1,7 @@
 import { diffWordsWithSpace } from 'diff'
-import type { Citation, Mark, TextSpan } from '../../shared/model'
+import type { Citation, Mark, TextSources, TextSpan } from '../../shared/model'
 import { anchorSources, sameSources } from '../../shared/noteSources'
 import { sourceLimits } from '../../shared/bookContext'
-
-type TextSources = NonNullable<Mark['textSources']>
 
 export function originalTextSources(mark: Mark): TextSources {
   if (mark.textSources) return mark.textSources

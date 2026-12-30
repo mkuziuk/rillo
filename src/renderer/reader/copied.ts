@@ -1,15 +1,14 @@
-import type { Citation, Mark } from '../../shared/model'
+import type { Citation, TextSources } from '../../shared/model'
 import { sourceLimits } from '../../shared/bookContext'
 
 // Keep provenance local to this reader. The system clipboard still contains
 // just the selected text or PNG. Browsers can re-encode PNGs between events.
 type Selection = string | HTMLImageElement | HTMLCanvasElement
-type Ranges = NonNullable<Mark['textSources']>
 type Copy = {
   book: string
   value: string
   sources: Citation[]
-  markdown?: { text: string; ranges: Ranges; linewise: boolean }
+  markdown?: { text: string; ranges: TextSources; linewise: boolean }
 }
 let last: Copy | undefined
 
@@ -34,7 +33,7 @@ export function rememberCopy(book: string, selection: Selection, sources: Citati
 export function markdownCopy(
   book: string,
   text: string,
-  origins: Ranges,
+  origins: TextSources,
   from?: number,
   linewise = false,
 ): Copy {

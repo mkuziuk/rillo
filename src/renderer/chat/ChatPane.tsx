@@ -444,7 +444,7 @@ export default function ChatPane(props: ChatProps) {
   }
   const session = useChat(book.id, reading, port, resetDraft, props.saveNote, props.marks)
   const { chat, messages, working, switching, loadFailed, connected, problem, ask } = session
-  const { value, setValue, sharePage, setSharePage } = session.draft
+  const { value, clear, sharePage, setSharePage } = session.draft
   const [unpinned, setUnpinned] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
@@ -504,6 +504,8 @@ export default function ChatPane(props: ChatProps) {
         alert('You can attach up to eight references.')
         return
       }
+      if (clip.reply && !clip.sources)
+        clip = { ...clip, sources: session.sourcesForReply(clip.reply.id) }
       if (
         !currentClips.current.some(
           (c) =>
@@ -521,7 +523,7 @@ export default function ChatPane(props: ChatProps) {
         setClips((prev) => [...prev, clip])
       input.current?.focus()
     },
-    [alert, setClips, currentClips],
+    [alert, setClips, currentClips, session.sourcesForReply],
   )
   const deferred = useDeferredValue(working?.answer)
   const revealed = useRef({ id: '', count: 0 })
@@ -598,7 +600,7 @@ export default function ChatPane(props: ChatProps) {
     if (pendingReference) return
     const draft = value
     void ask(text, clips, sharePage, () => {
-      setValue((v) => (draft === v ? '' : v))
+      clear(draft)
       setClips((old) => old.filter((c) => c.pinned || !clips.includes(c)))
       bottom()
       input.current?.focus()
@@ -806,7 +808,6 @@ export default function ChatPane(props: ChatProps) {
         {...props}
         input={input}
         value={value}
-        setValue={setValue}
         sharePage={sharePage}
         setSharePage={setSharePage}
         session={session}

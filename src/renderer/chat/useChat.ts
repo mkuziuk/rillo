@@ -548,6 +548,13 @@ export function useChat(
     retry?: Message,
   ) {
     const question = input.trim()
+    // Explicitly pasted words are part of the reader's question. Keep
+    // their limits for subsequent automatic history and saved answers.
+    const questionSources = retry
+      ? retry.sources
+      : input === draft.value && draft.textSources
+        ? sourceLimits(draft.textSources.flatMap((range) => range.sources))
+        : undefined
     if (switching || active.current || !question || !selection || !connected) return
     if (reading.editId !== app.opened?.editId)
       return alert({ message: 'Wait for the updated book to open, then try again.', error: true })
@@ -644,6 +651,7 @@ export function useChat(
       if (!turn.anchors.has(page)) turn.anchors.set(page, readAt)
       turn.sources = [
         readAt,
+        ...(questionSources ?? []),
         ...clips.flatMap(clipSources),
         ...previous.sources,
         ...(turn.outline?.prompt ?? []),
@@ -699,6 +707,7 @@ export function useChat(
         role: 'user',
         text: question,
         readAt,
+        sources: questionSources,
         clips,
         bookId,
         chatId: next.id,

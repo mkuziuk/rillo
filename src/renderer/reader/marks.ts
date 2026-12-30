@@ -1,5 +1,5 @@
 import type { Box, Clip, HighlightColor, Mark } from '../../shared/model'
-import { sourceLimits } from '../../shared/bookContext'
+import { clipSources, sourceLimits } from '../../shared/bookContext'
 import { anchorSources, imageSources, markSources } from '../../shared/noteSources'
 
 export function markFromClip(
@@ -73,6 +73,9 @@ export async function detailSources(
   image: Pick<HTMLImageElement, 'naturalWidth' | 'naturalHeight'>,
 ) {
   const { canvasPreview, markId, imageSources } = clip
+  // Detaching a detail removes its mark ID. Preserve an older snapshot's
+  // restriction before that happens, even if the original has been deleted.
+  if (markId && !clip.sources && !imageSources) return sourceLimits(clipSources(clip))
   if (!canvasPreview || !markId || !book) return imageSources
   try {
     const mark =
