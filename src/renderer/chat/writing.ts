@@ -120,7 +120,7 @@ export async function saveNote(
     const { applyCanvas, readCanvas } = await import('../canvas/document')
     const initial = previous ? await readCanvas(previous) : []
     signal.throwIfAborted()
-    mark.canvas = await applyCanvas(tool.canvas, initial, clips, sources)
+    mark.canvas = await applyCanvas(tool.canvas, initial, clips, sources, access.visuals ?? [])
   }
   if (previous) mark = preserveOrigins(previous, mark)
   if (!text.trim() && !mark.canvas) throw new Error('Provide the note text or a drawing.')

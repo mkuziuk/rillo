@@ -25,6 +25,7 @@ import { clipSources } from '../../shared/bookContext'
 import { rememberCopy } from '../reader/copied'
 import { QuotePreview, quoteCaption, showReply } from './ReplyQuote'
 import { ChatVisual } from './ChatVisual'
+import type { VisualTargets } from './AddToCanvas'
 import { Busy, cx, IconButton, Pop } from '../components/UI'
 import { useApp } from '../state'
 import type { ViewPort } from '../reader/viewer'
@@ -474,6 +475,7 @@ export function BookLookups({
 
 export const Answer = memo(function Answer({
   message,
+  targets,
   sourcesForReply,
   go,
   changes,
@@ -493,6 +495,7 @@ export const Answer = memo(function Answer({
     | 'referenceSources'
   >
   sourcesForReply: (id: string) => Citation[]
+  targets: VisualTargets
   go: ReferenceActions['go']
   changes?: ReactNode
   footer?: ReactNode
@@ -510,7 +513,7 @@ export const Answer = memo(function Answer({
       aria-busy={!!progress}
     >
       {message.visuals?.map((visual, i) => (
-        <ChatVisual key={i} visual={visual} />
+        <ChatVisual key={i} visual={visual} reply={message.id} targets={targets} />
       ))}
       {message.text && (
         <MarkdownView

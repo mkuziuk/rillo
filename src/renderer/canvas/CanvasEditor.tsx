@@ -15,9 +15,10 @@ import { errorMessage, type Citation, type Mark } from '../../shared/model'
 import { Busy, cx, IconButton, Pop, Tip } from '../components/UI'
 import { useApp } from '../state'
 import { desktopSources } from './sourceEdits'
-import { picturesFor, readCanvas } from './document'
+import { pictureForVisual, picturesFor, readCanvas, type VisualInsert } from './document'
 import { inkColor, type Pictures } from './paint'
 import { Thickness, ThicknessIcon } from './Thickness'
+import { CanvasVisual } from './CanvasVisual'
 import {
   CanvasBoard,
   tools,
@@ -29,6 +30,7 @@ import {
 export type { CanvasHandle } from './CanvasBoard'
 type CanvasProps = {
   initial: Mark
+  insert?: VisualInsert
   sources: Citation[]
   visible: boolean
   ref: Ref<CanvasHandle>
@@ -50,7 +52,10 @@ export default function CanvasEditor(props: CanvasProps) {
         if (live) setLoaded({ items, pictures })
       })
       .catch((e) => {
-        if (live) setError(errorMessage(e))
+        if (live) {
+          setError(errorMessage(e))
+          props.onBusy(false)
+        }
       })
     return () => {
       live = false
@@ -62,9 +67,11 @@ export default function CanvasEditor(props: CanvasProps) {
         {error || <Busy />}
       </div>
     )
+  const { insert, ...board } = props
   return (
     <DesktopBoard
-      {...props}
+      {...board}
+      insert={insert && (() => pictureForVisual(insert))}
       image={props.initial.image}
       start={loaded.items}
       initialImages={loaded.pictures}
@@ -114,6 +121,7 @@ function DesktopBoard({
 }
 
 function DesktopControls({
+  visuals,
   importing,
   tool,
   choose,
@@ -144,6 +152,7 @@ function DesktopControls({
 }: CanvasControls) {
   return (
     <>
+      {visuals && <CanvasVisual {...visuals} dark={dark} />}
       <div
         className="canvas-strip canvas-tools"
         role="group"

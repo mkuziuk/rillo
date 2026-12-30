@@ -1,14 +1,16 @@
 import { randomUUID } from 'node:crypto'
-import { chatFontRange, clean, clamp, type ChatVisual, type VisualLayout } from '../shared/model'
+import {
+  chatFontRange,
+  clean,
+  clamp,
+  maxVisualTitle,
+  visualSource,
+  type ChatVisual,
+  type VisualLayout,
+} from '../shared/model'
 
 export const visualInstructions =
-  'When the reader asks to see a chart, diagram, interactive example or rendered HTML in chat, use html_render. Also use it when a visual would make a comparison or mathematical idea substantially clearer. Keep code samples in ordinary Markdown fences. For complex visuals first check html_preview, then publish by previewId. Use responsive, self-contained HTML with inline CSS, SVG, canvas, MathML and optional inline JavaScript. No network, external libraries, files, navigation, storage or Rillo APIs. Use a transparent background, no outer card or heading, and fluid widths that fit a narrow reading sidebar. Label axes and controls. Let content set the height. Avoid vh and percentage heights on the page. Rillo supplies text, font, and theme variables --background, --foreground, --muted-foreground, --border, --accent and --chart-1 through --chart-6. Keep the final explanation short, with LaTeX and page citations in the reply outside the visual.'
-
-export function visualSource(value: unknown): string {
-  if (typeof value !== 'string' || value.length > 128000 || !value.trim())
-    throw new Error('Supply self-contained HTML up to 128,000 characters.')
-  return value
-}
+  'When the reader asks to see a chart, diagram, interactive example or rendered HTML in chat, use html_render. Also use it when a visual would make a comparison or mathematical idea substantially clearer. The reader can choose Add to canvas under any published visual. Keep code samples in ordinary Markdown fences. For complex visuals first check html_preview, then publish by previewId. Use responsive, self-contained HTML with inline CSS, SVG, canvas, MathML and optional inline JavaScript. No network, external libraries, files, navigation, storage or Rillo APIs. Use a transparent background, no outer card or heading, and fluid widths that fit a narrow reading sidebar. Label axes and controls. Let content set the height. Avoid vh and percentage heights on the page. Rillo supplies text, font, and theme variables --background, --foreground, --muted-foreground, --border, --accent and --chart-1 through --chart-6. Keep the final explanation short, with LaTeX and page citations in the reply outside the visual.'
 
 export type PreviewVisual = (
   html: string,
@@ -43,7 +45,7 @@ export class TurnVisuals {
     if (this.count >= 3) throw new Error('Up to three visuals can be shown in a reply.')
     const render = name === 'html_render'
     const title = typeof args.title === 'string' ? clean(args.title) : ''
-    if (render && (!title || title.length > 160))
+    if (render && (!title || title.length > maxVisualTitle))
       throw new Error('Give the visual a short, descriptive title up to 160 characters.')
     if (render && args.previewId !== undefined) {
       if (args.html !== undefined || !this.preview || args.previewId !== this.preview.id)

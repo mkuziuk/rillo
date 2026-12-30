@@ -1,6 +1,7 @@
 import {
   canvasLabel,
   canvasSource,
+  canvasVisualLayout,
   checkCanvas,
   cropPicture,
   isSegment,
@@ -14,10 +15,10 @@ import {
   type Point,
 } from '../../shared/canvas'
 import { scaleRange, transformItems } from '../../shared/canvasTransform'
-import type { Box, Citation, Clip, Mark } from '../../shared/model'
+import type { Box, ChatVisual, Citation, Clip, Mark } from '../../shared/model'
 import { clipSources } from '../../shared/bookContext'
 import { loadImage } from '../books/media'
-import { boxFor, extent, moveBy, overlaps, rounded } from './geometry'
+import { boxFor, center, extent, moveBy, overlaps, rounded } from './geometry'
 import { darkPaper, paint, type Pictures } from './paint'
 import { canvasOrigins, restoreOrigins, sourced } from './origins'
 import { editLabel } from './sourceEdits'
@@ -130,6 +131,19 @@ export async function pictureFrom(
   return sources ? sourced(picture, sources) : picture
 }
 
+export type VisualInsert = { visual: ChatVisual; sources: Citation[] }
+
+export async function pictureForVisual({ visual, sources }: VisualInsert): Promise<Picture> {
+  const dark = darkPaper()
+  const { width } = canvasVisualLayout(dark)
+  const { image, height } = await window.rillo.canvasVisual(visual.html, dark)
+  // Keep the original text and line art lossless when it fits the image budget.
+  const picture: Picture = rasterImage(image)
+    ? { type: 'image', src: image, width, height, ...center }
+    : await pictureFrom(image, center, width)
+  return sourced({ ...picture, visual: { ...visual, height } }, sources)
+}
+
 function previewLayout(items: CanvasItem[]) {
   const b = extent(items)
   const pad = Math.max(18, Math.max(b.width, b.height) * 0.043)
@@ -234,6 +248,7 @@ export function describeCanvas(items: CanvasItem[]) {
         ('size' in item ? ' size ' + item.size : '') +
         (isSegment(item) ? ' points [' + item.points.join(',') + ']' : '') +
         (item.type === 'image' && item.crop ? ' crop ' + JSON.stringify(item.crop) : '') +
+        (item.type === 'image' && item.visual ? ' interactive visual' : '') +
         (title ? ' ' + title : '') +
         (item.type === 'plot' ? ' for x in [' + item.from + ',' + item.to + ']' : ''),
     )
@@ -248,6 +263,7 @@ export async function applyCanvas(
   initial: CanvasItem[],
   clips: Clip[],
   sources: Citation[],
+  visuals: ChatVisual[],
 ) {
   const next = new Map<number, CanvasItem | undefined>(initial.map((item, i) => [i, item]))
   for (const edit of edits) {
@@ -279,6 +295,13 @@ export async function applyCanvas(
     } else if (change.type === 'crop') {
       if (original?.type !== 'image') throw new Error('Choose an existing image to crop.')
       next.set(index, cropPicture(original, change.crop))
+    } else if (change.type === 'visual') {
+      const { title, x, y, width } = change
+      const visual = visuals.findLast((v) => v.title === title)
+      if (!visual) throw new Error('Choose a visual shown in this reply or recent conversation.')
+      const picture = await pictureForVisual({ visual, sources })
+      const height = rounded((picture.height * width) / picture.width)
+      next.set(index, { ...picture, x, y, width, height })
     } else if (change.type === 'image') {
       const clip = clips[change.reference - 1]
       if (!clip?.image) throw new Error('Attach the image to the question first.')

@@ -1,7 +1,9 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { Check, Copy, Maximize2, RefreshCcw } from 'lucide-react'
 import { visualHeight, type ChatVisual as Visual, type VisualLayout } from '../../shared/model'
 import { IconButton, Modal } from '../components/UI'
+import { VisualFrame } from '../components/VisualFrame'
+import { AddToCanvas, type VisualTargets } from './AddToCanvas'
 import { useApp } from '../state'
 import './visual.css'
 
@@ -19,7 +21,15 @@ export function visualLayout(): VisualLayout {
   }
 }
 
-export const ChatVisual = memo(function ChatVisual({ visual }: { visual: Visual }) {
+export const ChatVisual = memo(function ChatVisual({
+  visual,
+  reply,
+  targets,
+}: {
+  visual: Visual
+  reply: string
+  targets: VisualTargets
+}) {
   const {
     error,
     library: {
@@ -29,10 +39,8 @@ export const ChatVisual = memo(function ChatVisual({ visual }: { visual: Visual 
   const host = useRef<HTMLDivElement>(null)
   const frame = useRef<HTMLIFrameElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
-  const loaded = useRef('')
   const visibility = useRef<IntersectionObserver>(null)
   const [near, setNear] = useState(false)
-  const [url, setURL] = useState('')
   const [failed, setFailed] = useState(false)
   const [height, setHeight] = useState(visualHeight(visual.height))
   const [expanded, setExpanded] = useState<number>()
@@ -54,81 +62,8 @@ export const ChatVisual = memo(function ChatVisual({ visual }: { visual: Visual 
     return () => visibility.current?.disconnect()
   }, [])
 
-  useEffect(() => {
-    if (!near || failed) {
-      setURL('')
-      return
-    }
-    let live = true
-    void window.rillo.visualURL(visual.html, visualLayout()).then(
-      (src) => {
-        if (live) setURL(src)
-      },
-      () => {
-        if (live) setFailed(true)
-      },
-    )
-    return () => {
-      live = false
-    }
-  }, [near, failed, visual.html])
-
-  const appearance = useCallback(() => {
-    frame.current?.contentWindow?.postMessage(
-      {
-        fontSize: chatFontSize,
-        dark: getComputedStyle(host.current!).colorScheme === 'dark',
-      },
-      '*',
-    )
-  }, [chatFontSize])
-  useEffect(() => {
-    if (!url) return
-    appearance()
-    const theme = new MutationObserver(appearance)
-    theme.observe(document.documentElement, { attributeFilter: ['data-dark'] })
-    const reader = host.current?.closest('.reader')
-    if (reader) theme.observe(reader, { attributeFilter: ['style'] })
-    return () => theme.disconnect()
-  }, [url, appearance])
-
-  useLayoutEffect(() => {
-    if (!url) return
-    let update = 0
-    const timeout = window.setTimeout(() => {
-      close()
-      setFailed(true)
-    }, 8000)
-    const receive = (event: MessageEvent) => {
-      if (!frame.current || event.source !== frame.current.contentWindow || event.origin !== 'null')
-        return
-      const { type, height } = event.data ?? {}
-      if (type === 'interaction') visibility.current?.disconnect()
-      if (type === 'escape') {
-        cancelAnimationFrame(update)
-        close()
-        return
-      }
-      if (type !== 'resize' || !Number.isSafeInteger(height) || height < 0) return
-      window.clearTimeout(timeout)
-      if (!height) return // The chat was hidden while this frame loaded.
-      // Coalesce rapid updates while retaining the final size of an animation.
-      const inline = frame.current.parentElement === host.current
-      const size = visualHeight(height)
-      cancelAnimationFrame(update)
-      update = requestAnimationFrame(() => {
-        if (inline) setHeight(size)
-        // A resize queued just before close must not reopen the dialog.
-        else setExpanded((current) => (current === undefined ? undefined : size))
-      })
-    }
-    window.addEventListener('message', receive)
-    return () => {
-      window.clearTimeout(timeout)
-      cancelAnimationFrame(update)
-      window.removeEventListener('message', receive)
-    }
-  }, [url, close])
+  const layout = useCallback(() => ({ ...visualLayout(), fontSize: chatFontSize }), [chatFontSize])
+  const action = <AddToCanvas targets={targets} reply={reply} visual={visual} close={close} />
 
   // Chromium's state-preserving move keeps the same document, canvas and
   // controls alive when entering and leaving the reader's standard dialog.
@@ -168,43 +103,49 @@ export const ChatVisual = memo(function ChatVisual({ visual }: { visual: Visual 
             </button>
           </div>
         ) : (
-          url && (
-            <iframe
-              title={visual.title}
-              ref={frame}
-              src={url}
-              sandbox="allow-scripts"
-              referrerPolicy="no-referrer"
-              onLoad={() => {
-                // Chromium replaces a frame with an error page if CSP blocks
-                // a scripted navigation. Offer a fresh, single-use URL.
-                if (loaded.current === url) {
-                  close()
-                  setFailed(true)
-                  return
-                }
-                loaded.current = url
-                appearance()
+          near && (
+            <VisualFrame
+              visual={visual}
+              frame={frame}
+              layout={layout}
+              onInteract={() => visibility.current?.disconnect()}
+              onEscape={close}
+              onError={() => {
+                close()
+                setFailed(true)
+              }}
+              onResize={(size, container) => {
+                if (container === host.current) setHeight(size)
+                // A resize queued just before close must not reopen the dialog.
+                else setExpanded((current) => (current === undefined ? undefined : size))
               }}
             />
           )
         )}
       </div>
-      {url && !failed && (
-        <IconButton
-          ref={trigger}
-          className="small expand-visual"
-          label="Enlarge visual"
-          aria-description={visual.title}
-          aria-haspopup="dialog"
-          onClick={() => {
-            visibility.current?.disconnect()
-            setExpanded(height)
-          }}
-          side="left"
-        >
-          <Maximize2 size={14} />
-        </IconButton>
+      {!failed && (
+        <div className="visual-actions">
+          {near && (
+            <>
+              {action}
+              <IconButton
+                ref={trigger}
+                className="small"
+                label="Enlarge visual"
+                aria-description={visual.title}
+                aria-haspopup="dialog"
+                onClick={() => {
+                  if (!frame.current) return
+                  visibility.current?.disconnect()
+                  setExpanded(height)
+                }}
+                side="left"
+              >
+                <Maximize2 size={14} />
+              </IconButton>
+            </>
+          )}
+        </div>
       )}
       {expanded && (
         <Modal
@@ -212,10 +153,13 @@ export const ChatVisual = memo(function ChatVisual({ visual }: { visual: Visual 
           className="visual-dialog"
           onClose={close}
           headingActions={
-            <button type="button" className="text-btn" onClick={copy}>
-              {copied ? <Check size={15} /> : <Copy size={15} />}
-              {copied ? 'Copied' : 'Copy HTML'}
-            </button>
+            <div className="visual-actions">
+              <button type="button" className="text-btn" onClick={copy}>
+                {copied ? <Check size={15} /> : <Copy size={15} />}
+                {copied ? 'Copied' : 'Copy HTML'}
+              </button>
+              {action}
+            </div>
           }
         >
           <div className="visual-space" ref={enlarge} style={{ height: expanded }} />

@@ -156,6 +156,7 @@ test('restores a visual-only reply with book search off and exports inert source
   await r.ask('Show the HTML source')
   await expect(r.page.locator('.chat-answer code')).toHaveText('<button>Source</button>')
   await expect(r.page.locator('.chat-answer iframe, .chat-answer script')).toHaveCount(0)
+  await expect(r.button('Add to canvas')).toHaveCount(0)
 })
 
 test('reports drawing errors to Codex before publishing so it can repair the plot', async ({

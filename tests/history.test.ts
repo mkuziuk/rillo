@@ -47,6 +47,17 @@ const page: Clip = { kind: 'page', page: 3, label: 'Page 3', text: 'Later text' 
 const area = { x: 0, y: 0, w: 1, h: 1 }
 
 describe('reusing book context across turns', () => {
+  it('only lets the note tools reuse visuals from eligible recent answers', () => {
+    const visual = { title: 'The graph', height: 190, html: '<svg></svg>' }
+    const reply = { ...answer, visuals: [visual], sources: [{ page: 2 }] }
+    const prior = priorTurns([reply], fixed, 2)
+    expect(prior.visuals).toEqual([visual])
+    expect(prior.history[0].text).toContain(visual.title)
+    expect(JSON.stringify(prior.history)).not.toContain(visual.html)
+    expect(priorTurns([reply], fixed, 1).visuals).toEqual([])
+    expect(priorTurns([{ ...reply, interrupted: true }], fixed, 2).visuals).toEqual([])
+    expect(priorTurns([reply, ...Array(18).fill(question)], fixed, 2).visuals).toEqual([])
+  })
   it('only exempts exact text that still exists from the current page limit', () => {
     const selection: Clip = { ...page, kind: 'text', selectedText: true, pinned: true, page: 1 }
     const fixedText = { ...selection, boxes: [{ ...area, page: 2 }] }

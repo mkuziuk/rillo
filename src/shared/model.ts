@@ -388,7 +388,14 @@ export type ReferenceTool = {
 }
 export type ChatVisual = { title: string; html: string; height: number }
 export type VisualLayout = { width: number; fontSize: number; dark: boolean }
-export const visualHeight = (height: number) => clamp(height, 40, 1600)
+export const maxVisualTitle = 160
+export const maxVisualHeight = 1600
+export const visualHeight = (height: number) => clamp(height, 40, maxVisualHeight)
+export function visualSource(value: unknown): string {
+  if (typeof value !== 'string' || value.length > 128000 || !value.trim())
+    throw new Error('Supply self-contained HTML up to 128,000 characters.')
+  return value
+}
 export type Message = {
   id: string
   bookId: string

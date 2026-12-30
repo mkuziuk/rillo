@@ -1,8 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import { BrowserWindow, session } from 'electron'
-import { chatFontRange, clamp, visualHeight, type VisualLayout } from '../shared/model'
+import {
+  chatFontRange,
+  clamp,
+  maxVisualHeight,
+  visualHeight,
+  visualSource,
+  type VisualLayout,
+} from '../shared/model'
+import { canvasVisualLayout } from '../shared/canvas'
 import header from './visual.html?raw'
-import { visualSource, type PreviewVisual } from './visuals'
 
 // A document gets one navigation on a dedicated protocol, never the reader's
 // origin, preload or resource handler. Neither the source nor a path goes in
@@ -45,8 +52,11 @@ export function isVisualURL(url: string) {
   return documents.has(url)
 }
 
-function previewSession() {
-  const isolated = session.fromPartition('rillo-visual-preview', { cache: false })
+function previewSession(canvas: boolean) {
+  // Chromium remembers zoom per origin in a session. A 2× still must not
+  // change layout in a later 1× chat preview (or a simultaneous one).
+  const partition = canvas ? 'rillo-visual-canvas' : 'rillo-visual-preview'
+  const isolated = session.fromPartition(partition, { cache: false })
   if (!isolated.protocol.isProtocolHandled(visualScheme)) {
     isolated.protocol.handle(visualScheme, visualResource)
     isolated.setPermissionCheckHandler(() => false)
@@ -73,18 +83,27 @@ const measureDocument = `new Promise(resolve => requestAnimationFrame(() => requ
 
 // Check the same document the reader will see, in a disposable, unprivileged
 // window. Never capture the reader window, even if the chat is closed.
-export const previewVisual: PreviewVisual = async (html, layout, signal, screenshot) => {
+export async function previewVisual(
+  html: string,
+  layout: VisualLayout,
+  signal: AbortSignal,
+  screenshot: boolean | 'canvas',
+) {
   signal.throwIfAborted()
+  // Give the still enough pixels for zooming and handwriting without
+  // changing the responsive layout of the HTML at its initial canvas size.
+  const scale = screenshot === 'canvas' ? 2 : 1
   const preview = new BrowserWindow({
     show: false,
     focusable: false,
     skipTaskbar: true,
     frame: false,
-    width: layout.width,
-    height: screenshot ? 1200 : 640,
+    width: layout.width * scale,
+    height: screenshot === 'canvas' ? maxVisualHeight * scale : screenshot ? 1200 : 640,
     backgroundColor: layout.dark ? '#292927' : '#ffffff',
     webPreferences: {
-      session: previewSession(),
+      session: previewSession(screenshot === 'canvas'),
+      zoomFactor: scale,
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
@@ -118,16 +137,16 @@ export const previewVisual: PreviewVisual = async (html, layout, signal, screens
       const snapshot = await contents.capturePage({
         x: 0,
         y: 0,
-        width: layout.width,
-        height: captured,
+        width: layout.width * scale,
+        height: captured * scale,
       })
       if (snapshot.isEmpty()) throw new Error('Could not capture the visual.')
-      image = snapshot.resize({ width: layout.width }).toDataURL()
+      image = snapshot.resize({ width: layout.width * scale }).toDataURL()
     }
     // A page that asks for 100vh plus its padding will keep growing as its
     // container fits it. Probe tall pages at a second viewport height.
     if (height >= viewport) {
-      preview.setContentSize(layout.width, Math.floor(viewport / 2))
+      preview.setContentSize(layout.width * scale, Math.floor((viewport * scale) / 2))
       const smaller = await measure()
       if (height - smaller.height >= viewport * 0.45)
         throw new Error(
@@ -152,4 +171,17 @@ export const previewVisual: PreviewVisual = async (html, layout, signal, screens
     signal.removeEventListener('abort', cancel)
     if (!preview.isDestroyed()) preview.destroy()
   }
+}
+
+// Re-render just the source, including for a figure scrolled out of view.
+// Never copy pixels or private input values from the reader window.
+export async function canvasVisual(html: string, dark: boolean) {
+  const { image, height } = await previewVisual(
+    visualSource(html),
+    canvasVisualLayout(dark),
+    new AbortController().signal,
+    'canvas',
+  )
+  if (!image) throw new Error('Could not render the visual for this canvas.')
+  return { image, height }
 }

@@ -124,13 +124,13 @@ export function priorTurns(
           : 'An earlier in-place edit was saved and has since been replaced or undone',
       )
     if (message.noteIds?.length) saved.push('Note saved in Rillo')
-    const visuals = message.visuals?.map((visual) => '[Visual: ' + visual.title + ']') ?? []
+    const titles = message.visuals?.map((visual) => '[Visual: ' + visual.title + ']') ?? []
     entries.push({
       message,
       turn: {
         ...(saved.length ? { saved } : {}),
         role: message.role,
-        text: [message.text, ...visuals].join('\n').slice(0, 4000),
+        text: [...titles, message.text].join('\n').slice(0, 4000),
       },
       sources,
     })
@@ -138,6 +138,10 @@ export function priorTurns(
   const recent = entries.slice(-18)
   return {
     history: recent.map(({ turn }) => turn),
+    // Only the titles leave the reader. Reuse the same history and spoiler limits for note edits.
+    visuals: recent.flatMap(({ message }) =>
+      message.role === 'assistant' ? (message.visuals ?? []) : [],
+    ),
     includes: (message: Message) => recent.some((entry) => entry.message === message),
     sources: sourceLimits(recent.flatMap((entry) => entry.sources)),
     resolveClip,

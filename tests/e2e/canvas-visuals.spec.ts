@@ -1,0 +1,270 @@
+import { readFile } from 'node:fs/promises'
+import type { Mark } from '../../src/shared/model'
+import { test, expect, type ReaderApp } from './app'
+
+async function openChat(r: ReaderApp) {
+  await r.pdf()
+  await r.button('Ask Codex').click()
+  await r.allowSpoilers()
+  return (await r.shelf()).books.find((b) => b.title === 'Harbor Almanac')!
+}
+
+function drawing(r: ReaderApp, mark: Mark) {
+  return r.page.evaluate((m) => window.rillo.getCanvas(m.bookId, m.id, m.canvas!.key), mark)
+}
+
+test('keeps a transparent visual legible when the canvas and chat have different themes', async ({
+  reader: r,
+}) => {
+  await openChat(r)
+  await r.size(1024, 720)
+  await r.ask('Make the square interactive')
+  const chat = r.page.frameLocator('.chat-visual iframe')
+  await chat.getByRole('slider').press('ArrowRight')
+  await r.button('Reading settings').click()
+  await r.button('Night').click()
+  await expect(chat.locator('html')).toHaveCSS('color-scheme', 'dark')
+  await r.page.getByRole('switch', { name: 'Match book' }).click()
+  await r.page.keyboard.press('Escape')
+  await expect(chat.locator('html')).toHaveCSS('color-scheme', 'light')
+  await r.button('Navigation').click()
+  await r.button('Codex').click()
+  await expect(chat.locator('output')).toHaveText('16')
+  await r.button('Add to canvas').click()
+  await r.button('Interact').click()
+  const live = r.page.frameLocator('.canvas-live iframe')
+  await expect(live.locator('html')).toHaveCSS('color-scheme', 'dark')
+  const paper = await r.page
+    .locator('.canvas-workspace')
+    .evaluate((el) => getComputedStyle(el).backgroundColor)
+  await expect(r.page.locator('.canvas-live')).toHaveCSS('background-color', paper)
+})
+
+test('keeps an independent interactive copy with the drawing after the chat is deleted', async ({
+  reader: r,
+}) => {
+  const book = await openChat(r)
+  await r.ask('Make the square interactive')
+  const chat = r.page.frameLocator('.chat-visual iframe')
+  await chat.getByRole('slider').press('ArrowRight')
+  await expect(chat.locator('output')).toHaveText('16')
+  await r.button('Add to canvas').click()
+  const board = r.page.locator('.drawing-board')
+  await expect(r.label('Note page number')).toHaveValue('1')
+  await expect(r.button('Save')).toBeEnabled()
+  await r.button('Undo drawing').click()
+  await expect(r.button('Save')).toBeDisabled()
+  await expect(r.button('Interact')).toHaveCount(0)
+  await r.button('Redo drawing').click()
+  await r.button('Interact').click()
+  const live = r.page.frameLocator('.canvas-live iframe')
+  await expect(live.locator('output')).toHaveText('9')
+  await expect(r.page.locator('.canvas-live iframe')).toHaveAttribute('sandbox', 'allow-scripts')
+  const slider = live.getByRole('slider')
+  await slider.press('ArrowRight')
+  await slider.press('ArrowRight')
+  await expect(live.locator('output')).toHaveText('25')
+  await expect(chat.locator('output')).toHaveText('16')
+  const height = () => r.page.locator('.canvas-live').evaluate((node) => node.clientHeight)
+  const before = await height()
+  await live.getByRole('button', { name: 'Explain' }).press('Enter')
+  await expect(live.locator('math')).toBeVisible()
+  await expect.poll(height).toBeGreaterThan(before + 95)
+  await slider.press('Escape')
+  await expect(board).toBeFocused()
+  await expect(r.page.locator('.canvas-live')).toHaveCount(0)
+  await board.press('Shift+ArrowRight')
+  await board.press('Enter')
+  await expect(live.locator('output')).toHaveText('9')
+  await r.button('Done').click()
+  await r.button('Pen').click()
+  await board.click({ position: { x: 120, y: 135 } })
+  await r.button('Cancel').click()
+  await expect(r.button('Discard changes')).toBeVisible()
+  await r.page.locator('.confirm .toned').click()
+  await r.button('Save').click()
+  await expect(board).toHaveCount(0)
+  const [mark] = await r.marks(book.id)
+  expect(mark.canvas).toMatchObject({
+    label: 'Area of a square',
+    preview: expect.stringMatching(/^data:image/),
+  })
+  // The reply had access to all five pages. The pen stroke only used page one.
+  expect(mark.canvas?.origins).toMatchObject([
+    { items: [0], sources: [{ page: 5 }] },
+    { items: [1], sources: [{ page: 1 }] },
+  ])
+  expect(mark.canvas?.items).toBeUndefined()
+  expect(JSON.stringify(mark)).not.toContain('slider.oninput')
+  expect(await drawing(r, mark)).toMatchObject([
+    {
+      type: 'image',
+      src: expect.stringMatching(/^data:image/),
+      visual: { title: 'Area of a square', html: expect.stringContaining('slider.oninput') },
+    },
+    { type: 'pen' },
+  ])
+  await r.button('Chat history').click()
+  await r.button('Delete chat').click()
+  await r.button('Delete').click()
+  await expect(r.page.locator('.chat-welcome')).toBeVisible()
+  await r.button('Close chat').click()
+  await r.restart()
+  await r.open(book.title)
+  await r.button('Table of contents').click()
+  await r.button('Notes').click()
+  const dest = r.path('notes.md')
+  await r.saveTo(dest)
+  await r.button('Export').click()
+  await expect.poll(() => readFile(dest, 'utf8').catch(() => '')).toContain('![Canvas](data:image/')
+  expect(await readFile(dest, 'utf8')).not.toContain('slider.oninput')
+  await r.button('Read note on page 1').click()
+  await expect(r.button('Edit canvas').locator('img')).toBeVisible()
+  await expect(r.page.locator('iframe')).toHaveCount(0)
+  await r.button('Edit canvas').click()
+  await r.button('Interact').click()
+  const reopened = r.page.frameLocator('.canvas-live iframe')
+  await reopened.getByRole('slider').press('ArrowRight')
+  await expect(reopened.locator('output')).toHaveText('16')
+})
+
+test('places a visual from the enlarged reply beside existing artwork without moving the note', async ({
+  reader: r,
+}) => {
+  const book = await openChat(r)
+  await r.ask('Just the graph')
+  await r.button('Add to canvas').click()
+  await expect(r.button('Save')).toBeEnabled()
+  await r.button('Edit').click()
+  await r.label('Note').fill('Compare the two figures.')
+  await r.button('Save').click()
+  await expect(r.page.locator('.note-editor')).toHaveCount(0)
+  const [first] = await r.marks(book.id)
+  const [graph] = await drawing(r, first)
+  await r.go(2)
+  await r.ask('Make the square interactive')
+  const answer = r.page.locator('.chat-visual').last()
+  // Rendering a high-resolution canvas still must not change later chat preview sizes.
+  const preview = (await r.audit()).findLast((e) => e.type === 'result' && e.hasImage)
+  expect(JSON.parse(preview.text)).toMatchObject({
+    width: await answer.locator('iframe').evaluate((node) => node.clientWidth),
+    height: await answer.locator('iframe').evaluate((node) => node.clientHeight),
+  })
+  await answer.getByRole('button', { name: 'Enlarge visual' }).click()
+  const modal = r.page.locator('.visual-dialog')
+  await modal.getByRole('button', { name: 'Add to canvas' }).click()
+  await expect(r.button('New canvas on p. 2')).toBeVisible()
+  await r.button('Graph only Page 1').click()
+  await expect(modal).toHaveCount(0)
+  await expect(r.label('Note page number')).toHaveValue('1')
+  await expect(r.button('Save')).toBeEnabled()
+  await expect(r.button('Interact')).toHaveAttribute('aria-description', 'Area of a square')
+  await r.button('Undo drawing').click()
+  await expect(r.button('Interact')).toHaveAttribute('aria-description', 'Graph only')
+  await r.button('Redo drawing').click()
+  await r.button('Interact').click()
+  await r.page.getByRole('menuitem', { name: 'Graph only' }).click()
+  await expect(r.page.frameLocator('.canvas-live iframe').locator('circle')).toBeVisible()
+  await r.button('Done').click()
+  await r.button('Save').click()
+  await expect(r.page.locator('.note-editor')).toHaveCount(0)
+  const marks = await r.marks(book.id)
+  expect(marks).toMatchObject([{ id: first.id, page: 1, note: first.note }])
+  const items = await drawing(r, marks[0])
+  expect(items).toMatchObject([graph, { type: 'image', visual: { title: 'Area of a square' } }])
+  const [a, b] = items
+  if (a.type !== 'image' || b.type !== 'image') throw new Error('Expected two images')
+  expect(
+    a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y,
+  ).toBe(true)
+  await answer.getByRole('button', { name: 'Add to canvas' }).click()
+  await r.button('New canvas on p. 2').click()
+  await expect(r.label('Note page number')).toHaveValue('2')
+  await expect(r.button('Save')).toBeEnabled()
+  await r.button('Cancel').click()
+  await expect(r.page.locator('.note-editor')).toHaveCount(0)
+  expect(await r.marks(book.id)).toEqual(marks)
+})
+
+test('Codex can save a published visual from this conversation with the existing note tools', async ({
+  reader: r,
+}) => {
+  const book = await openChat(r)
+  await r.ask('Just the graph')
+  await r.button('Full access').click()
+  await r.ask('Save that graph to a canvas')
+  const [first] = await r.marks(book.id)
+  expect(await drawing(r, first)).toMatchObject([
+    { type: 'image', x: 80, y: 120, width: 340, visual: { title: 'Graph only' } },
+  ])
+  await r.ask('Show a dial and add it to the same canvas')
+  const [changed] = await r.marks(book.id)
+  expect(changed.id).toBe(first.id)
+  expect(await drawing(r, changed)).toMatchObject([
+    { visual: { title: 'Graph only' } },
+    { type: 'image', x: 460, y: 120, visual: { title: 'Dial' } },
+  ])
+  const audit = JSON.stringify(await r.audit())
+  expect(audit).toContain('interactive visual Graph only')
+  expect(audit).not.toContain('<svg')
+  expect(audit).not.toContain('<input')
+  await r.button('New chat').click()
+  await r.ask('Save that graph to a canvas')
+  expect((await r.audit()).at(-1)).toMatchObject({
+    success: false,
+    text: expect.stringContaining('recent conversation'),
+  })
+  expect(await r.marks(book.id)).toEqual([changed])
+})
+
+test('can try a streaming visual in a compact note and cancel without stopping the answer', async ({
+  reader: r,
+}) => {
+  const book = await openChat(r)
+  await r.label('Question for Codex').fill('Hold after the visual')
+  await r.button('Send question').click()
+  await r.button('Add to canvas').click()
+  await expect(r.button('Save')).toBeEnabled()
+  await r.size(760, 540)
+  for (let i = 0; i < 5; i++) await r.page.keyboard.press('Control+=')
+  await expect.poll(() => r.page.evaluate(() => innerWidth)).toBe(Math.round(760 / 1.5))
+  await expect(r.button('Interact')).toBeInViewport({ ratio: 1 })
+  await r.button('Interact').click()
+  const frame = r.page.frameLocator('.canvas-live iframe')
+  await frame.getByRole('slider').press('ArrowRight')
+  await expect(frame.locator('output')).toHaveText('16')
+  await expect(r.button('Done')).toBeInViewport({ ratio: 1 })
+  await r.button('Done').click()
+  await r.button('Cancel').click()
+  await r.button('Stop answer').click()
+  await expect(r.page.locator('.chat-answer')).toContainText('Partial reply')
+  expect(await r.marks(book.id)).toEqual([])
+})
+
+test('leaves the book unchanged if an older visual cannot produce a still', async ({
+  reader: r,
+}) => {
+  const book = await openChat(r)
+  await r.ask('Just the graph')
+  await r.page.evaluate(async (bookId) => {
+    const [chat] = await window.rillo.chats(bookId)
+    await window.rillo.saveMessage({
+      id: crypto.randomUUID(),
+      time: Date.now(),
+      chatId: chat.id,
+      bookId,
+      role: 'assistant',
+      text: '',
+      visuals: [{ title: 'Empty chart', height: 160, html: '<div hidden>Empty</div>' }],
+    })
+  }, book.id)
+  await r.restart()
+  await r.open(book.title)
+  await r.button('Add to canvas').last().click()
+  await expect(r.page.locator('.canvas-feedback')).toContainText('Empty visual')
+  await expect(r.button('Save')).toBeDisabled()
+  await r.button('Cancel').click()
+  await expect(r.page.locator('.note-editor')).toHaveCount(0)
+  expect(await r.marks(book.id)).toEqual([])
+  expect(await r.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1)
+})

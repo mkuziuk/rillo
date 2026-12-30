@@ -11,7 +11,7 @@
 
 <p align="center">
   A desktop reader for books, textbooks and research papers.<br>
-  Write on a tablet, explore interactive HTML in Codex replies and pin LaTeX notes to a page.
+  Write on a tablet, add interactive HTML from Codex to a canvas and pin LaTeX notes to a page.
 </p>
 
 <p align="center">
@@ -36,6 +36,15 @@
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/figure-to-graph.png">
     <img src="docs/figure-to-graph.webp" width="900" alt="Select Figure 8.8 and ask Codex about the pendulum. Dragging the slider in the HTML reply changes the angle, the graph and the period.">
+  </picture>
+</a>
+
+## Bring the graph from chat to a canvas
+
+<a href="docs/canvas-visual.webp">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/canvas-visual.png">
+    <img src="docs/canvas-visual.webp" width="900" alt="Choose Add to canvas under the Codex graph. Use Interact to change the pendulum angle, then choose Done, draw an arrow and save the note on page 367.">
   </picture>
 </a>
 

@@ -6,7 +6,7 @@ import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import { renderSVG } from 'uqr'
 import { WebSocket, WebSocketServer } from 'ws'
-import { checkCanvas } from '../shared/canvas'
+import { checkCanvas, type CanvasItem } from '../shared/canvas'
 import {
   maxPacket,
   readEdits,
@@ -53,6 +53,14 @@ export function tabletAssets(folder: string) {
       },
     ]),
   )
+}
+
+// A paired tablet draws on the still. Keep the executable document out of
+// the initial page, reconnect snapshots and incremental edits alike.
+function tabletItem(item: CanvasItem): CanvasItem {
+  if (item.type !== 'image' || !item.visual) return item
+  const { visual: _visual, ...picture } = item
+  return picture
 }
 
 export class TabletSession {
@@ -357,7 +365,7 @@ export class TabletSession {
     this.loaded = this.choosing = this.listing = false
     this.revision = 0
     this.pending.length = 0
-    this.content = content
+    this.content = { ...content, items: content.items.map(tabletItem) }
     this.expires = Date.now() + 2 * 3600_000
     this.version++
     this.sendPage()
@@ -420,7 +428,7 @@ export class TabletSession {
       throw new Error('This canvas has changed.')
     write()
     if (this.peer?.readyState === WebSocket.OPEN) this.expires = Date.now() + 2 * 3600_000
-    this.content = { ...this.content, ...scene }
+    this.content = { ...this.content, ...scene, items: scene.items.map(tabletItem) }
     if (edit.seq !== undefined) {
       this.saved = edit.seq
       this.writing = false
@@ -432,7 +440,9 @@ export class TabletSession {
         type: 'patch',
         revision: ++this.revision,
         seq: this.saved,
-        actions: edit.actions,
+        actions: edit.actions.map((action) =>
+          'item' in action ? { ...action, item: tabletItem(action.item) } : action,
+        ),
       }
       this.pending.push(patch)
       if (this.pending.length > 60) this.pending.shift()

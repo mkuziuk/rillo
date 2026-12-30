@@ -296,6 +296,8 @@ describe('encrypted library handoff', () => {
     )
   }, 15000)
 
+  // The incomplete download, interrupted restore and retries take five
+  // disk-backed passes, which can exceed five seconds on hosted Windows.
   it('holds back partial restores, detects missing history and never rolls back a local edit during download', async () => {
     const a = device('A'),
       b = device('B')
@@ -321,7 +323,7 @@ describe('encrypted library handoff', () => {
     await rm(join(tmp, 'cloud', 'Rillo', 'changes', (await remote.list('changes'))[0]))
     await expect(b.sync()).rejects.toThrow('missing')
     expect(b.db.book(first.id)).toBeTruthy()
-  })
+  }, 15000)
 
   // This handoff also writes and reopens the book across three libraries.
   it('keeps unsent first questions reachable when two devices select different conversations offline', async () => {

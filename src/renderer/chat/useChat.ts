@@ -696,6 +696,9 @@ export function useChat(
           clips,
           notes: [],
           images: turn.images,
+          get visuals() {
+            return [...previous.visuals, ...(turn.visuals ?? [])]
+          },
           get marks() {
             return writing.current.marks
           },

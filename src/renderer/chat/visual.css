@@ -9,36 +9,19 @@
   border: 0;
   background: transparent;
 }
-.chat-visual .expand-visual {
-  position: absolute;
-  /* Use the gutter so the visual's own top-right control stays clickable. */
-  right: -9px;
-  top: -11px;
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  background: var(--floating);
-  box-shadow:
-    0 1px 5px #0001,
-    0 0 0 1px var(--line);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.15s;
+.visual-actions {
+  min-height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin: 1px 3px 0;
+  font-size: 13px;
+  user-select: none;
 }
-.chat-visual:hover .expand-visual,
-.chat-visual:focus-within .expand-visual {
-  opacity: 1;
-  pointer-events: auto;
-}
-.chat-visual .expand-visual:hover:not(:disabled) {
-  background: var(--surface);
-  color: var(--accent);
-}
-@media (hover: none) {
-  .chat-visual .expand-visual {
-    opacity: 1;
-    pointer-events: auto;
-  }
+.visual-actions .add-visual {
+  padding: 3px 5px;
+  white-space: nowrap;
 }
 .modal.visual-dialog {
   width: min(94vw, 1040px);
@@ -54,7 +37,7 @@
   font-size: 16px;
   letter-spacing: -0.3px;
 }
-.visual-dialog .text-btn {
+.visual-dialog .visual-actions {
   margin-left: auto;
   font-size: 13px;
   white-space: nowrap;

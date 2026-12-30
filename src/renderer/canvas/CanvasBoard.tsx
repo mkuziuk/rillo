@@ -31,12 +31,13 @@ import {
   type CanvasItem,
   type Ink,
   type Label,
+  type Picture,
   type Point,
   type Plot,
   type ToolWidths,
 } from '../../shared/canvas'
 import { transformItems, translation, type CanvasTransform } from '../../shared/canvasTransform'
-import { errorMessage, type TabletTools } from '../../shared/model'
+import { errorMessage, type ChatVisual, type TabletTools } from '../../shared/model'
 import type { TabletDrawing, DrawingEdit, Scene } from '../../shared/tablet'
 import { cx, isTyping, useCurrent } from '../components/interactions'
 import type { desktopSources, LabelPaste } from './sourceEdits'
@@ -68,6 +69,19 @@ export type CanvasHandle = {
   focus: () => void
 }
 
+type Figure = Picture & { visual: ChatVisual }
+function isFigure(item: CanvasItem | undefined): item is Figure {
+  return item?.type === 'image' && !!item.visual
+}
+
+export type VisualControls = {
+  choices: Figure[]
+  playing?: Figure
+  view: View
+  play: (item?: Figure) => void
+  fail: () => void
+}
+
 export type LiveCanvas = {
   drawing: TabletDrawing
   paused: boolean
@@ -79,6 +93,7 @@ export type LiveCanvas = {
 }
 
 export type CanvasControls = {
+  visuals?: VisualControls
   importing: boolean
   tool: Instrument
   choose: (tool: Instrument) => void
@@ -159,6 +174,7 @@ export function CanvasBoard({
   onChange,
   onBusy,
   start,
+  insert,
   initialImages,
   image,
   origins,
@@ -173,6 +189,7 @@ export function CanvasBoard({
   onChange?: (draft: CanvasItem[] | undefined) => void
   onBusy?: (busy: boolean) => void
   start: CanvasItem[]
+  insert?: () => Promise<Picture>
   initialImages?: Pictures
   image?: string
   origins?: ReturnType<typeof desktopSources>
@@ -233,6 +250,7 @@ export function CanvasBoard({
   const [dragging, setDragging] = useState(false)
   const [importing, setImporting] = useState(false)
   const [dark, setDark] = useState(darkPaper)
+  const [playing, setPlaying] = useState<Figure>()
   const active = items[selected]
   const selectedStroke = active && 'points' in active ? active : undefined
   const previewSize = selectedStroke ? previewWidth : undefined
@@ -263,6 +281,12 @@ export function CanvasBoard({
   )
   const editingPlot = plot === undefined ? undefined : items[plot]
   const focus = () => canvas.current?.focus({ preventScroll: true })
+  function play(item?: Figure) {
+    if (item) select(items.indexOf(item))
+    setPlaying(item)
+    setError('')
+    focus()
+  }
   const now = useCurrent({ items, view, viewLocked })
   useEffect(() => {
     live?.settings?.({
@@ -402,6 +426,14 @@ export function CanvasBoard({
 
   const interacting =
     pointer.active || !!typing || importing || plot !== undefined || previewWidth !== undefined
+  useLayoutEffect(() => {
+    if (playing && (!visible || active !== playing || tool !== 'select' || interacting))
+      setPlaying(undefined)
+  }, [visible, active, playing, tool, interacting])
+  const figures =
+    visible && !live?.tablet && tool === 'select' && !interacting
+      ? (selection.length ? [active] : items).filter(isFigure)
+      : []
   const channel = useCurrent(live)
   useLayoutEffect(() => {
     channel.current?.writing(interacting)
@@ -458,6 +490,10 @@ export function CanvasBoard({
   useImperativeHandle(ref, () => ({
     focus,
     escape() {
+      if (playing) {
+        play()
+        return true
+      }
       if (typing) {
         // Moving focus invokes blur synchronously. Finish exactly once.
         cancelTyping.current = true
@@ -560,14 +596,20 @@ export function CanvasBoard({
         }
       } else scene = transformItems(items, selection, preview)
     }
-    const current = typing && typing.index >= 0 ? scene.filter((_, i) => i !== typing.index) : scene
+    // The live frame replaces the still while interacting, just as a text
+    // input replaces its label. Neither overlay belongs in a saved preview.
+    const current = playing
+      ? scene.filter((item) => item !== playing)
+      : typing && typing.index >= 0
+        ? scene.filter((_, i) => i !== typing.index)
+        : scene
     paintBoard(
       canvas.current,
       camera,
       current,
       pictures.current,
       dark,
-      selecting ? [] : selection,
+      selecting || playing ? [] : selection,
       scene.length > items.length ? items : undefined,
     )
   }, [
@@ -579,6 +621,7 @@ export function CanvasBoard({
     pointer.preview,
     previewSize,
     typing,
+    playing,
     dark,
     imagesReady,
   ])
@@ -623,7 +666,11 @@ export function CanvasBoard({
     setPlot(undefined)
     focus()
   }
-  async function addImage(source: File | string, at?: Point, paste = false) {
+  async function addImage(
+    source: File | string | (() => Promise<Picture>),
+    at?: Point,
+    paste = false,
+  ) {
     if (importing || pointer.gesture.current) return
     // Pasting from inside a label must finish that edit before the async decode.
     focus()
@@ -631,12 +678,15 @@ export function CanvasBoard({
     setImporting(true)
     onBusy?.(true)
     try {
-      const picture = await pictureFrom(
-        source,
-        at ?? screenToPage(midpoint(), view),
-        undefined,
-        paste ? origins?.pastedImage : undefined,
-      )
+      const picture =
+        typeof source === 'function'
+          ? await source()
+          : await pictureFrom(
+              source,
+              at ?? screenToPage(midpoint(), view),
+              undefined,
+              paste ? origins?.pastedImage : undefined,
+            )
       const images = await picturesFor([picture], pictures.current)
       const node = canvas.current
       if (!node) return
@@ -658,6 +708,10 @@ export function CanvasBoard({
       focus()
     }
   }
+  // Insert once into the loaded board so Undo restores the original note.
+  useEffect(() => {
+    if (insert) void addImage(insert)
+  }, [])
   function keys(e: KeyboardEvent) {
     if (live?.paused && !interacting) return
     if (popup && e.key === 'Escape') {
@@ -714,6 +768,8 @@ export function CanvasBoard({
       commit(transformItems(items, selection, move), selection.length > 1 ? move : undefined)
     } else if (active && key === 'enter' && active.type === 'text') write(active, selected)
     else if (active && key === 'enter' && active.type === 'plot') setPlot(selected)
+    else if (e.target === canvas.current && key === 'enter' && figures.length === 1)
+      play(playing ? undefined : figures[0])
     else return
     e.preventDefault()
     e.stopPropagation()
@@ -808,6 +864,7 @@ export function CanvasBoard({
         {...pointer.handlers}
         onContextMenu={live?.tablet ? (e) => e.preventDefault() : undefined}
         onPointerDown={(e) => {
+          if (playing) play()
           if (previewWidth !== undefined) return
           if (popup) closePopup()
           if (typing) {
@@ -827,7 +884,8 @@ export function CanvasBoard({
           const index = items.findLastIndex(
             (i) => (!('points' in i) || isSegment(i)) && hit(i, at, 5 / view.zoom),
           )
-          if (items[index]?.type === 'plot') setPlot(index)
+          if (isFigure(items[index])) play(items[index])
+          else if (items[index]?.type === 'plot') setPlot(index)
           else if (index < 0 || items[index].type === 'text') write(at, index)
         }}
       />
@@ -915,6 +973,18 @@ export function CanvasBoard({
       />
       <Controls
         {...{
+          visuals: figures.length
+            ? {
+                choices: figures,
+                playing,
+                view,
+                play,
+                fail: () => {
+                  play()
+                  setError('Couldn’t open this visual. Select Interact to try again.')
+                },
+              }
+            : undefined,
           importing,
           tool,
           choose,
@@ -1001,6 +1071,7 @@ export function CanvasBoard({
       ) : (
         !live?.tablet &&
         !typing &&
+        !figures.length &&
         guidance && (
           <span className="canvas-hint" aria-live="polite">
             {guidance}
