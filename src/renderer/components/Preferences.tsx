@@ -183,7 +183,8 @@ export function Guide({ onClose }: { onClose: () => void }) {
       <p>
         Use App scale in Settings to resize the whole window’s contents. Click the percentage to
         return to 100%. Use Aa to adjust the page and turn on Customize for this book to keep
-        changes just for this title.
+        changes just for this title. Turn off Match book in Aa to use the app theme for the side
+        panels.
       </p>
       <p>
         In a PDF, choose Custom zoom… at the bottom right to enter a percentage. Click the lock to
@@ -191,8 +192,10 @@ export function Guide({ onClose }: { onClose: () => void }) {
         the page. In Scroll, sideways gestures only pan.
       </p>
       <p>
-        Drag the chat divider left to fill the window. Double-click it to restore the usual width.
-        Chat font size in Settings applies to every book.
+        In a narrow window, switch between Navigation and Codex at the top of the right sidebar.
+        Open Sidebar layout in Navigation to keep one or two sidebars for this book. Choose
+        Automatic to follow the window again. Drag either divider to resize or double-click to
+        reset. Chat font size in Settings applies to every book.
       </p>
       <p>
         Notes use Markdown. Type $x^2$ for inline math or $$x^2$$ for a display equation. The

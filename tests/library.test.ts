@@ -13,6 +13,8 @@ import {
   bookPageLimits,
   chatPanelWidth,
   horizontalPosition,
+  navigationLayout,
+  sharedSidebar,
   pageSwipe,
 } from '../src/renderer/reader/viewer'
 
@@ -105,7 +107,7 @@ describe('shelf', () => {
       }),
     ).toMatchObject({
       appearance: 'dark',
-      reader: { mode: 'single', fontSize: 21, showChapterTitle: true },
+      reader: { mode: 'single', fontSize: 21, showChapterTitle: true, matchBook: true },
       chatFontSize: 14,
       chat: { model: 'test', effort: 'max' },
     })
@@ -269,6 +271,26 @@ describe('reader gestures and layout', () => {
     expect(swipe(150, 280, true)).toBe(0)
     expect(swipe(-3, 300, true)).toBe(0)
     expect(swipe(-80, 320, false)).toBe(-1)
+  })
+  it('combines sidebars when the window no longer fits two equal panels and a readable page', () => {
+    expect(sharedSidebar(undefined, 1220)).toBe(false)
+    expect(sharedSidebar('automatic', 1219)).toBe(true)
+    expect(sharedSidebar('shared', 1600)).toBe(true)
+    expect(sharedSidebar('separate', 760)).toBe(false)
+  })
+  it('fits navigation beside the page and falls back to an overlay without squeezing the book', () => {
+    const chat = chatPanelWidth(defaultSettings.chatWidth, 1440)
+    expect(navigationLayout(undefined, 1440, chat)).toMatchObject({ docked: true, width: chat })
+    expect(navigationLayout(460, 1440, chat)).toMatchObject({ docked: true, width: 460 })
+    expect(navigationLayout(460, 1200, chat)).toMatchObject({ docked: true, width: 350 })
+    expect(navigationLayout(460, 1280, 670)).toMatchObject({ docked: false, width: 460 })
+    expect(navigationLayout(460, 760, chat)).toMatchObject({
+      docked: false,
+      max: 342,
+      width: 342,
+    })
+    expect(navigationLayout(-20, 1440, 0).width).toBe(280)
+    expect(navigationLayout(NaN, 1440, 0).width).toBe(chat)
   })
   it('uses the entire window when requested and keeps the preferred split on larger screens', () => {
     expect(chatPanelWidth('full', 1900)).toBe(1900)

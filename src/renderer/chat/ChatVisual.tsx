@@ -77,7 +77,7 @@ export const ChatVisual = memo(function ChatVisual({ visual }: { visual: Visual 
     frame.current?.contentWindow?.postMessage(
       {
         fontSize: chatFontSize,
-        dark: getComputedStyle(document.documentElement).colorScheme === 'dark',
+        dark: getComputedStyle(host.current!).colorScheme === 'dark',
       },
       '*',
     )
@@ -87,6 +87,8 @@ export const ChatVisual = memo(function ChatVisual({ visual }: { visual: Visual 
     appearance()
     const theme = new MutationObserver(appearance)
     theme.observe(document.documentElement, { attributeFilter: ['data-dark'] })
+    const reader = host.current?.closest('.reader')
+    if (reader) theme.observe(reader, { attributeFilter: ['style'] })
     return () => theme.disconnect()
   }, [url, appearance])
 

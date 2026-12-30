@@ -1,5 +1,4 @@
 .selection-menu {
-  /* The floating toolbar follows the app theme, even over a light page. */
   --ink: var(--text);
   --ink-hover: var(--hover);
   position: fixed;

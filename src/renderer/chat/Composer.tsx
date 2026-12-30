@@ -445,6 +445,7 @@ export function Composer(props: Props) {
   const busy = !!props.pendingReference
   const automatic = sharePage && !clips.length && !busy
   const { page } = reading.position
+  const lastFocusRequest = useRef(0)
   const focus = () => {
     const active = document.activeElement
     return requestAnimationFrame(() => {
@@ -453,7 +454,10 @@ export function Composer(props: Props) {
     })
   }
   useEffect(() => {
-    if (!open || !focusRequest) return
+    // Widening a shared sidebar can reveal chat while the reader is still
+    // typing in Navigation. Focus only for an explicit request.
+    if (!open || lastFocusRequest.current === focusRequest) return
+    lastFocusRequest.current = focusRequest
     const id = focus()
     return () => cancelAnimationFrame(id)
   }, [focusRequest, open, input])

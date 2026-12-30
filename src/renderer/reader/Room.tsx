@@ -1,18 +1,30 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { ComponentProps, CSSProperties } from 'react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import type { ComponentProps, CSSProperties, ReactNode } from 'react'
 import {
   ArrowLeft,
+  BookOpen,
   Bookmark,
   Check,
   ChevronLeft,
   ChevronRight,
   PanelLeft,
+  PanelRight,
   Scan,
   ScanText,
   Search,
   Settings,
   Sparkles,
   Undo2,
+  X,
 } from 'lucide-react'
 import type {
   Book,
@@ -35,7 +47,7 @@ import { UpdateButton } from '../components/UpdateCenter'
 import {
   Busy,
   cx,
-  DarkPaperContext,
+  PanelThemeContext,
   IconButton,
   isTyping,
   overlayOpen,
@@ -50,10 +62,10 @@ import { Appearance, ZoomControls } from './Appearance'
 import { PageNav } from './PageNav'
 import { FindBar, useFind } from './Find'
 import { BookPanel, type Panel } from './BookPanel'
+import { SidebarTabs, useSidebars } from './Sidebars'
 import type { Hit, ReturnLocation, SelectionInfo, ViewPort, ViewProps } from './viewer'
 import {
   chapterAt,
-  chatPanelWidth,
   emptySelection,
   horizontalPosition,
   pageSwipe,
@@ -73,11 +85,59 @@ import { useRecognition } from './useRecognition'
 
 const ChatPane = lazy(() => import('../chat/ChatPane'))
 
-function ReadingPane({ dark, ...props }: ComponentProps<'div'> & { dark?: boolean }) {
+function ReaderFrame({
+  settings,
+  className,
+  children,
+}: ComponentProps<'main'> & { settings: ReaderSettings }) {
+  const paper = papers[settings.theme]
+  const match = settings.matchBook
+  const style = useMemo(
+    () =>
+      ({
+        '--paper': paper.bg,
+        '--ink': paper.ink,
+        '--ink-accent': paper.accent,
+        colorScheme: match ? (paper.dark ? 'dark' : 'light') : undefined,
+      }) as CSSProperties,
+    [paper, match],
+  )
   return (
-    <DarkPaperContext.Provider value={!!dark}>
-      <div className={cx('reading-pane', dark && 'dark-paper')} {...props} />
-    </DarkPaperContext.Provider>
+    <PanelThemeContext.Provider value={match ? style : undefined}>
+      <main
+        className={cx('reader', className, match && 'match-book')}
+        style={style}
+        data-paper-dark={!!paper.dark}
+        data-tint={settings.pdfTint}
+      >
+        {children}
+      </main>
+    </PanelThemeContext.Provider>
+  )
+}
+
+function ReadingPane({
+  navigation,
+  width,
+  inert,
+  coverPage,
+  ...props
+}: ComponentProps<'div'> & { navigation: ReactNode; width: number; coverPage: boolean }) {
+  return (
+    <div
+      className="reader-workspace"
+      style={{ '--nav-width': width + 'px' } as CSSProperties}
+      inert={inert}
+      aria-hidden={inert || undefined}
+    >
+      {navigation}
+      <div
+        className="reading-pane"
+        inert={coverPage}
+        aria-hidden={coverPage || undefined}
+        {...props}
+      />
+    </div>
   )
 }
 
@@ -99,7 +159,8 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
     showSettings,
     update,
   } = useApp()
-  const personal = opened?.id === book.id ? opened.reader : book.reader
+  const currentBook = opened?.id === book.id ? opened : book
+  const personal = currentBook.reader
   const settings = personal ? { ...defaultReader, ...personal } : global.reader
   const fixed = source.kind === 'fixed'
   const port = useRef<ViewPort | null>(null)
@@ -133,25 +194,28 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
     blank,
     pageFor: (mark) => port.current?.pageFor(mark) ?? mark.page,
   })
-  // Search temporarily covers the book's navigation. Keep the last reading
-  // tab and its visibility independently of a search query.
-  const [searching, setSearching] = useState(false)
-  const navigationButton = useRef<HTMLButtonElement>(null)
-  const searchButton = useRef<HTMLButtonElement>(null)
-  const navigation = (opened?.id === book.id ? opened : book).navigation
-  const lastTab = navigation?.tab ?? 'contents'
-  const panel: Panel | undefined = searching ? 'search' : navigation?.open ? lastTab : undefined
-  const setPanel = (next?: Panel) => {
-    if (!next && document.activeElement?.closest('.book-panel')) {
-      const trigger = searching ? searchButton : navigationButton
-      trigger.current?.focus({ preventScroll: true })
-    }
-    setSearching(next === 'search')
-    if (next === 'search') return
-    const tab = next ?? lastTab
-    if (tab === lastTab && !!next === !!navigation?.open) return
-    void update({ type: 'edit', ids: [book.id], changes: { navigation: { tab, open: !!next } } })
-  }
+  const sidebars = useSidebars(currentBook)
+  const {
+    chat,
+    panel,
+    content,
+    shared,
+    rightOpen,
+    rightNavigation,
+    overlay,
+    docked,
+    pinned,
+    lastTab,
+    searching,
+    navigationButton,
+    searchButton,
+    setChat,
+    setPanel,
+    dismissOverlay,
+    rightWidth,
+    viewport,
+  } = sidebars
+  const chatOverlay = overlay && chat
   const [selection, setSelection] = useState<SelectionInfo>()
   const [editor, setEditor] = useState<{ mark: Mark; mode: NoteMode }>()
   const [lightbox, setLightbox] = useState<ImageView>()
@@ -189,30 +253,13 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
   const find = useFind(port.current, panel === 'search', position?.pages ?? 0, scan.version)
   const [appearance, setAppearance] = useState(false)
   const [pager, setPager] = useState(false)
-  const [chat, showChat] = useState(!!book.chatOpen)
   const [chatAwake, setChatAwake] = useState(!!book.chatOpen)
-  const [windowWidth, setWindowWidth] = useState(innerWidth)
-  useEffect(() => {
-    const resize = () => setWindowWidth(innerWidth)
-    window.addEventListener('resize', resize)
-    return () => window.removeEventListener('resize', resize)
-  }, [])
-  const chatWidth = chatPanelWidth(global.chatWidth, windowWidth)
-  // Keep the book at a usable layout width behind a wide chat. A zero-width
-  // page would invalidate pagination and the current page shared with Codex.
-  const chatOverlay = chat && windowWidth - chatWidth < 380
-  const setChat = (open: boolean) => {
-    if (open === chat) return
-    showChat(open)
-    void update({ type: 'edit', ids: [book.id], changes: { chatOpen: open } })
-  }
   const [attachments, setAttachments] = useState<Clip[]>([])
   const [focusRequest, setFocusRequest] = useState(0)
   const [newChatRequested, setNewChatRequested] = useState(false)
   const [hideUI, setHideUI] = useState(false)
   const [back, setBack] = useState<ReturnLocation[]>([])
   const [finished, setFinished] = useState(book.finished)
-  const paper = papers[settings.theme]
   const hidden = hideUI && !panel && !chat && !picking && !selection && !appearance && !pager
   const setPersonal = (reader: ReaderSettings | null) =>
     void update({ type: 'edit', ids: [book.id], changes: { reader } })
@@ -242,7 +289,7 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
     if (chatOverlay) setChat(false)
     closeSelection()
     setPicking(false)
-    setPanel(undefined)
+    dismissOverlay()
     setHideUI(false)
     if (!hit && find.index !== undefined) find.close()
     if (
@@ -275,14 +322,14 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
   }
   const turn = (d: number) => {
     if (!picking) {
-      if (panel) setPanel(undefined)
+      dismissOverlay()
       if (find.index !== undefined) find.close()
       closeSelection()
       port.current?.turn(d)
     }
   }
   const showPanel = (which: Panel) => {
-    if (chatOverlay) setChat(false)
+    if (chatOverlay && !shared) setChat(false)
     closeSelection()
     setPicking(false)
     setHideUI(false)
@@ -293,16 +340,16 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
   const togglePick = () => {
     if (chatOverlay) setChat(false)
     closeSelection()
-    setPanel(undefined)
+    dismissOverlay()
     setHideUI(false)
     setPicking((on) => !on)
   }
   const openChat = () => {
     closeSelection()
-    setPanel(undefined)
     setPicking(false)
     setChatAwake(true)
     setChat(true)
+    setFocusRequest((n) => n + 1)
     setHideUI(false)
   }
   const ask = (clip?: Clip) => {
@@ -325,7 +372,6 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
       // page. Re-anchor after the sidebar has changed the layout.
       if (selected.offset !== undefined && !chat) port.current?.keep?.(selected)
     }
-    setFocusRequest((n) => n + 1)
   }
   const toggleChat = () => {
     if (chat && !selection) setChat(false)
@@ -344,7 +390,7 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
   const writeOnTablet: WriteOnTablet | undefined = global.tabletWriting
     ? async (target, mirror) => {
         if (!(await tablet.write(target, mirror))) return false
-        if (!mirror) setPanel(undefined)
+        if (!mirror && panel) setPanel(undefined)
         setHideUI(false)
         return true
       }
@@ -444,7 +490,7 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
         break
       case 'readerSettings':
         if (chatOverlay) setChat(false)
-        setPanel(undefined)
+        dismissOverlay()
         setAppearance(true)
         setHideUI(false)
         break
@@ -464,11 +510,16 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
       return
     }
     if (e.key === 'Escape') {
-      if (chatOverlay) setChat(false)
+      if (overlay) setChat(false)
       else if (picking) setPicking(false)
       else if (selection) closeSelection()
-      else if (panel) setPanel(undefined)
+      else if (searching && pinned) {
+        navigationButton.current?.focus({ preventScroll: true })
+        sidebars.endSearch()
+      } else if (panel && !pinned) setPanel(undefined)
       else if (find.index !== undefined) find.close()
+      else if (chat && e.target instanceof Element && e.target.closest('.chat-pane')) setChat(false)
+      else if (panel) setPanel(undefined)
       else if (hidden) setHideUI(false)
       else if (chat) setChat(false)
       else closeBook()
@@ -478,7 +529,7 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
     if (
       e.key === 'Enter' &&
       find.index !== undefined &&
-      !panel &&
+      (!panel || (pinned && !searching)) &&
       !e.metaKey &&
       !isTyping(e.target) &&
       !(e.target instanceof Element && e.target.closest('button,.chat-pane'))
@@ -498,7 +549,7 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
     if (e.metaKey || e.ctrlKey) {
       if (e.key.toLowerCase() === 'g') {
         if (chatOverlay) setChat(false)
-        setPanel(undefined)
+        dismissOverlay()
         setPager(true)
         e.preventDefault()
       }
@@ -720,34 +771,105 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
   // Standard Ebooks prefixes titles with a separate ordinal, e.g. “I: Loomings”.
   const chapter = settings.showChapterTitle ? position?.chapter.trim() : undefined
   const loadingChat = chat && (
-    <div className="chat-loading" style={{ width: chatWidth }}>
+    <div className="chat-loading" style={{ width: rightWidth }}>
       <Busy />
     </div>
   )
+  const libraryButton = (
+    <Tip label="Back to library" side="bottom" shortcut="⌘L">
+      <button type="button" className="go-library" aria-label="Back to library" onClick={closeBook}>
+        <ArrowLeft size={18} />
+        <span>Library</span>
+      </button>
+    </Tip>
+  )
+  const tabs = shared ? (
+    <SidebarTabs chat={chat} navigate={() => showPanel(lastTab)} converse={openChat} />
+  ) : undefined
+  const navWidth = shared ? rightWidth : sidebars.leftWidth
+  const showSearch = !pinned || panel === 'notes'
+  const showNavButton = !shared || !rightOpen
+  const header = (docked || shared) && (
+    <div
+      className="navigation-top drag-region"
+      style={
+        shared ? ({ '--chat-left': viewport - rightWidth + 'px' } as CSSProperties) : undefined
+      }
+    >
+      {tabs ?? libraryButton}
+      <span className="grow" />
+      {sidebars.menu}
+      {shared && overlay && (
+        <>
+          <IconButton label="Settings" side="bottom" shortcut="⌘," onClick={showSettings}>
+            <Settings size={17} />
+          </IconButton>
+          <IconButton label="Close sidebar" side="bottom" onClick={() => setPanel(undefined)}>
+            <X size={18} />
+          </IconButton>
+        </>
+      )}
+    </div>
+  )
+  const bookPanel = content && reading && port.current && (
+    <BookPanel
+      header={header}
+      menu={sidebars.menu}
+      hidden={!panel}
+      divider={shared ? sidebars.rightDivider : sidebars.leftDivider}
+      addNote={addNote}
+      sharedId={tablet.mark}
+      scan={scan}
+      book={book}
+      port={port.current}
+      source={source}
+      reading={reading}
+      annotations={annotations}
+      tab={content}
+      lastTab={lastTab}
+      change={setPanel}
+      close={() => setPanel(undefined)}
+      go={go}
+      ask={ask}
+      edit={edit}
+      zoom={showImage}
+      find={find}
+      pick={pick}
+    />
+  )
   return (
-    <main
+    <ReaderFrame
+      settings={settings}
       className={cx(
-        'reader',
         hidden && 'focus-mode',
         fixed && 'fixed-reader',
         settings.mode === 'scroll' && 'scroll-reader',
-        chat && 'chat-open',
-        chatOverlay && 'chat-overlay',
+        docked && 'nav-docked',
+        shared && 'shared-sidebar',
+        rightNavigation && 'nav-right',
+        rightOpen && 'right-open',
+        overlay && 'chat-overlay',
+        (docked || (rightOpen && !overlay)) && 'framed',
       )}
-      style={
-        { '--paper': paper.bg, '--ink': paper.ink, '--ink-accent': paper.accent } as CSSProperties
-      }
-      data-paper-dark={!!paper.dark}
     >
       <ReadingPane
-        dark={paper.dark}
+        navigation={
+          <>
+            {rightNavigation && overlay && (
+              <div className="chat-backdrop" onClick={() => setPanel(undefined)} />
+            )}
+            {bookPanel || (pinned && <div className="book-panel">{header}</div>)}
+          </>
+        }
+        width={navWidth}
         inert={chatOverlay}
-        aria-hidden={chatOverlay || undefined}
+        coverPage={rightNavigation && overlay}
         ref={pane}
         onFocusCapture={(event) => {
           // Reveal the book if Tab reaches it. Toggling inert on the whole
           // book would force Chromium to restyle every chapter on each open.
-          if (panel && event.target.closest('.reader-stage,.reader-bottom')) setPanel(undefined)
+          if (!pinned && panel && event.target.closest('.reader-stage,.reader-bottom'))
+            setPanel(undefined)
         }}
         onPointerMove={(e) => {
           if (hidden && (e.clientY < 44 || innerHeight - e.clientY < 36)) setHideUI(false)
@@ -755,48 +877,39 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
       >
         <header className="reader-bar drag-region">
           <div className="reader-left">
-            <Tip label="Back to library" side="bottom" shortcut="⌘L">
-              <button
-                type="button"
-                className="go-library"
-                aria-label="Back to library"
-                onClick={closeBook}
+            {!docked && (
+              <>
+                {libraryButton}
+                {(showNavButton || showSearch) && <div className="reader-line" />}
+              </>
+            )}
+            {showNavButton && (
+              <IconButton
+                ref={navigationButton}
+                label={docked ? 'Close navigation' : 'Table of contents'}
+                shortcut="⇧⌘T"
+                side="bottom"
+                aria-expanded={(!!panel && !searching) || docked}
+                active={(!!panel && !searching) || docked}
+                onClick={() => (docked ? setPanel(undefined) : showPanel(lastTab))}
               >
-                <ArrowLeft size={18} />
-                <span>Library</span>
-              </button>
-            </Tip>
+                {shared ? <BookOpen size={18} /> : <PanelLeft size={18} />}
+              </IconButton>
+            )}
+            {showSearch && (
+              <IconButton
+                ref={searchButton}
+                label="Search book"
+                side="bottom"
+                shortcut="⌘F"
+                aria-expanded={searching}
+                active={searching}
+                onClick={() => showPanel('search')}
+              >
+                <Search size={18} />
+              </IconButton>
+            )}
             <div className="reader-line" />
-            <IconButton
-              ref={navigationButton}
-              label="Table of contents"
-              shortcut="⇧⌘T"
-              side="bottom"
-              aria-expanded={!!panel && panel !== 'search'}
-              active={!!panel && panel !== 'search'}
-              onClick={() => showPanel(lastTab)}
-            >
-              <PanelLeft size={18} />
-            </IconButton>
-            <IconButton
-              ref={searchButton}
-              label="Search book"
-              side="bottom"
-              shortcut="⌘F"
-              aria-expanded={panel === 'search'}
-              active={panel === 'search'}
-              onClick={() => showPanel('search')}
-            >
-              <Search size={18} />
-            </IconButton>
-          </div>
-          {tablet.control}
-          {!tablet.mark && find.index === undefined && (
-            <div className="reader-title ellipsis" title={book.title}>
-              {book.title}
-            </div>
-          )}
-          <div className="reader-right">
             <IconButton
               label="Select area"
               shortcut="⇧⌘X"
@@ -815,6 +928,14 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
             >
               <Bookmark size={18} fill={activeBookmark ? 'currentColor' : 'none'} />
             </IconButton>
+          </div>
+          {tablet.control}
+          {!tablet.mark && find.index === undefined && (
+            <div className="reader-title ellipsis" title={book.title}>
+              {book.title}
+            </div>
+          )}
+          <div className="reader-right">
             <Appearance
               settings={settings}
               set={setSettings}
@@ -824,7 +945,7 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
               open={appearance}
               onOpenChange={(value) => {
                 setAppearance(value)
-                setPanel(undefined)
+                dismissOverlay()
                 setPicking(false)
               }}
               trigger={
@@ -843,42 +964,35 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
               <Settings size={18} />
             </IconButton>
             <div className="reader-line" />
-            <Tip side="bottom" label={chat ? 'Close Codex' : 'Ask Codex'} shortcut="⌘J">
-              <button
-                className="ask-toggle"
-                aria-pressed={chat}
-                aria-label={chat ? 'Close Codex' : 'Ask Codex'}
-                onClick={toggleChat}
+            {rightOpen ? (
+              <IconButton
+                ref={shared ? navigationButton : undefined}
+                label={shared ? 'Close sidebar' : 'Close chat'}
+                aria-expanded="true"
+                shortcut={chat ? '⌘J' : '⇧⌘T'}
+                side="bottom"
+                active
+                onClick={() => setChat(false)}
               >
-                <Sparkles size={16} />
-                <span>Ask Codex</span>
-              </button>
-            </Tip>
+                <PanelRight size={18} />
+              </IconButton>
+            ) : (
+              <Tip side="bottom" label="Ask Codex" shortcut="⌘J">
+                <button
+                  ref={sidebars.askButton}
+                  className="ask-toggle"
+                  aria-expanded="false"
+                  aria-label="Ask Codex"
+                  onClick={toggleChat}
+                >
+                  <Sparkles size={16} />
+                  <span>Ask Codex</span>
+                </button>
+              </Tip>
+            )}
           </div>
         </header>
         <FindBar find={find} step={step} open={() => showPanel('search')} />
-        {panel && reading && port.current && (
-          <BookPanel
-            addNote={addNote}
-            sharedId={tablet.mark}
-            scan={scan}
-            book={book}
-            port={port.current}
-            source={source}
-            reading={reading}
-            annotations={annotations}
-            tab={panel}
-            lastTab={lastTab}
-            change={setPanel}
-            close={() => setPanel(undefined)}
-            go={go}
-            ask={ask}
-            edit={edit}
-            zoom={showImage}
-            find={find}
-            pick={pick}
-          />
-        )}
         <section
           className="reader-stage"
           onCopy={() => {
@@ -906,7 +1020,13 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
               rotations={rotations}
             />
           ) : (
-            <FlowView key={book.editId} {...props} source={source} enlarge={showImage} />
+            <FlowView
+              key={book.editId}
+              {...props}
+              source={source}
+              sidebarWidth={(docked ? navWidth : 0) + (rightOpen && !overlay ? rightWidth : 0)}
+              enlarge={showImage}
+            />
           )}
           {settings.mode !== 'scroll' && !picking && !(fixed && zoom !== 1) && (
             <div className="edge-turns">
@@ -1067,8 +1187,10 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
         <Suspense fallback={loadingChat}>
           <ChatPane
             open={chat}
-            width={chatWidth}
-            viewport={windowWidth}
+            width={rightWidth}
+            viewport={viewport}
+            tabs={tabs}
+            divider={sidebars.rightDivider}
             overlay={chatOverlay}
             close={() => setChat(false)}
             focusRequest={focusRequest}
@@ -1091,6 +1213,6 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
       ) : (
         loadingChat
       )}
-    </main>
+    </ReaderFrame>
   )
 }

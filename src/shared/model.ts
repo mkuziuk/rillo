@@ -29,6 +29,7 @@ export type Appearance = 'light' | 'dark' | 'system'
 export interface ReaderSettings {
   mode: PageMode
   theme: Paper
+  matchBook: boolean
   font: FontName
   fontSize: number
   lineHeight: number
@@ -47,6 +48,7 @@ export interface ReaderSettings {
 export const defaultReader: ReaderSettings = {
   mode: 'single',
   theme: 'paper',
+  matchBook: true,
   font: 'Iowan Old Style',
   fontSize: 21,
   lineHeight: 1.55,
@@ -83,6 +85,7 @@ export interface Settings {
   highlightColor: HighlightColor
   allowBookSearch: boolean
 }
+export const defaultPanelWidth = 370
 export const defaultSettings: Settings = {
   reader: defaultReader,
   appearance: 'light',
@@ -93,7 +96,7 @@ export const defaultSettings: Settings = {
   sort: 'manual',
   bookSize: 1,
   chat: { model: '', effort: '', speed: 'default' },
-  chatWidth: 370,
+  chatWidth: defaultPanelWidth,
   chatFontSize: 14,
   checkForUpdates: true,
   tabletWriting: false,
@@ -263,6 +266,15 @@ export interface DocumentView {
 }
 export const navigationTabs = ['contents', 'bookmarks', 'notes'] as const
 export type NavigationTab = (typeof navigationTabs)[number]
+export type SidebarLayout = 'automatic' | 'shared' | 'separate'
+export interface BookNavigation {
+  tab: NavigationTab
+  open: boolean
+  width?: number
+  layout?: SidebarLayout
+  sharedWidth?: number | 'full'
+  active?: 'navigation' | 'chat'
+}
 export type TabletTools = { pen: Ink; highlighter: Ink; touch: boolean; widths?: ToolWidths }
 export interface Book extends FileInfo {
   editId?: string
@@ -272,7 +284,7 @@ export interface Book extends FileInfo {
   chatOpen?: boolean
   chatId?: string
   preventSpoilers?: boolean
-  navigation?: { tab: NavigationTab; open: boolean }
+  navigation?: BookNavigation
   canvasWidths?: ToolWidths
   tabletTools?: TabletTools
   document?: DocumentView
