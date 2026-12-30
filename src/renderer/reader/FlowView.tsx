@@ -811,6 +811,11 @@ class FlowLayout implements ViewPort {
         label: title + ' · p. ' + page,
         page,
         offset,
+        // Ask shares the preview the reader chose. Navigate back to the
+        // link, but check the full endnote before reusing its words.
+        selectedText: true,
+        span: { start: offset, end: this.index.end(link) },
+        endOffset: this.index.end(element),
         chapter: chapterAt(this.chapters, { page, offset }),
         text,
       },

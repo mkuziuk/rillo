@@ -227,6 +227,10 @@ export function SelectionMenu({
         <div
           className="footnote-text"
           tabIndex={0}
+          onCopy={() => {
+            const text = window.getSelection()?.toString()
+            if (text) rememberCopy(annotations.bookId, text, clipSources(clip))
+          }}
           onKeyDown={(e) => {
             if (e.key !== 'Escape') e.stopPropagation()
           }}
