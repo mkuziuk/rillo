@@ -19,12 +19,12 @@ export function useReading(book: Book, port: RefObject<ViewPort | null>) {
   }, [update, book.id])
   const report = useCallback(
     (state: ReadingState) => {
-      setReading(state)
+      setReading({ ...state, editId: book.editId })
       pending.current = state.position
       clearTimeout(timer.current)
       timer.current = window.setTimeout(flush, 450)
     },
-    [flush],
+    [flush, book.editId],
   )
   useLayoutEffect(() => {
     const leave = () => {

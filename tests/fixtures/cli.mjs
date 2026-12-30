@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Protocol fixture for automated tests only. Never invoke a network service.
 import { createInterface } from 'node:readline'
-import { appendFileSync, existsSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, existsSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 
@@ -9,6 +9,8 @@ const editRequests = [
   'Revise the open document',
   'Break the PDF',
   'Update this book in place',
+  'Append the temporary page',
+  'Append the temporary section',
   'Apply the previous revision here',
   'Break this book in place',
 ]
@@ -350,6 +352,10 @@ createInterface({ input: process.stdin })
         timeout = setTimeout(() => tool('read_pages', { first: openPage }), 1200)
         return
       }
+      if (question === 'Read the opening') return tool('read_pages', { first: 1 })
+      if (question === 'Search the opening') return tool('search_book', { query: 'charts' })
+      if (question === 'Read the temporary page') return tool('read_pages', { first: 3 })
+      if (question === 'Read the outline') return tool('book_contents', {})
       if (question === 'Find seals') {
         tool('search_book', { query: 'seals' })
         return
@@ -438,6 +444,16 @@ $$\underbrace{a_1 + a_2 + a_3 + a_4 + a_5 + a_6 + a_7 + a_8 + a_9 + a_{10} + a_{
         }
         return finish(hasImage ? 'Received the saved canvas image.' : 'No image received.')
       }
+      if (result.success && ['Read the opening', 'Search the opening'].includes(question))
+        return finish(
+          'The answer is **' + (text.includes('compass') ? 'compass' : 'unknown') + '**.',
+        )
+      if (result.success && question === 'Read the temporary page')
+        return finish('A green lantern [p. 3].')
+      if (result.success && question === 'Read the outline')
+        return finish(
+          text.includes('South jetty') ? 'Next is **South jetty**.' : 'Just the opening.',
+        )
       if (question === 'Note on the tide markers' && result.success && hasImage) {
         if (!text.includes('Area preview')) return tool('view_page', markers)
         return tool('add_note', { ...markers, text: '**Height** $h(t)$' })
@@ -484,6 +500,10 @@ $$\underbrace{a_1 + a_2 + a_3 + a_4 + a_5 + a_6 + a_7 + a_8 + a_9 + a_{10} + a_{
             throw new Error('Expected a disposable working copy')
           if (question === 'Update this book in place')
             appendFileSync(workingCopy, '\n\nНезависимые приращения.')
+          else if (question === 'Append the temporary page')
+            copyFileSync(join(process.env.RILLO_USER_DATA, '..', 'extended.pdf'), workingCopy)
+          else if (question === 'Append the temporary section')
+            appendFileSync(workingCopy, '\n\n' + 'Extra material in the log. '.repeat(400))
           else if (question !== 'Apply the previous revision here')
             writeFileSync(
               workingCopy,
@@ -495,7 +515,9 @@ $$\underbrace{a_1 + a_2 + a_3 + a_4 + a_5 + a_6 + a_7 + a_8 + a_9 + a_{10} + a_{
               : 'save_book_in_place',
             {},
           )
-        } else
+        } else if (question === 'Append the temporary page' && text.startsWith('Updated'))
+          return tool('read_pages', { first: 1 })
+        else
           finish(
             text.includes('in place') ? 'Updated in place.' : 'The edited copy is on the shelf.',
           )

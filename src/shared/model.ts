@@ -183,6 +183,8 @@ export interface Clip extends Location {
   kind: 'text' | 'page' | 'image' | 'area' | 'file' | 'reply'
   /** Local anchor in a Codex reply. Like a file, a reply has no book page. */
   reply?: { id: string; start: number; math?: TextSpan[] }
+  /** Local book ranges behind a reused reference. Never sent to the model. */
+  sources?: Citation[]
   label: string
   text: string
   span?: TextSpan
@@ -319,6 +321,8 @@ export interface Model {
 }
 export type CodexStatus = { models: Model[]; connected: boolean; problem?: string }
 export interface Citation extends Location {
+  /** Exclusive end of the supplied excerpt, which may extend beyond a match. */
+  endOffset?: number
   label?: string
   span?: TextSpan
   boxes?: Box[]
@@ -356,6 +360,8 @@ export type Message = {
   visuals?: ChatVisual[]
   clips?: Clip[]
   readAt?: Location
+  /** Book ranges behind this reply, including uncited context. */
+  sources?: Citation[]
   citations?: Citation[]
   lookups?: BookLookup[]
   referenceSources?: ReferenceSource[]
@@ -375,6 +381,7 @@ export interface Chat {
 export interface Ask {
   id: string
   bookId: string
+  editId?: string
   options: ChatOptions
   question: string
   visualLayout?: VisualLayout

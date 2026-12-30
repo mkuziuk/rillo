@@ -702,7 +702,8 @@ class FixedLayout implements ViewPort {
     // even if the reader turns the page while waiting for the reply.
     const { rotations } = this.props()
     return {
-      pageFor: (location) => this.pageFor(location),
+      bookEnd: { page: this.count },
+      pageFor: (location) => location.page,
       locationFor: (page) => this.locationFor(page),
       search: (query, options) => this.search(query, options),
       noteAnchor: this.noteAnchor.bind(this),
