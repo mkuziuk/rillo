@@ -714,6 +714,10 @@ export class Codex {
       throw new Error('This note edit is no longer active.')
     const note = call.note
     call.note = undefined
+    // A tablet gesture can delay the write past an in-place book edit.
+    // Even an explicitly chosen note still uses the old page coordinates.
+    if (state.bookChanged)
+      throw new Error('The book changed. Start a new question to use the updated pages.')
     if (note !== 'direct' && note.search !== state.noteSearch)
       throw new Error(
         'The search changed or failed. Run list_notes and read_note again before editing.',

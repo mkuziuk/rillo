@@ -34,6 +34,7 @@ import {
   clipAt,
   consultBook,
   contentsFor,
+  maxClips,
   resolveOptions,
   withinLimit,
 } from './context'
@@ -616,25 +617,32 @@ export function useChat(
       const choice = fullAccess
         ? chosenNote(question, reply?.role === 'assistant' ? reply.noteChoices : undefined)
         : undefined
-      const clips = attachments.map(({ pinned, ...clip }) => previous.resolveClip(clip))
-      // An @note reply completes the preceding request. Never substitute
-      // today's page for a selection or silently reattach external files.
-      if (choice && !clips.length) {
-        const request = context.findLast((message) => message.role === 'user')
-        const original = request?.clips ?? []
-        if (request?.sourceEditId !== reading.editId)
+      let references = attachments
+      if (choice) {
+        // A label alone is not an edit request. Only continue a question
+        // and answer that Codex can still see under the current page limit.
+        const request = context.at(-2)
+        if (request?.role !== 'user' || request.sourceEditId !== reading.editId)
           throw new Error('The book changed. Select the passage and describe the edit again.')
-        if (original.every(isBookClip)) {
-          for (const clip of original) {
-            const resolved = previous.resolveClip(clip)
-            if (!withinLimit(resolved, pages, limit))
-              throw new Error(
-                'The original selection is outside the current page limit. Open its page or describe the edit again.',
-              )
-            clips.push(resolved)
-          }
+        if (!reply || !previous.includes(request) || !previous.includes(reply))
+          throw new Error(
+            'The original question or selection is outside the current page limit. Open its page or describe the edit again.',
+          )
+        // A pin can be just the second of several references. Restore the
+        // original book selections in order, never an unpinned external file.
+        const original = request.clips?.filter(isBookClip)
+        if (original?.length && attachments.every((clip) => clip.pinned || !isBookClip(clip))) {
+          references = [...original, ...attachments.filter((clip) => !isBookClip(clip))]
+          if (references.length > maxClips)
+            throw new Error('Too many references. Remove a pin or describe the edit again.')
         }
-      } else if (usePage && !clips.length) {
+      }
+      const clips = references.map(({ pinned, ...clip }) => previous.resolveClip(clip))
+      if (choice && clips.some((clip) => !withinLimit(clip, pages, limit)))
+        throw new Error(
+          'The original selection is outside the current page limit. Open its page or describe the edit again.',
+        )
+      if (!choice && usePage && !clips.length) {
         for (let n = page; n <= toPage; n++) {
           if (turn !== active.current) return
           clips.push(await pages.getPage(n))

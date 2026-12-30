@@ -186,6 +186,34 @@ describe('Codex process recovery', () => {
     expect(chosen).not.toThrow()
   })
 
+  it('rejects a pending note write if an in-place book edit commits during a tablet gesture', async () => {
+    const storage = {
+      chats: () => [{ id: 'chat' }],
+      commitBookEdit: vi.fn(),
+    } as unknown as Storage
+    const session = new WritingSession(storage, ask.bookId, 'chat', join(cwd, 'draft'))
+    const fullAccess = codex.enableWriting(session)
+    vi.spyOn(session, 'stage').mockResolvedValue({
+      name: 'save_book_in_place',
+      accessId: fullAccess.id,
+      info: { id: 'shorter', name: 'Coast.pdf', format: 'pdf', extension: 'pdf', size: 100 },
+    })
+    const note = { page: 1, quote: '', note: 'Lecture 3', selected: true }
+    await codex.ask({ ...ask, fullAccess, notes: [note] }, book)
+    const request = (id: number, tool: string, args: object) => {
+      const params = { threadId: 'thread-1', tool, arguments: args }
+      server.stdout.write(JSON.stringify({ id, method: 'item/tool/call', params }) + '\n')
+    }
+    request(501, 'update_note', { note: 1, page: 3 })
+    request(502, 'save_book_in_place', {})
+    await vi.advanceTimersByTimeAsync(0)
+    expect(calls).toHaveLength(2)
+    codex.commitBookEdit(calls[1])
+    expect(storage.commitBookEdit).toHaveBeenCalledWith(ask.bookId, 'shorter')
+    const target = { bookId: ask.bookId, page: 3 } as Mark
+    expect(() => codex.claimNote({ id: calls[0] }, target)).toThrow('book changed')
+  })
+
   it.each(['revoke', 'close'])(
     'flushes a live shell interrupt on %s and isolates the next CLI',
     async (action) => {

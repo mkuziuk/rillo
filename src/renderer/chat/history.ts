@@ -86,7 +86,7 @@ export function priorTurns(
   last: number,
   { currentEdit, allowUnavailable, marks }: HistoryAccess = {},
 ) {
-  const entries: { turn: Ask['history'][number]; sources: Citation[] }[] = []
+  const entries: { message: Message; turn: Ask['history'][number]; sources: Citation[] }[] = []
   const { replies, resolveClip } = replySources(messages, port.bookEnd, marks, currentEdit)
   for (const message of messages.slice(-20)) {
     if (message.interrupted) continue
@@ -107,6 +107,7 @@ export function priorTurns(
         }
       }
       entries.push({
+        message,
         turn: { role: message.role, text: [message.text, ...refs].join('\n').slice(0, 4000) },
         sources,
       })
@@ -125,6 +126,7 @@ export function priorTurns(
     if (message.noteIds?.length) saved.push('Note saved in Rillo')
     const visuals = message.visuals?.map((visual) => '[Visual: ' + visual.title + ']') ?? []
     entries.push({
+      message,
       turn: {
         ...(saved.length ? { saved } : {}),
         role: message.role,
@@ -136,6 +138,7 @@ export function priorTurns(
   const recent = entries.slice(-18)
   return {
     history: recent.map(({ turn }) => turn),
+    includes: (message: Message) => recent.some((entry) => entry.message === message),
     sources: sourceLimits(recent.flatMap((entry) => entry.sources)),
     resolveClip,
   }
