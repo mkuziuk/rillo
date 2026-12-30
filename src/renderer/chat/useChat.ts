@@ -14,7 +14,7 @@ import type {
   ReferenceFolder,
   ReferenceSource,
 } from '../../shared/model'
-import { clean, errorMessage, isBookClip, isSelectedText } from '../../shared/model'
+import { clean, errorMessage, isBookClip } from '../../shared/model'
 import { clipSources, sourceLimits } from '../../shared/bookContext'
 import { useApp } from '../state'
 import { useDraft } from './useDraft'
@@ -28,12 +28,12 @@ import { consultReference } from './reference'
 import { streamBlocks } from './stream'
 import { visualLayout } from './ChatVisual'
 import {
+  canAttach,
   citationsFor,
   clipAt,
   consultBook,
   contentsFor,
   resolveOptions,
-  withinLimit,
 } from './context'
 import { priorTurns } from './history'
 
@@ -596,16 +596,7 @@ export function useChat(
         }
       }
       if (turn !== active.current) return
-      // The sidebar can repaginate an explicitly selected quote. Share only
-      // those words. The lookup limit, search and full-page attachments stay bounded.
-      if (
-        clips.some(
-          (c) =>
-            !isSelectedText(c) &&
-            !(allowUnavailable && c.kind === 'reply') &&
-            !withinLimit(c, pages, limit),
-        )
-      )
+      if (clips.some((clip) => !canAttach(clip, pages, limit, allowUnavailable)))
         throw new Error(
           preventSpoilers
             ? 'Avoid spoilers is on. A reference extends past the current page. Remove it or open the later page.'

@@ -363,7 +363,9 @@ class FlowLayout implements ViewPort {
   }
   private report() {
     const start = this.locationFor(this.page)
-    const offset = this.anchor ?? start.offset
+    // Undo can leave the saved anchor in a removed passage. Report a
+    // position in the restored text, just as we do for the visible page.
+    const offset = clamp(this.anchor ?? start.offset, 0, Math.max(0, this.index.text.length - 1))
     const chapter = pageChapter(this.chapters, start, offset)
     const progress = this.index.text.length ? offset / this.index.text.length : 0
     const fraction = clamp(this.page > 1 ? Math.max(progress, 0.001) : 0, 0, 1)

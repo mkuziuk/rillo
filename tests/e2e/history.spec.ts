@@ -58,6 +58,28 @@ test('discusses a removed page only from permitted history and never as a live p
   expect(JSON.stringify((await lastQuestion(r)).earlierConversation)).not.toContain('green lantern')
 })
 
+test('keeps new questions usable after Undo shortens a reflowable book', async ({ reader: r }) => {
+  await r.import(await r.newDocument('A single line before editing.', 'Log.txt'))
+  await r.open('Log')
+  await r.button('Ask Codex').click()
+  await r.button('Full access').click()
+  await r.ask('Append the temporary section')
+  await expect(r.pageCount()).not.toHaveText('1 of 1')
+  const last = Number((await r.pageCount().innerText()).split(' of ').at(-1))
+  await r.go(last)
+  await expect
+    .poll(async () => (await r.shelf()).books.find((book) => book.title === 'Log')?.position?.page)
+    .toBe(last)
+  await r.button('Undo edit').click()
+  await expect(r.pageCount()).toHaveText('1 of 1')
+  await r.ask('First question after Undo')
+  await r.ask('What did I just ask?')
+  expect((await lastQuestion(r)).earlierConversation.slice(-2)).toMatchObject([
+    { role: 'user', text: expect.stringContaining('First question after Undo') },
+    { role: 'assistant' },
+  ])
+})
+
 for (const request of ['Read the opening', 'Search the opening']) {
   test(request + ' and recheck its quoted reply after reflow', async ({ reader: r }) => {
     const start = 'A sailor checked the tide at dawn. '.repeat(16)

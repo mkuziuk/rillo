@@ -124,7 +124,7 @@ Reading, search, highlights and scan recognition work locally. Sending a questio
 
 **Full access starts off for each book.** The lock beside **+** enables it immediately and replaces any connected folder. Codex can run commands, use the network and read, change or delete files available to your account without further confirmation. Commands can bypass Rillo’s lookup limits. Files and command output may be sent to Codex. Use this only with trusted material and back up important files.
 
-With Full access and **Avoid spoilers** off, you can discuss an earlier reply even if Undo removed the page it referred to. Page requests always use the current book.
+With Full access and **Avoid spoilers** off, you can discuss an earlier reply even if Undo removed the page it referred to. Page requests always use the current book. Older replies without a record of what Codex saw stay visible in chat, but Rillo leaves them out of follow-ups while some pages are off limits.
 
 With Full access, Codex can find and read saved notes in the open book without you attaching them. Try “Check the purple term in my handwritten solution on page 44.” An image-capable model can see the saved canvas when it reads the note. **Avoid spoilers** limits note lookups to visible and earlier pages. Turning off **Search the open book** disables page lookups but still permits note lookups with Full access.
 

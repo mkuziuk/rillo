@@ -5,22 +5,6 @@ import { accessiblePage, withinLimit } from './context'
 
 type HistoryAccess = { currentEdit?: string; allowUnavailable?: boolean }
 
-function replySources(message: Message, question: Citation[], port: BookPages) {
-  const sources = [...question, ...(message.sources ?? []), ...(message.citations ?? [])]
-  for (const { kind, locations } of message.lookups ?? []) {
-    sources.push(...locations)
-    // Older releases kept neither the extent of an outline nor the
-    // end of reflowable tool results. Don't guess using today's layout.
-    if (
-      !message.sources &&
-      (kind === 'contents' ||
-        locations.some((loc) => loc.offset !== undefined && loc.endOffset === undefined))
-    )
-      sources.push(port.bookEnd)
-  }
-  return sourceLimits(sources)
-}
-
 export function priorTurns(
   messages: Message[],
   port: BookPages,
@@ -29,12 +13,27 @@ export function priorTurns(
 ) {
   const entries: { turn: Ask['history'][number]; sources: Citation[] }[] = []
   const replies = new Map<string, Citation[]>()
+  // A saved quote may be the only remaining record of the book's length
+  // when a legacy answer was shared. Apply it to the original reply too.
+  for (const { clips } of messages) {
+    for (const { reply, sources } of clips ?? []) {
+      if (reply && sources?.length)
+        replies.set(reply.id, sourceLimits([...(replies.get(reply.id) ?? []), ...sources]))
+    }
+  }
   function attachReply(clip: Clip): Clip {
     if (clip.kind !== 'reply') return clip
-    const sources = clip.reply && replies.get(clip.reply.id)
-    return { ...clip, sources: sources ?? clip.sources ?? [port.bookEnd] }
+    const original = clip.reply && replies.get(clip.reply.id)
+    const sources = original
+      ? sourceLimits([...original, ...(clip.sources ?? [])])
+      : (clip.sources ?? [port.bookEnd])
+    return { ...clip, sources }
   }
 
+  // Pre-upgrade replies have no record of the automatic outline, excerpt
+  // ends or reused history. Require the whole book for these replies and
+  // keep evidence of any earlier pages that disappeared after an edit.
+  let legacy = [port.bookEnd]
   // Resolve old quotes against the original question and answer, even
   // outside the prompt window. New replies already carry the full bounds.
   let question: Citation[] = []
@@ -67,8 +66,15 @@ export function priorTurns(
       })
       continue
     }
-    const sources = replySources(message, question, port)
+    const sources = sourceLimits([
+      ...question,
+      ...(replies.get(message.id) ?? []),
+      ...(message.sources ?? legacy),
+      ...(message.citations ?? []),
+      ...(message.lookups?.flatMap((entry) => entry.locations) ?? []),
+    ])
     replies.set(message.id, sources)
+    if (!message.interrupted) legacy = sourceLimits([...legacy, ...sources])
     if (!recent || (!allowUnavailable && sources.some((loc) => !accessiblePage(loc, port, last))))
       continue
     const saved: string[] = []

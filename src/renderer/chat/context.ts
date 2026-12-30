@@ -8,7 +8,7 @@ import type {
   Model,
   ToolResult,
 } from '../../shared/model'
-import { clean, isBookClip } from '../../shared/model'
+import { clean, isBookClip, isSelectedText } from '../../shared/model'
 import {
   clipSources,
   maxPromptContents,
@@ -107,6 +107,18 @@ export function accessiblePage(clip: Clip | Mark | Citation, port: BookPages, la
     if (boundary !== undefined && end > boundary) return
   }
   return page
+}
+
+export function canAttach(clip: Clip, port: BookPages, last: number, allowUnavailable: boolean) {
+  if (allowUnavailable && clip.kind === 'reply') return true
+  if (withinLimit(clip, port, last)) return true
+  // Opening the sidebar can split a deliberate selection across pages.
+  // Only the exact words get this exception, and they must still exist.
+  if (!isSelectedText(clip) || clip.sources?.length) return false
+  const end = port.bookEnd
+  if (clip.offset !== undefined)
+    return end.offset !== undefined && sourceEnd(clip) <= end.offset + 1
+  return clip.page <= end.page && !clip.boxes?.some((box) => (box.page ?? clip.page) > end.page)
 }
 
 // Bind only bracketed page references. The page prefix distinguishes a

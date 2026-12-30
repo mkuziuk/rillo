@@ -205,7 +205,15 @@ describe('page references', () => {
     ])
     const { history } = priorTurns(
       [
-        { role: 'assistant', text: reply.text, id: 'local-id', chatId: 'c', bookId: 'b', time: 0 },
+        {
+          role: 'assistant',
+          text: reply.text,
+          id: 'local-id',
+          chatId: 'c',
+          bookId: 'b',
+          time: 0,
+          sources: [],
+        },
         {
           role: 'user',
           text: 'Really?',

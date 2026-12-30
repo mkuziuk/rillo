@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { BookLookup, Citation, Clip, Message } from '../src/shared/model'
 import { maxPromptContents, maxToolText, sourceLimits } from '../src/shared/bookContext'
-import { accessiblePage, consultBook, contentsFor, withinLimit } from '../src/renderer/chat/context'
+import {
+  accessiblePage,
+  canAttach,
+  consultBook,
+  contentsFor,
+  withinLimit,
+} from '../src/renderer/chat/context'
 import { priorTurns } from '../src/renderer/chat/history'
 import { findInText } from '../src/renderer/reader/text'
 import type { BookPages, ReadingState } from '../src/renderer/reader/viewer'
@@ -41,6 +47,26 @@ const page: Clip = { kind: 'page', page: 3, label: 'Page 3', text: 'Later text' 
 const area = { x: 0, y: 0, w: 1, h: 1 }
 
 describe('reusing book context across turns', () => {
+  it('only exempts exact text that still exists from the current page limit', () => {
+    const selection: Clip = { ...page, kind: 'text', selectedText: true, pinned: true, page: 1 }
+    const fixedText = { ...selection, boxes: [{ ...area, page: 2 }] }
+    const flowingText = { ...selection, offset: 75, span: { start: 75, end: 200 } }
+    for (const allow of [false, true]) {
+      expect(canAttach(fixedText, fixed, 1, allow)).toBe(true)
+      expect(canAttach({ ...fixedText, page: 3 }, fixed, 1, allow)).toBe(false)
+      expect(canAttach({ ...fixedText, boxes: [{ ...area, page: 3 }] }, fixed, 1, allow)).toBe(
+        false,
+      )
+      expect(canAttach(flowingText, flow, 1, allow)).toBe(true)
+      expect(canAttach({ ...flowingText, span: { start: 75, end: 201 } }, flow, 1, allow)).toBe(
+        false,
+      )
+      expect(canAttach({ ...selection, sources: [page], boxes: [area] }, fixed, 1, allow)).toBe(
+        false,
+      )
+    }
+  })
+
   it('distinguishes past conversation from live fixed pages and offsets after Undo', () => {
     for (const [port, clip] of [
       [fixed, page],
@@ -87,6 +113,46 @@ describe('reusing book context across turns', () => {
     const limited = priorTurns([{ ...question, readAt: { page: 3 } }, retry], fixed, 2)
     expect(limited.history).toEqual([])
     expect(withinLimit(limited.attachReply(quote), fixed, 2)).toBe(false)
+  })
+
+  it('does not weaken the saved bounds of a quote when Undo shortens the book', () => {
+    const saved = { ...quote, sources: [{ page: 3 }] }
+    const messages = [
+      question,
+      { ...answer, lookups: [{ kind: 'contents' as const, locations: [] }] },
+      ...Array.from({ length: 20 }, () => ({ ...question, interrupted: true })),
+      { ...question, clips: [saved] },
+      { ...answer, id: 'later', text: 'Derived from the quote' },
+    ]
+    const limited = priorTurns(messages, fixed, 2)
+    expect(limited.history).toEqual([{ role: 'user', text: question.text }])
+    expect(withinLimit(limited.attachReply(saved), fixed, 2)).toBe(false)
+    expect(withinLimit(limited.attachReply(quote), fixed, 2)).toBe(false)
+    const short = priorTurns(
+      messages.filter((m) => !m.interrupted),
+      fixed,
+      2,
+    )
+    expect(short.history.map((m) => m.role)).toEqual(['user', 'user'])
+  })
+
+  it('protects pre-upgrade replies from unrecorded outlines and inherited deleted pages', () => {
+    const old = [
+      { ...question, readAt: { page: 1 } },
+      { ...answer, text: 'Next chapter' },
+    ]
+    const limited = priorTurns(old, fixed, 1)
+    expect(limited.history).toEqual([{ role: 'user', text: question.text }])
+    expect(withinLimit(limited.attachReply(quote), fixed, 1)).toBe(false)
+    expect(priorTurns(old, fixed, 2).history.at(-1)?.text).toBe('Next chapter')
+    const turns = [
+      { ...question, clips: [page] },
+      answer,
+      question,
+      { ...answer, id: 'again', text: 'An uncited paraphrase' },
+    ]
+    expect(priorTurns(turns, fixed, 2).history.map((m) => m.role)).toEqual(['user', 'user'])
+    expect(priorTurns(turns, fixed, 2, { allowUnavailable: true }).history).toHaveLength(4)
   })
 
   it('keeps older lookups with missing endpoints and orphaned quotes out of a partial book', () => {

@@ -10,6 +10,7 @@ const editRequests = [
   'Break the PDF',
   'Update this book in place',
   'Append the temporary page',
+  'Append the temporary section',
   'Apply the previous revision here',
   'Break this book in place',
 ]
@@ -501,6 +502,8 @@ $$\underbrace{a_1 + a_2 + a_3 + a_4 + a_5 + a_6 + a_7 + a_8 + a_9 + a_{10} + a_{
             appendFileSync(workingCopy, '\n\nНезависимые приращения.')
           else if (question === 'Append the temporary page')
             copyFileSync(join(process.env.RILLO_USER_DATA, '..', 'extended.pdf'), workingCopy)
+          else if (question === 'Append the temporary section')
+            appendFileSync(workingCopy, '\n\n' + 'Extra material in the log. '.repeat(400))
           else if (question !== 'Apply the previous revision here')
             writeFileSync(
               workingCopy,
