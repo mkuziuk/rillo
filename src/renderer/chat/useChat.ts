@@ -15,6 +15,7 @@ import type {
   ReferenceSource,
 } from '../../shared/model'
 import { clean, errorMessage, isBookClip } from '../../shared/model'
+import { markSources } from '../../shared/noteSources'
 import { clipSources, sourceLimits } from '../../shared/bookContext'
 import { useApp } from '../state'
 import { useDraft } from './useDraft'
@@ -35,7 +36,7 @@ import {
   contentsFor,
   resolveOptions,
 } from './context'
-import { priorTurns } from './history'
+import { priorTurns, replySources } from './history'
 
 type ActiveTurn = {
   id: string
@@ -72,6 +73,14 @@ const revokeAccess = (grant: Access) =>
     ? window.rillo.disableFullAccess(grant.id)
     : window.rillo.disconnectReferenceFolder(grant.id)
 
+function turnSources(turn: ActiveTurn, citations: Citation[] = []) {
+  return sourceLimits([
+    ...turn.sources,
+    ...turn.lookups.flatMap((entry) => entry.locations),
+    ...citations,
+  ])
+}
+
 function replyMessage(
   turn: ActiveTurn,
   bookId: string,
@@ -106,11 +115,7 @@ function replyMessage(
     referenceSources: turn.referenceSources.length ? turn.referenceSources : undefined,
     interrupted,
     citations,
-    sources: sourceLimits([
-      ...turn.sources,
-      ...turn.lookups.flatMap((entry) => entry.locations),
-      ...citations,
-    ]),
+    sources: turnSources(turn, citations),
   }
 }
 
@@ -151,6 +156,20 @@ export function useChat(
   const [problem, setProblem] = useState('')
   const active = useRef<ActiveTurn | undefined>(undefined)
   const liveReply = useRef('')
+  // Resolve on copy or save, so old answers inherit their question and
+  // streaming answers include any lookups already made by the live turn.
+  const sourcesForReply = useCallback(
+    (id: string) => {
+      const turn = active.current
+      if (turn?.id === id) return turnSources(turn)
+      return (
+        replySources(messages, port.bookEnd, writing.current.marks).replies.get(id) ?? [
+          port.bookEnd,
+        ]
+      )
+    },
+    [messages, port, writing],
+  )
   const updating = useUpdates().state?.codex.phase === 'installing'
   const connected = !updating && !!(service?.connected && selection)
   const openVersion = useRef(0)
@@ -373,6 +392,7 @@ export function useChat(
               port,
               last: limit,
               images,
+              shared: (mark) => turn.sources.push(...markSources(mark)),
               record: (entry) => turn.lookups.push(entry),
             })
             window.rillo.answerTool(request.callId, result)
@@ -390,8 +410,11 @@ export function useChat(
               turn.clips,
               marks,
               controller.signal,
+              turnSources(turn),
+              limit,
             )
             turn.noteIds = [...new Set([...(turn.noteIds ?? []), mark.id])]
+            turn.sources.push(...markSources(mark))
             text =
               (tool.moveId ? 'Updated the same note' : 'Saved a note') +
               ' in Rillo on page ' +
@@ -585,10 +608,11 @@ export function useChat(
       const previous = priorTurns(context, pages, limit, {
         currentEdit: reading.editId,
         allowUnavailable,
+        marks,
       })
       // Pins belong to the composer. History keeps the source with each
       // question without silently pinning it again when it is reused later.
-      const clips = attachments.map(({ pinned, ...clip }) => previous.attachReply(clip))
+      const clips = attachments.map(({ pinned, ...clip }) => previous.resolveClip(clip))
       if (usePage && !clips.length) {
         for (let n = page; n <= toPage; n++) {
           if (turn !== active.current) return
@@ -633,25 +657,25 @@ export function useChat(
           .reverse()
           .flatMap((m) => m.noteIds ?? []),
       ])
-      const notes = fullAccess
-        ? [...ids]
-            .flatMap((id) => {
-              const m = marks.find((m) => m.id === id)
-              const page = m && notePage(m, bookId, pages, limit)
-              if (!m || !page) return []
-              return [
-                {
-                  id: m.id,
-                  page,
-                  quote: m.quote,
-                  note: m.note.slice(0, 900),
-                  canvas: m.canvas?.description.slice(0, 3200),
-                  canvasKey: m.canvas?.key,
-                },
-              ]
-            })
-            .slice(0, 12)
-        : undefined
+      const notes: Ask['notes'] = fullAccess ? [] : undefined
+      if (notes) {
+        for (const id of ids) {
+          if (!id) continue
+          const mark = marks.find((m) => m.id === id)
+          const page = mark && notePage(mark, bookId, pages, limit)
+          if (!mark || !page) continue
+          turn.sources.push(...markSources(mark))
+          notes.push({
+            id: mark.id,
+            page,
+            quote: mark.quote,
+            note: mark.note.slice(0, 900),
+            canvas: mark.canvas?.description.slice(0, 3200),
+            canvasKey: mark.canvas?.key,
+          })
+          if (notes.length === 12) break
+        }
+      }
       turn.readableNoteIds = notes?.map((m) => m.id)
       const request: Ask = {
         notes,
@@ -716,6 +740,7 @@ export function useChat(
     enableFullAccess: () => requestAccess(true),
     disconnectFullAccess: disconnectAccess,
     messages,
+    sourcesForReply,
     liveReply: liveReply.current,
     changeChat,
     removeChat,

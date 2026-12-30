@@ -467,7 +467,7 @@ export default function ChatPane(props: ChatProps) {
   const jump = useCallback((target: Location) => goRef.current(target), [goRef])
   const enlarge = useCallback((clip: Clip) => zoomRef.current(clip), [zoomRef])
   const currentClips = useCurrent(clips)
-  async function addFiles(files: File[]) {
+  async function addFiles(files: File[], paste = false) {
     if (pendingReference || switching) {
       alert('Wait for the current attachment or chat to open.')
       return
@@ -476,7 +476,12 @@ export default function ChatPane(props: ChatProps) {
     fileTask.current = task
     setPendingReference(task)
     try {
-      const added = await attachFiles(files, currentClips.current, task.signal)
+      const added = await attachFiles(
+        files,
+        currentClips.current,
+        task.signal,
+        paste ? book.id : undefined,
+      )
       if (task.signal.aborted) return
       if (currentClips.current.length + added.length > maxClips)
         throw new Error('You can attach up to eight references.')
@@ -603,6 +608,10 @@ export default function ChatPane(props: ChatProps) {
     if (!lastQuestion) return
     void ask(lastQuestion.text, lastQuestion.clips ?? [], false, bottom, lastQuestion)
   }
+  const saveAnswer = (answer: Message, index: number) => {
+    const question = messages.slice(0, index).findLast((prev) => prev.role === 'user')
+    props.saveAnswer({ ...answer, sources: session.sourcesForReply(answer.id) }, question)
+  }
   // Keep the live answer in the same keyed list as the saved answers. A
   // slider the reader has already moved must survive the final text event.
   const timeline = working ? [...messages, working] : messages
@@ -616,7 +625,7 @@ export default function ChatPane(props: ChatProps) {
       onPaste={(e) => {
         if (!e.clipboardData.files.length) return
         e.preventDefault()
-        void addFiles(Array.from(e.clipboardData.files))
+        void addFiles(Array.from(e.clipboardData.files), true)
       }}
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes('Files')) return
@@ -721,8 +730,14 @@ export default function ChatPane(props: ChatProps) {
                 return (
                   <Answer
                     key={session.liveReply}
+                    sourcesForReply={session.sourcesForReply}
                     go={jump}
-                    message={{ id: session.liveReply, text: deferred ?? '', visuals: m.visuals }}
+                    message={{
+                      id: session.liveReply,
+                      bookId: book.id,
+                      text: deferred ?? '',
+                      visuals: m.visuals,
+                    }}
                     progress={m.status}
                   />
                 )
@@ -732,6 +747,7 @@ export default function ChatPane(props: ChatProps) {
               return (
                 <Answer
                   key={m.id}
+                  sourcesForReply={session.sourcesForReply}
                   go={jump}
                   message={m}
                   changes={
@@ -749,12 +765,7 @@ export default function ChatPane(props: ChatProps) {
                     <IconButton
                       className="small"
                       label={saved ? 'Edit saved answer' : 'Save answer to Notes'}
-                      onClick={() =>
-                        props.saveAnswer(
-                          m,
-                          messages.slice(0, i).findLast((prev) => prev.role === 'user'),
-                        )
-                      }
+                      onClick={() => saveAnswer(m, i)}
                     >
                       {saved ? (
                         <BookmarkCheck className="accent" size={15} />

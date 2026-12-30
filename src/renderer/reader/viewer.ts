@@ -109,10 +109,8 @@ export interface ScanProgress {
 type AreaCapture = { image: string; boxes?: Box[]; endOffset?: number }
 export type BookPages = Pick<
   ViewPort,
-  'pageFor' | 'locationFor' | 'getPage' | 'search' | 'noteAnchor'
+  'bookEnd' | 'pageFor' | 'locationFor' | 'getPage' | 'search' | 'noteAnchor'
 > & {
-  /** Last location in the book, even when the turn can read only a prefix. */
-  bookEnd: Location
   getArea(page: number, area: Box): Promise<AreaCapture>
 }
 
@@ -138,6 +136,8 @@ export function cachedArea(render: BookPages['getArea']): BookPages['getArea'] {
 }
 export type ReturnLocation = Location & { scroll?: number; horizontal?: number }
 export interface ViewPort {
+  /** Last location in the book, even when the turn can read only a prefix. */
+  readonly bookEnd: Location
   finishNavigation?(): void
   snapshot(signal: AbortSignal, last: number): BookPages
   turn(direction: number): void

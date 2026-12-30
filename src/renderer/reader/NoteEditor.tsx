@@ -22,13 +22,18 @@ import { clamp, errorMessage, highlightColors } from '../../shared/model'
 import { labeledPage } from '../../shared/pageLabels'
 import { chapterAt, type ReadingState, type ViewPort } from './viewer'
 import type { Citation, HighlightColor, Mark } from '../../shared/model'
+import { anchorSources, sameSources } from '../../shared/noteSources'
+import { sourceLimits } from '../../shared/bookContext'
 import type { CanvasItem, CanvasNote } from '../../shared/canvas'
 import type { CanvasHandle } from '../canvas/CanvasEditor'
+import { editingSources } from '../canvas/sourceEdits'
 import { useApp } from '../state'
 import { MarkdownView } from '../components/MarkdownView'
-import { Busy, Confirm, cx, IconButton, Modal, Segment, Tip } from '../components/UI'
+import { Busy, Confirm, cx, IconButton, Modal, Segment, Tip, useCurrent } from '../components/UI'
 import type { EditorView } from '@codemirror/view'
 import { createNoteEditor, formatNote } from './liveNotes'
+import { originalTextSources, preserveOrigins } from './noteEdits'
+import { markdownCopy, rememberMarkdown } from './copied'
 import type { NoteFormat } from './noteFormat'
 import type { WriteOnTablet } from './Tablet'
 import { tabletNote } from './tabletSession'
@@ -180,11 +185,15 @@ export function NoteEditor({
     }
   }, [mode, CanvasEditor, error])
   const [draft, setDraft] = useState<CanvasItem[]>()
+  const [sources] = useState(() => editingSources(initial, reading.position, port))
   // The read view and Save share one rasterization of the same immutable draft.
   const renderDraft = useMemo(() => {
     let pending: Promise<CanvasNote | undefined> | undefined
-    return () => (pending ??= import('../canvas/document').then((m) => m.canvasNote(draft ?? [])))
-  }, [draft])
+    return () =>
+      (pending ??= import('../canvas/document').then((m) =>
+        m.canvasNote(draft ?? [], undefined, sources),
+      ))
+  }, [draft, sources])
   const [busy, setBusy] = useState(false)
   const [showClip, setShowClip] = useState(false)
   const board = useRef<CanvasHandle>(null)
@@ -227,6 +236,19 @@ export function NoteEditor({
     }
   }, [moved, valid, originalPage, initial, port, page, reading])
   const printed = reading.pageLabels?.[page - 1]
+  const writtenAt = useCurrent(sourceLimits([...sources, location]))
+  const textSources = useRef(initial.textSources)
+  const copied = useCallback(
+    (text: string) => {
+      const ranges = textSources.current ?? originalTextSources(initial)
+      // Rendered text may differ from the Markdown, particularly for formulas.
+      // When the selection is ambiguous, keep the sources of the whole text.
+      const start = note.indexOf(text)
+      const unique = start >= 0 && start === note.lastIndexOf(text)
+      rememberMarkdown(markdownCopy(initial.bookId, text, ranges, unique ? start : undefined))
+    },
+    [initial, note],
+  )
   const scroll = useRef({ edit: 0, read: 0 })
 
   function switchMode(next: NoteMode) {
@@ -241,7 +263,15 @@ export function NoteEditor({
   const input = useCallback(
     (container: HTMLDivElement | null) => {
       if (!container) return
-      const editor = createNoteEditor(container, initial.note, setNote)
+      const editor = createNoteEditor(
+        container,
+        initial,
+        () => writtenAt.current,
+        (text, origins) => {
+          textSources.current = origins
+          setNote(text)
+        },
+      )
       focus.current = editor.contentDOM
       view.current = editor
       return () => {
@@ -250,7 +280,7 @@ export function NoteEditor({
         focus.current = null
       }
     },
-    [initial.note],
+    [initial, writtenAt],
   )
   useLayoutEffect(() => {
     if (mode === 'edit' && view.current) {
@@ -277,7 +307,7 @@ export function NoteEditor({
     // Keep Markdown indentation and hard line breaks exactly as written.
     const text = note.trim() ? note : ''
     const canvas = draft === undefined ? initial.canvas : await renderDraft()
-    return {
+    const next: Mark = {
       ...initial,
       ...location,
       note: text,
@@ -285,6 +315,17 @@ export function NoteEditor({
       color,
       type: initial.image ? 'clip' : text || canvas ? 'note' : 'highlight',
     }
+    if (text !== initial.note) {
+      const ranges = text ? textSources.current : []
+      const anchor = anchorSources(next)
+      if (
+        plainNote ||
+        initial.textSources ||
+        ranges?.some((range) => !sameSources(range.sources, anchor))
+      )
+        next.textSources = ranges
+    }
+    return preserveOrigins(initial, next)
   }
   async function save() {
     if (!canSave) return
@@ -482,6 +523,7 @@ export function NoteEditor({
         <CanvasEditor
           ref={board}
           initial={initial}
+          sources={writtenAt.current}
           visible={drawing}
           onChange={setDraft}
           onBusy={setBusy}
@@ -505,6 +547,7 @@ export function NoteEditor({
           (note.trim() ? (
             <MarkdownView
               text={note}
+              onCopyText={copied}
               citations={initial.citations}
               go={saved && initial.answerId ? go : undefined}
             />

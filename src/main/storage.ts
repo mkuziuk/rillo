@@ -7,6 +7,8 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { checkCanvas, rasterImage, validWidths, type CanvasItem } from '../shared/canvas'
 import { readTools } from '../shared/tablet'
+import { answerContext } from '../shared/noteSources'
+import { sourceLimits } from '../shared/bookContext'
 import {
   clean,
   defaultSettings,
@@ -713,15 +715,74 @@ export class Storage {
   }
 
   marks(id: string) {
-    return this.db
+    const rows = this.db
       .prepare('SELECT data FROM marks WHERE book=? ORDER BY created DESC')
       .all(id)
-      .map(rowValue<Mark>)
+    return this.savedMarks(rows)
   }
   mark(book: string, id: string) {
     this.book(book)
     const row = this.db.prepare('SELECT data FROM marks WHERE book=? AND id=?').get(book, id)
-    return row && rowValue<Mark>(row)
+    return row && this.savedMarks([row])[0]
+  }
+  // Old saved answers kept only clickable citations. Read just their turns
+  // and linked quotes, scoped to this book. Cache compact ranges for one
+  // batch so multiple notes quoting the same reply do not re-read its chat.
+  private savedMarks(rows: Record<string, unknown>[]) {
+    const marks = rows.map(rowValue<Mark>)
+    const legacy = marks.filter((m) => m.answerId && !m.textSources && m.note)
+    if (!legacy.length) return marks
+    type Turn = ReturnType<typeof answerContext> & { chat: string; quotes: string[] }
+    const cache = new Map<string, Turn>()
+    const lookup = this.db.prepare(`
+      SELECT a.data, a.chat, (
+        SELECT q.data FROM messages q WHERE q.chat=a.chat
+          AND (q.time,q.rowid)<(a.time,a.rowid) AND json_extract(q.data,'$.role')='user'
+        ORDER BY q.time DESC,q.rowid DESC LIMIT 1
+      ) AS question
+      FROM messages a JOIN chats c ON c.id=a.chat WHERE c.book=? AND a.id=?
+    `)
+    const read = (book: string, id: string) => {
+      const known = cache.get(id)
+      if (known) return known
+      const row = lookup.get(book, id)
+      if (!row) return
+      const answer = rowValue<Message>(row)
+      if (answer.role !== 'assistant') return
+      const question: Message | undefined = row.question
+        ? JSON.parse(String(row.question))
+        : undefined
+      const turn = {
+        ...answerContext(answer, question),
+        chat: String(row.chat),
+        quotes: question?.clips?.flatMap((clip) => (clip.reply ? [clip.reply.id] : [])) ?? [],
+      }
+      cache.set(id, turn)
+      return turn
+    }
+    for (const mark of legacy) {
+      const root = read(mark.bookId, mark.answerId!)
+      if (!root) continue
+      // Resolve children before their parent. A long chain needs no
+      // recursion and even a cyclic import can only visit each edge once.
+      const stack = [root]
+      while (stack.length) {
+        const turn = stack.at(-1)!
+        const id = turn.quotes.pop()
+        if (id !== undefined) {
+          const quoted = read(mark.bookId, id)
+          if (quoted?.chat === turn.chat) stack.push(quoted)
+          continue
+        }
+        stack.pop()
+        const parent = stack.at(-1)
+        if (parent) parent.sources = sourceLimits([...parent.sources, ...turn.sources])
+      }
+      const sources = sourceLimits([...root.sources, ...(mark.citations ?? [])])
+      mark.textSources = [{ start: 0, end: mark.note.length, sources }]
+      mark.questionSources = root.questionSources
+    }
+    return marks
   }
   canvas(book: string, mark: string, key: string) {
     this.book(book)
@@ -1036,6 +1097,21 @@ export class Storage {
   }
   deleteChat(id: string) {
     this.sync.invalidateRecords()
+    // Keep an older saved answer independent of its conversation, even if
+    // the reader deletes the chat without ever opening or editing the note.
+    const answers = this.db
+      .prepare(
+        `
+      SELECT data FROM marks
+      WHERE book=(SELECT book FROM chats WHERE id=?)
+        AND json_extract(data,'$.answerId') IN (SELECT id FROM messages WHERE chat=?)
+        AND json_type(data,'$.textSources') IS NULL
+    `,
+      )
+      .all(id, id)
+    for (const mark of this.savedMarks(answers)) {
+      if (mark.textSources) this.putMark(mark)
+    }
     this.db.prepare('DELETE FROM chat_state WHERE chat=?').run(id)
     this.db.prepare('DELETE FROM chats WHERE id=?').run(id)
   }

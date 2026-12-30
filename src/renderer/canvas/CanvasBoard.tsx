@@ -35,7 +35,7 @@ import {
   type ToolWidths,
 } from '../../shared/canvas'
 import { transformItems, translation, type CanvasTransform } from '../../shared/canvasTransform'
-import { errorMessage, type TabletTools } from '../../shared/model'
+import { errorMessage, type Citation, type TabletTools } from '../../shared/model'
 import type { TabletDrawing, DrawingEdit, Scene } from '../../shared/tablet'
 import { cx, isTyping, useCurrent } from '../components/interactions'
 import { pictureFrom, picturesFor, trimPictures } from './document'
@@ -158,6 +158,8 @@ export function CanvasBoard({
   start,
   initialImages,
   image,
+  copiedFrom,
+  editLabel,
   live,
   initialWidths,
   onWidths,
@@ -171,6 +173,12 @@ export function CanvasBoard({
   start: CanvasItem[]
   initialImages?: Pictures
   image?: string
+  copiedFrom?: (selection: HTMLImageElement | string) => Citation[] | undefined
+  editLabel?: <T extends Label | Plot>(
+    previous: CanvasItem | undefined,
+    next: T,
+    pasted?: Citation[],
+  ) => T
   live?: LiveCanvas
   initialWidths?: ToolWidths
   onWidths?: (widths: ToolWidths) => void
@@ -181,6 +189,7 @@ export function CanvasBoard({
   const file = useRef<HTMLInputElement>(null)
   const textInput = useRef<HTMLTextAreaElement>(null)
   const cancelTyping = useRef(false)
+  const pasted = useRef<Citation[] | undefined>(undefined)
   const pictures = useRef<Pictures>(initialImages ?? new Map())
   const [imagesReady, redrawImages] = useState(0)
   const base = useRef(live?.drawing.scene)
@@ -334,6 +343,7 @@ export function CanvasBoard({
     focus()
   }
   function write(at: Point, index = -1) {
+    pasted.current = undefined
     cancelTyping.current = false
     const item = items[index]
     const label: Label =
@@ -587,6 +597,8 @@ export function CanvasBoard({
   }
   function placePlot(next: Plot) {
     const index = plot ?? -1
+    if (editLabel) next = editLabel(items[index], next, pasted.current)
+    pasted.current = undefined
     const node = canvas.current!
     const placed =
       index >= 0
@@ -600,7 +612,7 @@ export function CanvasBoard({
     setPlot(undefined)
     focus()
   }
-  async function addImage(source: File | string, at?: Point) {
+  async function addImage(source: File | string, at?: Point, paste = false) {
     if (importing || pointer.gesture.current) return
     // Pasting from inside a label must finish that edit before the async decode.
     focus()
@@ -608,7 +620,12 @@ export function CanvasBoard({
     setImporting(true)
     onBusy?.(true)
     try {
-      const picture = await pictureFrom(source, at ?? screenToPage(midpoint(), view))
+      const picture = await pictureFrom(
+        source,
+        at ?? screenToPage(midpoint(), view),
+        undefined,
+        paste ? copiedFrom : undefined,
+      )
       const images = await picturesFor([picture], pictures.current)
       const node = canvas.current
       if (!node) return
@@ -716,10 +733,14 @@ export function CanvasBoard({
         if (e.key === 'Shift') pointer.previewSegment(false)
       }}
       onPaste={(e) => {
-        if (!e.clipboardData.files.length) return
+        if (!e.clipboardData.files.length) {
+          if (typing || plot !== undefined)
+            pasted.current = copiedFrom?.(e.clipboardData.getData('text/plain'))
+          return
+        }
         e.preventDefault()
         e.stopPropagation()
-        void addImage(e.clipboardData.files[0])
+        void addImage(e.clipboardData.files[0], undefined, true)
       }}
       onDragOver={(e) => {
         e.preventDefault()
@@ -825,7 +846,9 @@ export function CanvasBoard({
             transform: 'scale(' + view.zoom + ')',
           }}
           onChange={(e) => {
-            const next = { ...label, text: e.target.value }
+            const value = { ...label, text: e.target.value }
+            const next = editLabel ? editLabel(label, value, pasted.current) : value
+            pasted.current = undefined
             setTyping({ ...typing, label: next })
             result(editText(next, typing.index))
           }}
@@ -868,6 +891,7 @@ export function CanvasBoard({
           plotOpen: plot !== undefined,
           togglePlot: (open) => {
             if (open) closePopup()
+            pasted.current = undefined
             setPlot(open ? -1 : undefined)
             if (!open) focus()
           },

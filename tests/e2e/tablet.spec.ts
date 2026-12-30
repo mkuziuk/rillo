@@ -235,6 +235,23 @@ test('shares only a chosen clipping, accepts quick touch taps once, and stops wh
   await r.button('Cancel').click()
   await r.page.keyboard.press('Escape')
   const pad = await tablet(r)
+  // Inspect the actual page and live edits as the tablet decodes them.
+  await pad.addInitScript(() => {
+    const parse = JSON.parse
+    JSON.parse = (text, reviver) => {
+      const result = parse(text, reviver)
+      if (result?.type === 'page' || result?.type === 'patch') {
+        document.documentElement.dataset[result.type] = 'seen'
+        if (
+          /"(?:origins|sources|textSources|bookId|endOffset|offset|boxes|span|chapter|quote)":/.test(
+            text,
+          )
+        )
+          document.documentElement.dataset.privateData = 'received'
+      }
+      return result
+    }
+  })
   await selectArea(r, 1)
   const origin = await pair(r, pad, true)
   const contents = async () =>
@@ -281,12 +298,39 @@ test('shares only a chosen clipping, accepts quick touch taps once, and stops wh
   await pad.mouse.up()
   await expect(r.page.getByText('Added to tablet canvas on page 1')).toBeVisible()
   expect((await contents()).items).toEqual(['image', 'pen', 'image'])
+  await r.go(1)
+  await r.button('Ask Codex').click()
+  await r.button('Full access').click()
+  const review = async () => {
+    await r.ask('Review my handwritten solution')
+    const audit = await r.audit()
+    const question = audit.findLastIndex((event) => event.type === 'question')
+    return JSON.parse(audit[question + 1].text).notes
+  }
+  expect(await review()).toEqual([])
   await pad.getByRole('button', { name: 'Undo' }).click()
   await expect(pad.getByRole('status')).toContainText('Saved to computer')
   expect((await contents()).items).toEqual(['image', 'pen'])
+  // The pending stroke finished while page two was open, just before
+  // the clipping was inserted. Both additions must be undone.
+  expect(await review()).toEqual([])
+  await tool(pad, 'Undo drawing').click()
+  await saved(pad)
+  expect((await contents()).items).toEqual(['image'])
+  expect(await review()).toMatchObject([{ page: 1, canvas: 'Image' }])
+  await tool(pad, 'Redo drawing').click()
+  await saved(pad)
+  expect((await contents()).items).toEqual(['image', 'pen'])
+  expect(await review()).toEqual([])
   await pad.getByRole('button', { name: 'Redo' }).click()
   await expect(pad.getByRole('status')).toContainText('Saved to computer')
   expect((await contents()).items).toEqual(['image', 'pen', 'image'])
+  expect(await review()).toEqual([])
+  expect(await pad.evaluate(() => ({ ...document.documentElement.dataset }))).toMatchObject({
+    page: 'seen',
+    patch: 'seen',
+  })
+  expect(await pad.evaluate(() => document.documentElement.dataset.privateData)).toBeUndefined()
   const marks = await r.marks(id)
   expect(marks).toHaveLength(1)
   expect(marks[0].page).toBe(1)
@@ -2100,4 +2144,54 @@ test.describe('tablet writing with Library Sync', () => {
     expect(await itemsFor(r, id)).toEqual(stroke)
     expect((await r.shelf()).settings.tabletWriting).toBe(false)
   })
+})
+
+test('paired label edits and new strokes retain the reading page through Undo and Redo', async ({
+  reader: r,
+}) => {
+  const id = await enable(r)
+  const pad = await tablet(r)
+  await pair(r, pad)
+  await addLabel(pad, 'Trip')
+  await saved(pad)
+  const [original] = await r.marks(id)
+  await r.go(5)
+  await tool(pad, 'Edit text').click()
+  await pad.getByLabel('Canvas text', { exact: true }).fill('Trip lasted seven days')
+  await tool(pad, 'Finish text').click()
+  await saved(pad)
+  await r.go(1)
+  await r.button('Ask Codex').click()
+  await r.button('Full access').click()
+  const check = async (visible: boolean) => {
+    await r.ask('Review my handwritten solution')
+    const audit = await r.audit()
+    const question = audit.findLastIndex((e) => e.type === 'question')
+    const notes = JSON.parse(audit[question + 1].text).notes
+    if (visible) expect(notes).toMatchObject([{ page: 1, canvas: 'Trip' }])
+    else expect(notes).toEqual([])
+  }
+  await check(false)
+  const change = async (name: 'Undo' | 'Redo', visible: boolean) => {
+    await tool(pad, name + ' drawing').click()
+    await saved(pad)
+    await check(visible)
+  }
+  await change('Undo', true)
+  await change('Redo', false)
+  await change('Undo', true)
+  await r.go(5)
+  await tool(pad, 'Pen').click()
+  await draw(pad, 140)
+  await saved(pad)
+  await r.go(1)
+  await check(false)
+  await change('Undo', true)
+  const [restored] = await r.marks(id)
+  expect(restored).toMatchObject({
+    id: original.id,
+    page: 1,
+    canvas: { origins: original.canvas!.origins, label: 'Trip' },
+  })
+  expect(await itemsFor(r, id)).toEqual([expect.objectContaining({ type: 'text', text: 'Trip' })])
 })

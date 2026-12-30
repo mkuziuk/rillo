@@ -172,6 +172,10 @@ export interface Position extends Location {
 export type Box = { x: number; y: number; w: number; h: number; page?: number }
 export type TextSpan = { start: number; end: number }
 export interface Clip extends Location {
+  /** A note's preview can be reused without its Markdown. */
+  imageSources?: Citation[]
+  /** Resolve mixed artwork against this revision only, even from chat history. */
+  canvasPreview?: { key: string; anchor: Citation[] }
   /** Exact text deliberately selected in the reader, without surrounding context. */
   selectedText?: boolean
   markId?: string
@@ -213,6 +217,11 @@ export interface Mark extends Location {
   color: HighlightColor
   quote: string
   note: string
+  endOffset?: number
+  /** Extra sources of the clipping or quoted passage, independent of the body. */
+  sources?: Citation[]
+  textSources?: (TextSpan & { sources: Citation[] })[]
+  questionSources?: Citation[]
   canvas?: CanvasNote
   answerId?: string
   citations?: Citation[]

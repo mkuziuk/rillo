@@ -147,6 +147,23 @@ test('typesets the Codex partition proof in a narrow chat and keeps wide math sc
   await expect(enlarged).toHaveCount(0)
   await r.button('Go to cited page 2').click()
   await expect(r.sheet(2)).toBeVisible()
+  await r.go(1)
+  await r.button('Close chat').click()
+  await r.button('Table of contents').click()
+  await r.button('Notes').click()
+  await r.button('Add page note').click()
+  await r.label('Note').evaluate((el) => {
+    const data = new DataTransfer()
+    data.setData('text/plain', document.body.dataset.copiedMath!)
+    el.dispatchEvent(
+      new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }),
+    )
+  })
+  await r.button('Save').click()
+  await expect(r.button('Read note on page 1')).toBeVisible()
+  const book = (await r.shelf()).books.find((b) => b.title === 'Harbor Almanac')!
+  const [note] = await r.marks(book.id)
+  expect(note.textSources?.[0].sources[0].page).toBeGreaterThanOrEqual(2)
 })
 
 test('previews Markdown drafts, keeps selections, saves from Read and exports the original source', async ({

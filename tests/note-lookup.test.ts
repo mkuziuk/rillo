@@ -33,7 +33,8 @@ const port = {
 
 function access(marks: Mark[], ids: string[] = []) {
   const record = vi.fn()
-  const ctx = { bookId: 'book', port, marks, last: 2, ids, images: true, record }
+  const shared = vi.fn()
+  const ctx = { bookId: 'book', port, marks, last: 2, ids, images: true, record, shared }
   const lookup = (name: NoteLookup['name'], args: Record<string, unknown>) =>
     consultNotes(noteLookup(name, args, 'grant', ctx.last)!, ctx)
   return {
@@ -111,6 +112,29 @@ describe('Full access note lookups', () => {
     expect(list({ query: 'step 17' }).notes).toMatchObject([{ number: 10, page: 2 }])
     expect(read(10).text).toContain('Step 17')
     expect(read(1).text).toContain('Step 41')
+  })
+
+  it('only carries the sources of returned notes into later conversation', () => {
+    const hidden = mark('later', {
+      textSources: [{ start: 0, end: 10, sources: [{ page: 1, offset: 45, endOffset: 201 }] }],
+    })
+    const visible = Array.from({ length: 22 }, (_, i) => mark('visible' + i))
+    const { ctx, list, read } = access([hidden, ...visible], [hidden.id])
+    expect(list({ offset: 1 }).notes).toHaveLength(20)
+    expect(ctx.shared.mock.calls.map(([note]) => note.id)).toEqual(
+      visible.slice(1, 21).map((m) => m.id),
+    )
+    ctx.shared.mockClear()
+    expect(read(1).error).toBe(true)
+    expect(read(2, 900).error).toBe(true)
+    expect(ctx.shared).not.toHaveBeenCalled()
+    expect(read(2).text).toContain(visible[1].note)
+    expect(ctx.shared).toHaveBeenCalledExactlyOnceWith(visible[1])
+    ctx.last = 3
+    const result = read(1)
+    expect(result.text).toContain(hidden.note)
+    expect(result.text).not.toContain('endOffset')
+    expect(ctx.shared).toHaveBeenLastCalledWith(hidden)
   })
 
   it('finds text beyond the summary and continues long Markdown within the tool response limit', () => {

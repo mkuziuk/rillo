@@ -1,11 +1,12 @@
 import type { BookLookup, Citation, Mark, NoteLookup, ToolResult } from '../../shared/model'
+import { markSources } from '../../shared/noteSources'
 import { markClip } from '../reader/marks'
 import type { BookPages } from '../reader/viewer'
 import { accessiblePage } from './context'
 
 export function notePage(mark: Mark, bookId: string, port: BookPages, last: number) {
   if (mark.bookId !== bookId || mark.type === 'bookmark' || (!mark.note && !mark.canvas)) return
-  if (mark.citations?.some((location) => port.pageFor(location) > last)) return
+  if (markSources(mark).some((source) => !accessiblePage(source, port, last))) return
   return accessiblePage(mark, port, last)
 }
 
@@ -17,6 +18,7 @@ type NoteAccess = {
   last: number
   images: boolean
   record: (entry: BookLookup) => void
+  shared?: (mark: Mark) => void
 }
 
 // Keep numbers stable across filtered lists, even if a tablet reorders the marks.
@@ -34,6 +36,7 @@ export function consultNotes(tool: NoteLookup, ctx: NoteAccess): ToolResult {
     const end = offset + 24000
     const more = end < clip.text.length ? ' · nextOffset ' + end : ''
     const hint = clip.image && !images ? ' · Image requires an image-capable model' : ''
+    ctx.shared?.(mark)
     ctx.record({
       kind: image ? 'visual' : 'text',
       locations: [{ page, offset: mark.offset }],
@@ -79,6 +82,7 @@ export function consultNotes(tool: NoteLookup, ctx: NoteAccess): ToolResult {
     const index = ids.indexOf(mark.id)
     const number = index < 0 ? ids.push(mark.id) : index + 1
     notes.push({ number, ...summary })
+    ctx.shared?.(mark)
     if (!locations.has(page)) locations.set(page, { page, offset: mark.offset })
   }
   ctx.record({ kind: 'search', query: tool.query, locations: [...locations.values()] })

@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { labeledPage } from '../../shared/pageLabels'
 import type { ReactNode } from 'react'
 import { MarkdownView } from '../components/MarkdownView'
@@ -18,8 +18,10 @@ import {
   Search,
   X,
 } from 'lucide-react'
-import type { BookLookup, Clip, Location, Message } from '../../shared/model'
+import type { BookLookup, Citation, Clip, Location, Message } from '../../shared/model'
 import { isBookClip } from '../../shared/model'
+import { messageSources } from '../../shared/noteSources'
+import { rememberCopy } from '../reader/copied'
 import { QuotePreview, quoteCaption, showReply } from './ReplyQuote'
 import { ChatVisual } from './ChatVisual'
 import { Busy, cx, IconButton, Pop } from '../components/UI'
@@ -339,6 +341,10 @@ export const UserMessage = memo(function UserMessage({
   zoom,
   reuse,
 }: ReferenceActions & { message: Message; reuse: Reuse }) {
+  const copied = useCallback(
+    (text: string) => rememberCopy(message.bookId, text, messageSources(message)),
+    [message],
+  )
   return (
     <article className="chat-question" aria-label="Your question">
       {!!message.clips?.length && (
@@ -348,13 +354,21 @@ export const UserMessage = memo(function UserMessage({
           ))}
         </div>
       )}
-      <MarkdownView text={message.text} />
-      <CopyMessage label="Copy question" text={message.text} />
+      <MarkdownView text={message.text} onCopyText={copied} />
+      <CopyMessage label="Copy question" text={message.text} copied={copied} />
     </article>
   )
 })
 
-function CopyMessage({ label, text }: { label: string; text: string }) {
+function CopyMessage({
+  label,
+  text,
+  copied,
+}: {
+  label: string
+  text: string
+  copied: (text: string) => void
+}) {
   const [done, setDone] = useState(false)
   const { error } = useApp()
   return (
@@ -365,6 +379,7 @@ function CopyMessage({ label, text }: { label: string; text: string }) {
         navigator.clipboard
           .writeText(text)
           .then(() => {
+            copied(text)
             setDone(true)
             window.setTimeout(() => setDone(false), 1600)
           })
@@ -448,6 +463,7 @@ export function BookLookups({
 
 export const Answer = memo(function Answer({
   message,
+  sourcesForReply,
   go,
   changes,
   footer,
@@ -456,6 +472,7 @@ export const Answer = memo(function Answer({
   message: Pick<
     Message,
     | 'id'
+    | 'bookId'
     | 'text'
     | 'visuals'
     | 'citations'
@@ -464,11 +481,16 @@ export const Answer = memo(function Answer({
     | 'lookups'
     | 'referenceSources'
   >
+  sourcesForReply: (id: string) => Citation[]
   go: ReferenceActions['go']
   changes?: ReactNode
   footer?: ReactNode
   progress?: string
 }) {
+  const copied = useCallback(
+    (text: string) => rememberCopy(message.bookId, text, sourcesForReply(message.id)),
+    [message.bookId, message.id, sourcesForReply],
+  )
   return (
     <article
       className={cx('chat-answer', progress && 'stream-answer')}
@@ -483,6 +505,7 @@ export const Answer = memo(function Answer({
         <MarkdownView
           className="chat-markdown"
           text={message.text}
+          onCopyText={copied}
           citations={message.citations}
           go={go}
         />
@@ -516,7 +539,7 @@ export const Answer = memo(function Answer({
       {changes}
       {message.model && (
         <div className="answer-actions">
-          {message.text && <CopyMessage label="Copy answer" text={message.text} />}
+          {message.text && <CopyMessage label="Copy answer" text={message.text} copied={copied} />}
           {message.text && footer}
           {!!message.lookups?.length && <BookLookups lookups={message.lookups} go={go} />}
           <span className="grow" />

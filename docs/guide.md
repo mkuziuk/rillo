@@ -130,6 +130,8 @@ With Full access and **Avoid spoilers** off, you can discuss an earlier reply ev
 
 With Full access, Codex can find and read saved notes in the open book without you attaching them. Try “Check the purple term in my handwritten solution on page 44.” An image-capable model can see the saved canvas when it reads the note. **Avoid spoilers** limits note lookups to visible and earlier pages. Turning off **Search the open book** disables page lookups but still permits note lookups with Full access.
 
+Rillo checks the sources of a note’s text and drawings as well as its page. For example, adding a picture from page 5 to a page 1 note keeps the note out of spoiler-limited lookups until you reach page 5 or remove the picture. For older notes, Rillo uses the source information still available.
+
 To edit a note, attach it or ask Codex to edit one it saved in this chat. Try “Move this note to the selected heading.”
 
 For **Select area**, enable **Search the open book** and choose a model with image support. Codex can find an equation block, figure or diagram and save a clipping with the note. On [page 367 of *Notes on Diffy Qs*](https://www.jirka.org/diffyqs/diffyqs.pdf#page=367), try “Use Select area to pin a Markdown note to both plots in Figure 8.8. Explain why the period increases.” To move the same note, ask “Reattach it to the last two equations on page 366 and keep the Markdown.”

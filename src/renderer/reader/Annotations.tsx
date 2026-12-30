@@ -18,6 +18,9 @@ import {
   ZoomIn,
 } from 'lucide-react'
 import { clamp } from '../../shared/model'
+import { anchorSources } from '../../shared/noteSources'
+import { clipSources } from '../../shared/bookContext'
+import { rememberCopy } from './copied'
 import type { Book, Clip, HighlightColor, Location, Mark, Position } from '../../shared/model'
 import { loadImage } from '../books/media'
 import { cx, IconButton, useCurrent } from '../components/UI'
@@ -109,13 +112,14 @@ export function useMarks(book: Book) {
     }
     void put(bookmark)
   }
-  return { marks, put, remove, create, toggleBookmark, reflect }
+  return { bookId: book.id, marks, put, remove, create, toggleBookmark, reflect }
 }
 export type Annotations = ReturnType<typeof useMarks>
 
-async function copyClip(clip: Clip) {
+async function copyClip(book: string, clip: Clip, mark?: Mark) {
   if (!clip.image) {
     await navigator.clipboard.writeText(clip.text)
+    rememberCopy(book, clip.text, mark ? anchorSources(mark) : clipSources(clip))
     return
   }
   const image = await loadImage(clip.image)
@@ -129,6 +133,7 @@ async function copyClip(clip: Clip) {
     ),
   )
   await navigator.clipboard.write([new ClipboardItem({ 'image/png': data })])
+  rememberCopy(book, canvas, clip.imageSources ?? clipSources(clip))
 }
 
 export function SelectionMenu({
@@ -208,7 +213,7 @@ export function SelectionMenu({
             className="small"
             label="Copy footnote"
             onClick={() =>
-              void copyClip(clip)
+              void copyClip(annotations.bookId, clip)
                 .then(() => alert('Footnote copied'))
                 .catch(error)
             }
@@ -305,7 +310,7 @@ export function SelectionMenu({
         <IconButton
           label={clip.image ? 'Copy image' : 'Copy text'}
           onClick={() => {
-            void copyClip(clip)
+            void copyClip(annotations.bookId, clip, mark)
               .then(() => alert('Copied'))
               .catch(error)
             close()
@@ -411,6 +416,11 @@ export function AreaPicker({
       absolute.left + rect.width / 2,
       absolute.top + rect.height / 2,
     )
+    // A reflowed screenshot can span both columns or several scroll pages.
+    const endOffset =
+      offset === undefined
+        ? undefined
+        : port.locationFor(port.pageAt(absolute.right - 1, absolute.bottom - 1).page + 1).offset
     setBusy(true)
     try {
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
@@ -433,6 +443,7 @@ export function AreaPicker({
             image,
             page,
             offset,
+            endOffset,
             boxes: original?.boxes,
             chapter: position.chapter,
             label: 'Area · p. ' + page,

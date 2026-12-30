@@ -77,6 +77,7 @@ export default function SharedEditor({
       <SharedCanvas
         ref={ref}
         key={session.mark.id}
+        sources={session.writtenAt()}
         image={session.mark.image}
         live={{
           drawing: session.drawing,

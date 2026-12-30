@@ -1251,3 +1251,419 @@ test('Codex creates an editable canvas, updates the same note, uses shared image
     },
   ])
 })
+
+async function selectLastPage(r: ReaderApp) {
+  const sheet = (await r.sheet(5).boundingBox())!
+  await r.button('Select area').click()
+  await r.page.mouse.move(sheet.x + 0.1 * sheet.width, sheet.y + 0.2 * sheet.height)
+  await r.page.mouse.down()
+  await r.page.mouse.move(sheet.x + 0.8 * sheet.width, sheet.y + 0.5 * sheet.height, { steps: 10 })
+  await r.page.mouse.up()
+}
+
+async function preventSpoilers(r: ReaderApp) {
+  await r.button('Book access').click()
+  const toggle = r.page.getByRole('switch', { name: 'Avoid spoilers' })
+  await expect(toggle).not.toBeChecked()
+  await toggle.click()
+  await expect(toggle).toBeChecked()
+  await r.page.keyboard.press('Escape')
+}
+
+async function attachCanvasDetail(r: ReaderApp) {
+  await r.button('Add a reference').click()
+  await r.page.locator('.add-context > button').filter({ hasText: 'Notes & bookmarks' }).click()
+  await r.page.locator('.attach-marks button').first().click()
+  await r.page.locator('.composer .ref-button').click()
+  await r.button('Enlarge reference').click()
+  await r.button('Zoom into image').click()
+  await r.button('Ask about detail').click()
+  await r.button('Remove Canvas · p. 1').click()
+  await expect(r.page.locator('.composer .ref-button')).toHaveText('Detail · p. 1')
+}
+
+async function checkMixedNote(r: ReaderApp, visible: boolean) {
+  await r.ask('Review my handwritten solution')
+  const audit = await r.audit()
+  const sent = audit.findLastIndex((entry) => entry.type === 'question')
+  expect(audit[sent].savedNotes).toHaveLength(visible ? 1 : 0)
+  expect(JSON.parse(audit[sent + 1].text).notes).toHaveLength(visible ? 1 : 0)
+  if (visible) {
+    expect(audit[sent + 2].hasImage).toBe(true)
+    expect(audit[sent + 2].text).toContain('Keep $x^2$.')
+  } else expect(audit).toHaveLength(sent + 2)
+}
+
+test('removing a later solution or cropped picture restores the original mixed note to Codex', async ({
+  reader: r,
+}) => {
+  const book = await startNote(r)
+  await drag(r, 120, 115, 270, 165)
+  await r.button('Edit').click()
+  await r.label('Note').fill('Keep $x^2$.')
+  await r.button('Save').click()
+  await expect(r.button('Read note on page 1')).toBeVisible()
+  const [original] = await r.marks(book.id)
+  const strokes = await art(r, original)
+  await r.button('Ask Codex').click()
+  await r.button('Full access').click()
+  await r.allowSpoilers()
+  await r.button('Add a reference').click()
+  await r.page.locator('.add-context > button').filter({ hasText: 'Notes & bookmarks' }).click()
+  await r.page.locator('.attach-marks button').first().click()
+  await r.ask('Append the last-page solution')
+  const [combined] = await r.marks(book.id)
+  expect(combined.note).toBe(original.note + '\n\n**Solution:** seven days.')
+  expect(combined.canvas).toEqual(original.canvas)
+  // The drawing itself is still just the original page-one ink.
+  await attachCanvasDetail(r)
+  await preventSpoilers(r)
+  await checkMixedNote(r, false)
+  await r.button('Note saved · p. 1').click()
+  await r.button('Edit').click()
+  await r.label('Note').fill(original.note)
+  await r.button('Save').click()
+  await r.restart()
+  await r.open(book.title)
+  await checkMixedNote(r, true)
+
+  await r.allowSpoilers()
+  await r.go(5)
+  await r.attachPageImage()
+  await r.ask('Use the supplied picture')
+  await r.ask('Crop the last-page picture')
+  const [cropped] = await r.marks(book.id)
+  expect(await art(r, cropped)).toMatchObject([strokes[0], { type: 'image', crop: { left: 0.1 } }])
+  await r.go(1)
+  await preventSpoilers(r)
+  await checkMixedNote(r, false)
+  await r.allowSpoilers()
+  // This time the detail contains a page-five picture. Deleting its
+  // original must leave the copied image restricted after renumbering.
+  await attachCanvasDetail(r)
+  await r.ask('Use the supplied picture')
+  const [copied] = await r.marks(book.id)
+  expect((await art(r, copied)).map((item) => item.type)).toEqual(['pen', 'image', 'image'])
+  await r.ask('Delete the last-page picture')
+  await preventSpoilers(r)
+  await checkMixedNote(r, false)
+  await r.allowSpoilers()
+  await r.ask('Delete the last-page picture')
+  await preventSpoilers(r)
+  await checkMixedNote(r, true)
+  const [restored] = await r.marks(book.id)
+  expect(restored).toMatchObject({
+    id: original.id,
+    page: 1,
+    note: original.note,
+    chapter: original.chapter,
+  })
+  expect(await art(r, restored)).toEqual(strokes)
+})
+
+test('a saved answer keeps uncited lookups after restart even when its only link goes to page one', async ({
+  reader: r,
+}) => {
+  await r.pdf()
+  await r.button('Ask Codex').click()
+  await r.button('Full access').click()
+  await r.allowSpoilers()
+  await r.ask('Explain the last page')
+  await r.button('Save answer to Notes').click()
+  await expect(r.label('Note page number')).toHaveValue('1')
+  await r.button('Save').click()
+  await preventSpoilers(r)
+  await r.restart()
+  await r.open('Harbor Almanac')
+  await r.ask('Review my handwritten solution')
+  expect(JSON.parse((await r.audit()).at(-1).text).notes).toEqual([])
+  await r.go(5)
+  await r.ask('Review my handwritten solution')
+  expect(JSON.parse((await r.audit()).at(-1).text).notes).toMatchObject([
+    { page: 1, text: 'Seven days after the start [p. 1].' },
+  ])
+})
+
+test('keeps sources of copied book text and images through editor Undo, Redo and a manual save', async ({
+  reader: r,
+}) => {
+  await r.pdf()
+  const book = (await r.shelf()).books.find((b) => b.title === 'Harbor Almanac')!
+  // Only the synthetic document ever sees these copies. Do not write to the system clipboard.
+  await r.page.evaluate(() => {
+    Object.defineProperties(navigator.clipboard, {
+      writeText: {
+        value: async (text: string) => {
+          document.body.dataset.text = text
+        },
+      },
+      write: {
+        value: async ([item]: ClipboardItem[]) => {
+          const png = await item.getType('image/png')
+          document.body.dataset.image = URL.createObjectURL(png)
+        },
+      },
+    })
+  })
+  await r.go(5)
+  await r
+    .sheet(5)
+    .locator('.textLayer span')
+    .filter({ hasText: 'seventh day' })
+    .first()
+    .click({ button: 'right' })
+  await r.button('Copy text').click()
+  await r.go(1)
+  await r.button('Table of contents').click()
+  await r.button('Notes').click()
+  await r.button('Add page note').click()
+  const note = r.label('Note')
+  await r.page.keyboard.insertText('Keep this.')
+  await note.press('Enter')
+  await note.evaluate((el) => {
+    const data = new DataTransfer()
+    data.setData('text/plain', document.body.dataset.text!)
+    el.dispatchEvent(
+      new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }),
+    )
+  })
+  await expect(note).toContainText('seventh day')
+  await note.press('ControlOrMeta+z')
+  await expect(note).not.toContainText('seventh day')
+  await note.press('ControlOrMeta+Shift+z')
+  await expect(note).toContainText('seventh day')
+  await note.press('End')
+  await note.press('Shift+Home')
+  await note.evaluate((el) => {
+    const first = el.querySelector('.cm-line')!.getBoundingClientRect()
+    const options = {
+      bubbles: true,
+      cancelable: true,
+      dataTransfer: new DataTransfer(),
+      clientX: first.left + 1,
+      clientY: first.top + 6,
+    }
+    el.dispatchEvent(new DragEvent('dragstart', options))
+    el.dispatchEvent(new DragEvent('drop', options))
+  })
+  await expect(note).toHaveText(/seventh day\.Keep this\./)
+  await r.button('Save').click()
+  await expect(r.button('Read note on page 1')).toBeVisible()
+  expect((await r.marks(book.id))[0].textSources?.map((row) => row.sources)).toEqual([
+    [{ page: 5 }],
+    [{ page: 1 }],
+  ])
+  await r.button('Close navigation').click()
+  await r.go(5)
+  await selectLastPage(r)
+  await r.button('Copy image').click()
+  await r.go(1)
+  await r.button('Table of contents').click()
+  await r.button('Read note on page 1').click()
+  await r.button('Edit').click()
+  await note.fill('Keep this.')
+  await r.button('Canvas').click()
+  await board(r).evaluate(async (el) => {
+    const data = new DataTransfer()
+    const png = await (await fetch(document.body.dataset.image!)).blob()
+    data.items.add(new File([png], 'pasted.png', { type: 'image/png' }))
+    el.dispatchEvent(
+      new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }),
+    )
+  })
+  await expect(r.button('Select and move')).toHaveAttribute('aria-pressed', 'true')
+  await r.button('Save').click()
+  await expect(board(r)).toHaveCount(0)
+  const [saved] = await r.marks(book.id)
+  expect(saved.textSources?.flatMap((run) => run.sources)).toEqual([{ page: 1 }])
+  expect(saved.canvas?.origins).toEqual([{ sources: [{ page: 5 }] }])
+  await r.button('Ask Codex').click()
+  await r.button('Full access').click()
+  await r.ask('Review my handwritten solution')
+  expect(JSON.parse((await r.audit()).at(-1).text).notes).toEqual([])
+})
+
+test('checks the end of a captured page when the note stays on page one after reflow', async ({
+  reader: r,
+}) => {
+  const title = 'Field methods'
+  const path = await r.newDocument(
+    Array.from(
+      { length: 240 },
+      (_, i) =>
+        'Station ' +
+        i +
+        '. Measure both distances from the marker and record the time of each observation.',
+    ).join('\n\n'),
+    title + '.txt',
+  )
+  await r.import(path)
+  await r.open(title)
+  const book = (await r.shelf()).books.find((b) => b.title === title)!
+  await r.button('Select area').click()
+  await r.page.mouse.move(350, 240)
+  await r.page.mouse.down()
+  await r.page.mouse.move(720, 680, { steps: 10 })
+  await r.page.mouse.up()
+  await r.button('Add note').click()
+  await r.label('Note').fill('About these measurements')
+  await r.button('Save').click()
+  await expect.poll(() => r.marks(book.id)).toHaveLength(1)
+  const [saved] = await r.marks(book.id)
+  expect(saved.page).toBe(1)
+  expect(saved.endOffset).toBeGreaterThan(saved.offset!)
+  await r.size(900, 600)
+  await r.button('Ask Codex').click()
+  await r.button('Full access').click()
+  await r.ask('Review my handwritten solution')
+  expect(JSON.parse((await r.audit()).at(-1).text).notes).toEqual([])
+  await r.go(10)
+  await r.ask('Review my handwritten solution')
+  expect(JSON.parse((await r.audit()).at(-1).text).notes).toMatchObject([
+    { page: 1, text: saved.note },
+  ])
+})
+
+test('moving an annotated clipping onto page one keeps the source of the editable drawing', async ({
+  reader: r,
+}) => {
+  await r.pdf()
+  const book = (await r.shelf()).books.find((b) => b.title === 'Harbor Almanac')!
+  await r.go(5)
+  await selectLastPage(r)
+  await r.button('Add note').click()
+  await r.button('Canvas').click()
+  await r.button('Draw on clipping').click()
+  await expect(r.button('Select and move')).toHaveAttribute('aria-pressed', 'true')
+  await r.button('Pen').click()
+  await drag(r, 200, 200, 350, 240)
+  await r.button('Save').click()
+  await expect(board(r)).toHaveCount(0)
+  const [original] = await r.marks(book.id)
+  const drawing = await art(r, original)
+  expect(drawing.map((item) => item.type)).toEqual(['image', 'pen'])
+  await r.go(1)
+  await r.button('Ask Codex').click()
+  await r.button('Full access').click()
+  await r.allowSpoilers()
+  await r
+    .sheet(1)
+    .locator('.textLayer span')
+    .filter({ hasText: 'windless' })
+    .first()
+    .click({ button: 'right' })
+  await r.page.locator('.selection-menu .ask-selection').click()
+  await r.button('Add a reference').click()
+  await r.page.locator('.add-context > button').filter({ hasText: 'Notes & bookmarks' }).click()
+  await r.page.locator('.attach-marks button').first().click()
+  await r.ask('Move it to my selection')
+  await preventSpoilers(r)
+  await r.restart()
+  await r.open(book.title)
+  const [moved] = await r.marks(book.id)
+  expect(moved).toMatchObject({
+    id: original.id,
+    page: 1,
+    quote: expect.stringContaining('windless'),
+  })
+  expect(moved.image).toBeUndefined()
+  expect(await art(r, moved)).toEqual(drawing)
+  await checkMixedNote(r, false)
+  await r.go(5)
+  await r.ask('Review my handwritten solution')
+  expect((await r.audit()).at(-1)).toMatchObject({
+    hasImage: true,
+    text: expect.stringContaining('windless'),
+  })
+})
+
+test('keeps new ink and typing separate when a page-one note is edited while reading page five', async ({
+  reader: r,
+}) => {
+  const book = await startNote(r)
+  await drag(r, 100, 140, 220, 180)
+  await r.button('Edit').click()
+  await r.label('Note').fill('Keep.')
+  await r.button('Save').click()
+  await r.button('Close navigation').click()
+  await r.go(5)
+  await r.button('Table of contents').click()
+  await r.button('Read note on page 1').click()
+  await r.button('Edit').click()
+  await r.label('Note').press('End')
+  await r.page.keyboard.insertText(' Later.')
+  await r.button('Canvas').click()
+  await r.button('Pen').click()
+  await drag(r, 325, 140, 445, 180)
+  await r.button('Save').click()
+  await expect(board(r)).toHaveCount(0)
+  const [mixed] = await r.marks(book.id)
+  expect(mixed.note).toBe('Keep. Later.')
+  expect(mixed.textSources?.map((row) => row.sources[0].page)).toEqual([1, 5])
+  expect(mixed.canvas?.origins).toEqual([
+    { items: [0], sources: [{ page: 1 }] },
+    { items: [1], sources: [{ page: 5 }] },
+  ])
+  await r.button('Close navigation').click()
+  await r.go(1)
+  await r.button('Ask Codex').click()
+  await r.button('Full access').click()
+  await r.ask('Review my handwritten solution')
+  expect(JSON.parse((await r.audit()).at(-1).text).notes).toEqual([])
+})
+
+test('removing the later words of an existing canvas label restores its earlier text', async ({
+  reader: r,
+}) => {
+  const book = await startNote(r)
+  await r.button('Text box').click()
+  await board(r).click({ position: { x: 330, y: 205 } })
+  const label = () => r.label('Canvas text')
+  const save = async (value: string) => {
+    await label().fill(value)
+    await label().press('Enter')
+    await r.button('Save').click()
+    await expect(board(r)).toHaveCount(0)
+  }
+  await save('Trip')
+  const [original] = await r.marks(book.id)
+  const open = async () => {
+    await r.button('Table of contents').click()
+    await r.button('Read note on page 1').click()
+    await r.button('Edit canvas').click()
+    await board(r).press('0')
+    const { width, height } = (await board(r).boundingBox())!
+    await board(r).click({ position: { x: width / 2, y: height / 2 + 8 } })
+    await board(r).press('Enter')
+  }
+  await r.button('Close navigation').click()
+  await r.go(5)
+  await open()
+  await expect(label()).toHaveValue('Trip')
+  await save('Trip lasted seven days')
+  await r.button('Close navigation').click()
+  await r.go(1)
+  await r.restart()
+  await r.open(book.title)
+  await r.button('Ask Codex').click()
+  await r.button('Full access').click()
+  await r.ask('Review my handwritten solution')
+  expect(JSON.parse((await r.audit()).at(-1).text).notes).toEqual([])
+  await r.button('Close chat').click()
+  await open()
+  await expect(label()).toHaveValue('Trip lasted seven days')
+  await save('Trip')
+  const [restored] = await r.marks(book.id)
+  expect(restored).toMatchObject({
+    id: original.id,
+    page: 1,
+    canvas: { origins: original.canvas!.origins, label: 'Trip' },
+  })
+  await r.button('Ask Codex').click()
+  await r.ask('Review my handwritten solution')
+  expect((await r.audit()).at(-1)).toMatchObject({
+    success: true,
+    hasImage: true,
+    text: expect.stringContaining('Trip'),
+  })
+})
