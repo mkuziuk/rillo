@@ -84,10 +84,11 @@
   height: var(--h);
   left: clamp(16px, var(--figure-x) - var(--w) / 2, 100% - var(--w) - 16px);
   top: clamp(72px, var(--figure-y) - var(--h) / 2, 100% - var(--h) - 63px);
-  background: var(--surface);
+  /* Transparent figures use the canvas ink, even when the sidebar is light. */
+  background: var(--paper);
   border-radius: 9px;
   box-shadow:
-    0 0 0 5px var(--surface),
+    0 0 0 5px var(--paper),
     0 0 0 6px var(--accent),
     var(--shadow);
 }

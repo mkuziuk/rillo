@@ -13,6 +13,33 @@ function drawing(r: ReaderApp, mark: Mark) {
   return r.page.evaluate((m) => window.rillo.getCanvas(m.bookId, m.id, m.canvas!.key), mark)
 }
 
+test('keeps a transparent visual legible when the canvas and chat have different themes', async ({
+  reader: r,
+}) => {
+  await openChat(r)
+  await r.size(1024, 720)
+  await r.ask('Make the square interactive')
+  const chat = r.page.frameLocator('.chat-visual iframe')
+  await chat.getByRole('slider').press('ArrowRight')
+  await r.button('Reading settings').click()
+  await r.button('Night').click()
+  await expect(chat.locator('html')).toHaveCSS('color-scheme', 'dark')
+  await r.page.getByRole('switch', { name: 'Match book' }).click()
+  await r.page.keyboard.press('Escape')
+  await expect(chat.locator('html')).toHaveCSS('color-scheme', 'light')
+  await r.button('Navigation').click()
+  await r.button('Codex').click()
+  await expect(chat.locator('output')).toHaveText('16')
+  await r.button('Add to canvas').click()
+  await r.button('Interact').click()
+  const live = r.page.frameLocator('.canvas-live iframe')
+  await expect(live.locator('html')).toHaveCSS('color-scheme', 'dark')
+  const paper = await r.page
+    .locator('.canvas-workspace')
+    .evaluate((el) => getComputedStyle(el).backgroundColor)
+  await expect(r.page.locator('.canvas-live')).toHaveCSS('background-color', paper)
+})
+
 test('keeps an independent interactive copy with the drawing after the chat is deleted', async ({
   reader: r,
 }) => {
