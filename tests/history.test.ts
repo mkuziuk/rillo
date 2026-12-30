@@ -108,6 +108,23 @@ describe('reusing book context across turns', () => {
     expect(accessiblePage({ page: 8, offset: 135, endOffset: 200 }, flow, 2)).toBe(2)
   })
 
+  it('does not trust the same page number in a different edition after Undo', () => {
+    const changed = [
+      { ...question, sourceEditId: 'edited', clips: [{ ...page, page: 1 }] },
+      { ...answer, sourceEditId: 'edited', sources: [{ page: 1 }] },
+    ]
+    expect(priorTurns(changed, fixed, 1, { currentEdit: 'edited' }).history).toHaveLength(2)
+    const restored = priorTurns(changed, fixed, 1)
+    expect(restored.history).toEqual([])
+    expect(withinLimit(restored.resolveClip(quote), fixed, 1)).toBe(false)
+    const full = priorTurns(changed, fixed, 2, { allowUnavailable: true })
+    expect(full.history[0].text).toContain('Later text')
+    expect(full.history[1].text).toBe(answer.text)
+    expect(
+      priorTurns([{ ...answer, id: 'later', sources: full.sources }], fixed, 1).history,
+    ).toEqual([])
+  })
+
   it('keeps a copied question and the reply it influenced out of narrower history', () => {
     const copied = { ...question, sources: [{ page: 1, offset: 75, endOffset: 150 }] }
     const turns = [copied, { ...answer, sources: [] }]

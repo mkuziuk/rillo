@@ -40,6 +40,7 @@ import { priorTurns, replySources } from './history'
 
 type ActiveTurn = {
   id: string
+  sourceEditId?: string
   chatId: string
   model: string
   images: boolean
@@ -108,6 +109,7 @@ function replyMessage(
     visuals: turn.visuals,
     time: Date.now(),
     model: turn.model,
+    sourceEditId: turn.sourceEditId,
     revisionId: turn.revisionId,
     bookEditId: turn.bookEditId,
     noteIds: turn.noteIds,
@@ -163,12 +165,12 @@ export function useChat(
       const turn = active.current
       if (turn?.id === id) return turnSources(turn)
       return (
-        replySources(messages, port.bookEnd, writing.current.marks).replies.get(id) ?? [
-          port.bookEnd,
-        ]
+        replySources(messages, port.bookEnd, writing.current.marks, reading.editId).replies.get(
+          id,
+        ) ?? [port.bookEnd]
       )
     },
-    [messages, port, writing],
+    [messages, port, reading.editId, writing],
   )
   const updating = useUpdates().state?.codex.phase === 'installing'
   const connected = !updating && !!(service?.connected && selection)
@@ -573,6 +575,7 @@ export function useChat(
     const pages = port.snapshot(controller.signal, limit)
     const turn: ActiveTurn = {
       id: crypto.randomUUID(),
+      sourceEditId: reading.editId,
       chatId: next.id,
       controller,
       model: model.name,
@@ -707,6 +710,7 @@ export function useChat(
         role: 'user',
         text: question,
         readAt,
+        sourceEditId: turn.sourceEditId,
         sources: questionSources,
         clips,
         bookId,

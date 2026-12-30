@@ -6,8 +6,26 @@ import { accessiblePage, withinLimit } from './context'
 
 type HistoryAccess = { currentEdit?: string; allowUnavailable?: boolean; marks?: Mark[] }
 
+// A page number can survive Undo even when its contents moved to a later
+// page. Don't trust the old coordinates to describe a prefix of this edition.
+function editionBounds(message: Message, currentEdit?: string): Citation[] {
+  return message.sourceEditId === currentEdit ? [] : [{ page: 1, wholeBook: true }]
+}
+
+function questionSources(message: Message, currentEdit?: string) {
+  const sources = editionBounds(message, currentEdit)
+  if (message.readAt) sources.push(message.readAt)
+  if (message.sources) sources.push(...message.sources)
+  return sources
+}
+
 /** A saved answer and a quoted reply must inherit the same book ranges. */
-export function replySources(messages: Message[], bookEnd: Location, marks?: Mark[]) {
+export function replySources(
+  messages: Message[],
+  bookEnd: Location,
+  marks?: Mark[],
+  currentEdit?: string,
+) {
   const replies = new Map<string, Citation[]>()
   // A saved quote may be the only remaining record of the book's length
   // when a legacy answer was shared. Apply it to the original reply too.
@@ -41,7 +59,7 @@ export function replySources(messages: Message[], bookEnd: Location, marks?: Mar
   for (const message of messages) {
     if (message.role === 'user') {
       const clips = message.clips?.map(resolveClip) ?? []
-      const sources = [...(message.sources ?? []), ...(message.readAt ? [message.readAt] : [])]
+      const sources = questionSources(message, currentEdit)
       question = [...sources, ...clips.flatMap(clipSources)]
       // The next prompt could include this question even if its answer
       // was interrupted or never arrived.
@@ -50,6 +68,7 @@ export function replySources(messages: Message[], bookEnd: Location, marks?: Mar
     }
     const sources = sourceLimits([
       ...question,
+      ...editionBounds(message, currentEdit),
       ...(replies.get(message.id) ?? []),
       ...(message.sources ?? legacy),
       ...(message.citations ?? []),
@@ -68,11 +87,11 @@ export function priorTurns(
   { currentEdit, allowUnavailable, marks }: HistoryAccess = {},
 ) {
   const entries: { turn: Ask['history'][number]; sources: Citation[] }[] = []
-  const { replies, resolveClip } = replySources(messages, port.bookEnd, marks)
+  const { replies, resolveClip } = replySources(messages, port.bookEnd, marks, currentEdit)
   for (const message of messages.slice(-20)) {
     if (message.interrupted) continue
     if (message.role === 'user') {
-      const sources = [...(message.sources ?? []), ...(message.readAt ? [message.readAt] : [])]
+      const sources = questionSources(message, currentEdit)
       if (!allowUnavailable && sources.some((loc) => !accessiblePage(loc, port, last))) continue
       const clips = message.clips?.map(resolveClip) ?? []
       const refs = []

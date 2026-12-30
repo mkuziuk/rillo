@@ -377,6 +377,8 @@ export type Message = {
   visuals?: ChatVisual[]
   clips?: Clip[]
   readAt?: Location
+  /** Edition used to read the question's context, before any edit made in the reply. */
+  sourceEditId?: string
   /** Ranges behind a pasted question or a reply, including uncited context. */
   sources?: Citation[]
   citations?: Citation[]
