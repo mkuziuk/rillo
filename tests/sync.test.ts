@@ -61,6 +61,8 @@ afterEach(async () => {
 })
 
 describe('encrypted library handoff', () => {
+  // Four sync passes across two fresh libraries can exceed five seconds
+  // on a hosted Windows disk, even with a single book.
   it('keeps app scale, book access and drawing preferences on their own computer during sync', async () => {
     const a = device('A'),
       b = device('B')
@@ -94,7 +96,7 @@ describe('encrypted library handoff', () => {
     expect(a.db.library.settings.tabletWriting).toBe(true)
     expect(a.db.library.settings).toMatchObject(sizes)
     expect(await remote.list('changes')).toHaveLength(2)
-  })
+  }, 15000)
 
   // Closing the source, moving it offline and restoring all attachments can
   // exceed five seconds on the hosted Windows Arm disk.
@@ -449,6 +451,7 @@ describe('encrypted library handoff', () => {
     }
   }, 15000)
 
+  // This conflict takes seven disk-backed sync passes to resolve.
   it('keeps a reader’s edit to a conflict copy when its original branch advances', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     const a = device('A'),
@@ -477,7 +480,7 @@ describe('encrypted library handoff', () => {
           .sort(),
       ).toEqual(['A', 'B', 'Edited copy'])
     }
-  })
+  }, 15000)
 
   it('keeps the previous page as a bookmark and a concurrently edited book after deletion', async () => {
     const a = device('A'),

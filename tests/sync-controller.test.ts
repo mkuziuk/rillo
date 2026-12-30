@@ -583,6 +583,14 @@ describe('device setup', () => {
     a.controller.close()
     const b = start(db, keyring)
     await b.controller.start()
+    // The timer is simulated, but the scheduled sync still writes real
+    // files. Await that action without advancing the clock or starting another.
+    const action = vi.spyOn(b.controller, 'action')
+    const finishScheduledSync = async () => {
+      expect(action).toHaveBeenLastCalledWith({ type: 'now' })
+      await action.mock.results.at(-1)!.value
+      expect(b.controller.status().phase).toBe('ready')
+    }
     const syncing = () => b.events.filter((event) => event.phase === 'syncing').length
     await add(db)
     b.controller.changed()
@@ -594,7 +602,7 @@ describe('device setup', () => {
     await vi.advanceTimersByTimeAsync(899999)
     expect(syncing()).toBe(0)
     await vi.advanceTimersByTimeAsync(1)
-    await vi.waitFor(() => expect(b.controller.status().phase).toBe('ready'))
+    await finishScheduledSync()
     expect(syncing()).toBeGreaterThan(0)
     expect(await readdir(join(cloud, 'Rillo', 'changes'))).toHaveLength(1)
     await b.controller.action({ type: 'interval', value: 'auto' })
@@ -608,7 +616,7 @@ describe('device setup', () => {
     expect(syncing()).toBe(0)
     await vi.advanceTimersByTimeAsync(1)
     expect(syncing()).toBeGreaterThan(0)
-    await vi.waitFor(() => expect(b.controller.status().phase).toBe('ready'))
+    await finishScheduledSync()
     await b.controller.action({ type: 'interval', value: 'manual' })
     b.events.length = 0
     b.controller.changed(true)
@@ -616,7 +624,7 @@ describe('device setup', () => {
     await vi.advanceTimersByTimeAsync(3600000)
     expect(syncing()).toBe(0)
     expect(b.controller.status()).toMatchObject({ phase: 'ready', interval: 'manual' })
-  })
+  }, 15000)
 
   it('limits the final automatic upload on quit when a provider stops responding', async () => {
     const db = database('a')
