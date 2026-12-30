@@ -196,44 +196,23 @@ test('asks which note to edit, then updates only the chosen Markdown note from a
   const before = await r.marks(book.id)
   expect(before).toHaveLength(2)
   await r.ask('Recolor my note')
-  expect((await r.audit()).findLast((e) => e.type === 'question').savedNotes).toHaveLength(1)
-  expect((await r.audit()).at(-1)).toMatchObject({
-    success: false,
-    text: expect.stringContaining('Several notes'),
-  })
+  expect((await r.audit()).at(-1).success).toBe(false)
   expect(await r.marks(book.id)).toEqual(before)
   await r.button('New chat').click()
   await r.ask('Add both solutions to my note')
   const audit = await r.audit()
   expect(audit.at(-5).asksWhichNote).toBe(true)
   expect(audit.at(-4).savedNotes).toEqual([])
-  expect(JSON.parse(audit.at(-3).text).notes).toHaveLength(2)
-  expect(audit.at(-2).success).toBe(true)
-  expect(audit.at(-1)).toMatchObject({
-    success: false,
-    text: expect.stringContaining('Several notes'),
-  })
+  expect(audit.at(-1).success).toBe(false)
   await expect(r.page.locator('.chat-answer').last()).toContainText('Which note should I edit?')
   expect(await r.marks(book.id)).toEqual(before)
-  // Use a later page as the source for the correction. Moving back to page 1
-  // must not send the correction as automatic context for another question.
-  await r.go(2)
-  await r.attachPageImage()
-  await r.ask('Correct the note at the start')
-  const expected = before.map((m) =>
-    m.note === 'At the start'
-      ? {
-          ...m,
-          note: 'At the start of **spring**',
-          textSource: { endPage: 2, prefixes: [{ length: m.note.length }] },
-        }
-      : m,
+  await r.restart()
+  await r.open(book.title)
+  await r.ask('@note2')
+  const expected = before.map((m, i) =>
+    i === 1 ? { ...m, note: m.note + '\n\n1. $x=2$\n2. $y=3$' } : m,
   )
   expect(await r.marks(book.id)).toEqual(expected)
-  await r.go(1)
-  await r.ask('Math sample')
-  const question = (await r.audit()).findLast((e) => e.type === 'question')
-  expect(question.savedNotes).toEqual([])
   await r.button('Full access').click()
   await r.ask('Recolor my note')
   expect((await r.audit()).at(-1)).toMatchObject({ success: false })
@@ -241,7 +220,7 @@ test('asks which note to edit, then updates only the chosen Markdown note from a
   await r.open(book.title)
   expect(await r.marks(book.id)).toEqual(expected)
   await r.button('Note saved · p. 1').click()
-  await expect(r.page.locator('.note-reading strong')).toHaveText('spring')
+  await expect(r.page.locator('.note-reading .katex')).toHaveCount(2)
 })
 
 test('locates real PDF text on visible and unmounted pages, then highlights a selection', async ({

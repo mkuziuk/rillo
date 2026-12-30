@@ -275,17 +275,15 @@ export function* findInText(text: string, query: string) {
   for (const item of folded.value.matchAll(pattern)) {
     const start = folded.offset(item.index!),
       end = folded.offset(item.index! + item[0].length, true)
-    const endOffset = Math.min(end + 88, text.length)
     yield {
       span: { start, end },
-      endOffset,
       before: text
         .slice(Math.max(start - 58, 0), start)
         .replace(/[\s\ufffc]+/g, ' ')
         .trimStart(),
       match: text.slice(start, end),
       after: text
-        .slice(end, endOffset)
+        .slice(end, end + 88)
         .replace(/[\s\ufffc]+/g, ' ')
         .trimEnd(),
     } satisfies Omit<Hit, 'page' | 'offset'>

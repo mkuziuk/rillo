@@ -1,7 +1,7 @@
 import {
   checkCanvas,
   cropPicture,
-  describeCanvas as canvasDetails,
+  isSegment,
   maxImageLength,
   maxImages,
   rasterImage,
@@ -12,15 +12,7 @@ import {
   type Point,
 } from '../../shared/canvas'
 import { scaleRange, transformItems } from '../../shared/canvasTransform'
-import {
-  answerDrawingSource,
-  isBookClip,
-  pictureSource,
-  sourceEnd,
-  type Clip,
-  type Mark,
-  type SourceEnd,
-} from '../../shared/model'
+import type { Mark } from '../../shared/model'
 import { loadImage } from '../books/media'
 import { boxFor, extent, moveBy, rounded } from './geometry'
 import { darkPaper, paint, type Pictures } from './paint'
@@ -30,11 +22,7 @@ export async function readCanvas(mark: Mark) {
   const items =
     mark.canvas.items ?? (await window.rillo.getCanvas(mark.bookId, mark.id, mark.canvas.key))
   checkCanvas(items)
-  // Carry the answer's sources with the original objects through editing and
-  // Undo. A drawing that replaces all of them has only its own sources.
-  const source = answerDrawingSource(mark)
-  if (!source || (!source.endOffset && (source.endPage ?? 0) <= 1)) return items
-  return items.map((item) => ({ ...item, source: sourceEnd([source, item.source ?? {}]) }))
+  return items
 }
 
 export async function picturesFor(items: CanvasItem[], cache: Pictures = new Map()) {
@@ -92,13 +80,11 @@ function artworkUrl(canvas: HTMLCanvasElement, quality: number) {
 }
 
 export async function pictureFrom(
-  input: File | Clip | Mark,
+  source: File | string,
   point: Point,
   width?: number,
 ): Promise<Picture> {
   const error = 'Choose a PNG, JPEG, GIF, AVIF or WebP image up to 24 MB.'
-  const source = input instanceof File ? input : input.image
-  if (!source) throw new Error('Attach the image to the question first.')
   if (typeof source === 'string') {
     if (!/^(data:image\/(?:jpeg|png|webp);base64,|rillo:\/\/app\/media\/)/.test(source))
       throw new Error('Attach a screenshot or image to use it on the canvas.')
@@ -128,9 +114,6 @@ export async function pictureFrom(
   const displayHeight = displayWidth / aspect
   return {
     type: 'image',
-    // An empty range identifies an imported file. Older pictures lack this field.
-    source:
-      input instanceof File || ('kind' in input && !isBookClip(input)) ? {} : pictureSource(input),
     src,
     width: rounded(displayWidth),
     height: rounded(displayHeight),
@@ -173,21 +156,46 @@ export async function canvasNote(
     for (const [source, image] of pictures) cache.set(source, image)
   }
   const preview = previewOf(items, pictures)
-  const { label, description } = describeCanvas(items)
-  // Recompute after removal or Undo so limits follow only items still in the drawing.
-  const sources = items.flatMap((item) => (item.source ? [item.source] : []))
+  const { labels, description } = describeCanvas(items)
   return {
     key: crypto.randomUUID(),
-    ...(sources.length && { source: sourceEnd(sources) }),
     items,
     preview,
-    label: label.slice(0, 2000) || (pictures.size ? 'Image' : 'Drawing'),
+    label: labels.join(' · ').slice(0, 2000) || (pictures.size ? 'Image' : 'Drawing'),
     description: description.slice(0, 12000),
   }
 }
 
 export function describeCanvas(items: CanvasItem[]) {
-  return canvasDetails(items, boxFor)
+  const labels: string[] = []
+  const parts: string[] = []
+  for (const [i, item] of items.entries()) {
+    const { x, y, width, height } = boxFor(item)
+    const box = [x, y, width, height].map(Math.round).join(',')
+    const title =
+      item.type === 'text'
+        ? item.text
+        : item.type === 'plot'
+          ? 'y = ' + item.expression.replace(/^\s*y\s*=\s*/i, '')
+          : ''
+    if (title) labels.push(title)
+    parts.push(
+      '#' +
+        (i + 1) +
+        ' ' +
+        item.type +
+        ' [' +
+        box +
+        ']' +
+        ('color' in item ? ' ' + item.color : '') +
+        ('size' in item ? ' size ' + item.size : '') +
+        (isSegment(item) ? ' points [' + item.points.join(',') + ']' : '') +
+        (item.type === 'image' && item.crop ? ' crop ' + JSON.stringify(item.crop) : '') +
+        (title ? ' ' + title : '') +
+        (item.type === 'plot' ? ' for x in [' + item.from + ',' + item.to + ']' : ''),
+    )
+  }
+  return { labels, parts, description: 'Canvas items [x,y,width,height]\n' + parts.join('\n') }
 }
 
 /** All targets refer to the layout as it was sent, so a deletion never shifts
@@ -195,12 +203,9 @@ export function describeCanvas(items: CanvasItem[]) {
 export async function applyCanvas(
   edits: CanvasEdit[],
   initial: CanvasItem[],
-  clips: Clip[],
-  added?: SourceEnd,
-  previous?: Mark,
+  images: (string | undefined)[],
 ) {
   const next = new Map<number, CanvasItem | undefined>(initial.map((item, i) => [i, item]))
-  const backgrounds: CanvasItem[] = []
   for (const edit of edits) {
     const { item, ...change } = edit
     const index = item !== undefined ? item - 1 : next.size
@@ -231,14 +236,11 @@ export async function applyCanvas(
       if (original?.type !== 'image') throw new Error('Choose an existing image to crop.')
       next.set(index, cropPicture(original, change.crop))
     } else if (change.type === 'image') {
-      const source = change.reference === 0 ? previous : clips[change.reference - 1]
-      if (!source?.image) throw new Error('Choose a note with a clipping or an attached image.')
+      const source = images[change.reference - 1]
+      if (!source) throw new Error('Attach the image to the question first.')
       const picture = await pictureFrom(source, change, change.width)
-      const image = change.crop ? cropPicture(picture, change.crop) : picture
-      // Put a new copy of the clipping behind the ink without renumbering targets.
-      if (change.reference === 0 && item === undefined) backgrounds.push(image)
-      else next.set(index, image)
-    } else next.set(index, added ? { ...change, source: added } : change)
+      next.set(index, change.crop ? cropPicture(picture, change.crop) : picture)
+    } else next.set(index, change)
   }
-  return canvasNote([...backgrounds, ...next.values()].filter((item): item is CanvasItem => !!item))
+  return canvasNote([...next.values()].filter((item): item is CanvasItem => !!item))
 }

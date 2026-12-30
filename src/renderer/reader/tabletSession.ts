@@ -8,7 +8,6 @@ import {
   type CanvasChoice,
   type CanvasList,
   type DrawingEdit,
-  type NoteSnapshot,
   type Scene,
   type TabletHandoff,
 } from '../../shared/tablet'
@@ -60,7 +59,7 @@ export async function prepareTablet(target: TabletHandoff) {
   if (mark.image && !target.original?.revision) {
     const { pictureFrom, canvasNote } = await import('../canvas/document')
     const { center } = await import('../canvas/geometry')
-    const clipping = await pictureFrom(mark, center)
+    const clipping = await pictureFrom(mark.image, center)
     const items = [clipping]
     // Keep a saved clipping as an image until it gains ink, even if its
     // private text was edited just before sharing.
@@ -320,19 +319,11 @@ export class SharedNote {
   // Keep the tablet's viewport and undo history when only the private
   // text changes. A move, a replacement drawing or removing the last
   // bit of text changes the shared page or its blank-canvas rules.
-  async revise(
-    mark: Mark,
-    revision: string | null,
-    original?: NoteSnapshot | Mark,
-    call?: NoteCall,
-  ) {
+  async revise(mark: Mark, revision: string | null, original?: Mark, call?: NoteCall) {
     await this.transition(async () => {
       // The tablet may have picked an open editor's note in the meantime.
       // New ink is independent of private text, color and placement.
-      // Private editor handoffs keep the clipping on the draft. A Codex move
-      // supplies the full original because its new clipping may differ.
-      const before = original && !('quote' in original) ? { ...mark, ...original } : original
-      if (before && !sameNote(this.mark, before))
+      if (original && !sameNote(this.mark, original))
         throw new Error('This note changed. Reopen it before saving.')
       const textOnly =
         !!original &&
@@ -348,14 +339,14 @@ export class SharedNote {
         this.mark.offset === mark.offset &&
         (mark.offset !== undefined || this.mark.page === mark.page)
       ) {
-        const { id, note, color, textSource } = mark
+        const { id, note, color } = mark
         // Drain an erasure before checking the identifying ink. Replacing
         // the page for a private text edit would also reset drawing Undo.
         if (call?.canvasKey) await window.rillo.pauseTablet(this.id, true)
         try {
           this.mark = await window.rillo.changeTablet(
             this.id,
-            { type: 'text', id, note, color, textSource },
+            { type: 'text', id, note, color },
             call,
           )
           this.drafts.delete(id)
@@ -366,18 +357,8 @@ export class SharedNote {
         return
       }
       const page = this.book().pageFor(mark)
-      const next = await window.rillo.changeTablet(
-        this.id,
-        {
-          type: 'revise',
-          mark,
-          revision,
-          page,
-          pdf: this.pdf,
-          textOnly,
-        },
-        call,
-      )
+      const change = { type: 'revise' as const, mark, revision, page, pdf: this.pdf, textOnly }
+      const next = await window.rillo.changeTablet(this.id, change, call)
       const items = next.canvas ? (mark.canvas?.items ?? this.drawing.items) : []
       this.mark = next
       this.page = page
@@ -387,7 +368,7 @@ export class SharedNote {
     })
   }
 
-  async clip(source: Mark) {
+  async clip(source: string) {
     await this.transition(async () => {
       const { pictureFrom } = await import('../canvas/document')
       const { center, extent, rounded } = await import('../canvas/geometry')

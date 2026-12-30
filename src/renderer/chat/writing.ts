@@ -1,11 +1,9 @@
-import type { Book, Clip, Mark, Message, NoteCall, WritingTool } from '../../shared/model'
-import { isBookClip, replySource } from '../../shared/model'
-import { sameClipping } from '../../shared/tablet'
-import { editedTextSource, markClip, markFromClip } from '../reader/marks'
+import type { Book, Clip, Mark, NoteCall, WritingTool } from '../../shared/model'
+import { isBookClip } from '../../shared/model'
+import { markFromClip } from '../reader/marks'
 import { chapterAt, type ReadingState } from '../reader/viewer'
 import type { AppState } from '../state'
-import { accessiblePage } from './context'
-import { noteForUpdate, noteText, type NoteAccess } from './notes'
+import { noteCall, noteForUpdate, noteText, type NoteAccess } from './notes'
 
 export type PutNote = (
   mark: Mark,
@@ -22,7 +20,7 @@ export async function saveNote(
   access: NoteAccess,
   chapters: ReadingState['chapters'],
   put: PutNote,
-  turn: Pick<Message, 'contextSource' | 'lookups'> & { clips: Clip[] },
+  callId: string,
   signal: AbortSignal,
 ) {
   const {
@@ -30,8 +28,7 @@ export async function saveNote(
     library: { settings },
   } = app
   if (!opened || opened.id !== access.bookId) throw new Error('The book has closed.')
-  const { marks, port } = access
-  const { clips } = turn
+  const { marks, port, clips } = access
   const previous = noteForUpdate(access, tool)
   const text = noteText(previous?.note ?? '', tool)
   const color = tool.color ?? previous?.color ?? settings.highlightColor
@@ -48,38 +45,15 @@ export async function saveNote(
     }
     let clip = pageClip
     if (tool.reference) {
-      const ref = clips[tool.reference - 1]
-      if (!ref || !isBookClip(ref)) throw new Error('This book reference is unavailable.')
-      const attached = tool.referenceImage ? { ...ref, image: tool.referenceImage } : ref
+      const attached = clips[tool.reference - 1]
+      if (!attached || !isBookClip(attached)) throw new Error('This book reference is unavailable.')
       if (attached.kind !== 'page') {
         clip = attached
         if (attached.markId) {
           const source = marks.find((m) => m.id === attached.markId && m.bookId === opened.id)
           if (!source) throw new Error('This selection has been removed.')
-          // A click can fall on the second page of a multi-page highlight.
-          const page = accessiblePage(source, port, access.last, access.preventSpoilers)
-          // “View clipping” shares the underlying image without the canvas preview.
-          const current =
-            source.image && source.image === attached.image
-              ? { ...source, canvas: undefined }
-              : source
-          if (
-            !page ||
-            (page !== attached.page && !source.boxes?.some((box) => box.page === attached.page)) ||
-            source.offset !== attached.offset ||
-            !sameClipping(markClip(current, attached.page), attached)
-          )
-            throw new Error(
-              'This reference has changed or is no longer available. Select it again.',
-            )
-          // Use only the clipping as the new anchor. The source note's
-          // Markdown, canvas and answer citations stay with that note.
           clip = {
             ...attached,
-            page,
-            endPage: source.endPage,
-            endOffset: source.endOffset,
-            citations: undefined,
             kind: source.image ? 'image' : 'text',
             text: source.quote,
             image: source.image,
@@ -104,31 +78,15 @@ export async function saveNote(
       ? { ...previous, ...anchored, id: previous.id, created: previous.created }
       : anchored
   }
-  // A note can move before its sources. Keep them with the generated text
-  // and artwork even when the current anchor covers the whole range.
-  const sources = replySource(clips, turn)
-  const added = sources.endOffset || (sources.endPage ?? 0) > 1 ? sources : undefined
-  mark.textSource = editedTextSource(previous, text, tool.text || tool.append ? added : undefined)
-  const movingClip = !tool.keepAnchor && previous?.image && previous.canvas
-  if (tool.canvas || movingClip) {
-    const { applyCanvas, pictureFrom, readCanvas } = await import('../canvas/document')
+  if (tool.canvas) {
+    const { applyCanvas, readCanvas } = await import('../canvas/document')
     const initial = previous ? await readCanvas(previous) : []
     signal.throwIfAborted()
-    // Older versions didn't track the source of a clipping drawn on the
-    // canvas. Compare the saved picture with the clipping in canvas format
-    // so an unrelated file doesn't inherit the old page on a move.
-    let items = initial
-    if (movingClip && initial.some((i) => i.type === 'image' && !i.source)) {
-      const picture = await pictureFrom(previous, { x: 0, y: 0 })
-      for (const [index, item] of initial.entries()) {
-        if (item.type !== 'image' || item.source) continue
-        if (item.src !== picture.src && item.src !== previous.image) continue
-        if (items === initial) items = initial.slice()
-        items[index] = { ...item, source: picture.source }
-      }
-    }
-    if (tool.canvas || items !== initial)
-      mark.canvas = await applyCanvas(tool.canvas ?? [], items, clips, added, previous)
+    mark.canvas = await applyCanvas(
+      tool.canvas,
+      initial,
+      clips.map((clip) => clip.image),
+    )
   }
   if (!text.trim() && !mark.canvas) throw new Error('Provide the note text or a drawing.')
   if (mark.canvas && !mark.image) mark.type = 'note'
@@ -140,7 +98,9 @@ export async function saveNote(
       throw new Error('The note changed. Use read_note again before editing it.')
     access.notes[tool.note - 1].original = undefined
   }
-  if (!(await put(mark, previous?.canvas?.key ?? null, previous)))
+  if (
+    !(await put(mark, previous?.canvas?.key ?? null, previous, noteCall(callId, access, previous)))
+  )
     throw new Error('Rillo could not save the note.')
   return mark
 }

@@ -11,7 +11,6 @@ import {
   maxPacket,
   readEdits,
   readTools,
-  tabletItem,
   type Scene,
   type DrawingEdit,
   type PickerReply,
@@ -236,7 +235,7 @@ export class TabletSession {
                   type: 'restore',
                   revision: this.revision,
                   seq: this.saved,
-                  scene: { items: items.map(tabletItem), ids: ids ?? items.map((_, i) => i + 1) },
+                  scene: { items, ids: ids ?? items.map((_, i) => i + 1) },
                 })
               } else {
                 for (const patch of this.pending) if (patch.revision > revision) this.send(patch)
@@ -309,9 +308,6 @@ export class TabletSession {
         if (seq !== this.saved + 1) throw new Error()
         if (this.writing) return
         const actions = readEdits(message.actions)
-        // A picture added from the tablet is an imported file, never a book clipping.
-        for (const action of actions)
-          if (action.type === 'add' && action.item.type === 'image') action.item.source = {}
         this.writing = true
         this.expires = Date.now() + 2 * 3600_000
         this.notify({ type: 'edit', id: this.id, seq, actions })
@@ -351,7 +347,6 @@ export class TabletSession {
     this.send({
       type: 'page',
       ...this.content!,
-      items: this.content!.items.map(tabletItem),
       version: this.version,
       revision: this.revision || undefined,
     })
@@ -437,9 +432,7 @@ export class TabletSession {
         type: 'patch',
         revision: ++this.revision,
         seq: this.saved,
-        actions: edit.actions.map((action) =>
-          'item' in action ? { ...action, item: tabletItem(action.item) } : action,
-        ),
+        actions: edit.actions,
       }
       this.pending.push(patch)
       if (this.pending.length > 60) this.pending.shift()

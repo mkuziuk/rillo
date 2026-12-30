@@ -7,17 +7,9 @@ import type {
   Mark,
   Message,
   Model,
-  SourceEnd,
   ToolResult,
 } from '../../shared/model'
-import {
-  clean,
-  extendsPastLimit,
-  isBookClip,
-  replySource,
-  sourceEnd,
-  sourcePastLimit,
-} from '../../shared/model'
+import { clean, isBookClip } from '../../shared/model'
 import { labelMap, labelRange } from '../../shared/pageLabels'
 import type { ReadingState, BookPages } from '../reader/viewer'
 
@@ -67,32 +59,14 @@ function pageNumbers(first: number, last: number, pages: number, available: numb
 }
 
 export function contentsFor(reading: ReadingState, last: number) {
-  const labels = labelMap(reading.pageLabels, last)
-  const chapters = reading.chapters.filter((c) => c.page <= last)
-  const outline = chapters
+  const chapters = reading.chapters
+    .filter((c) => c.page <= last)
     .map(
       ({ page, label, depth }) =>
         '  '.repeat(Math.min(4, Math.max(0, depth ?? 0))) + page + ' · ' + clean(label),
     )
     .join('\n')
-  return {
-    text: [labels, outline].filter(Boolean).join('\n'),
-    source: sourceEnd(labels ? [...chapters, { page: last }] : chapters),
-  }
-}
-
-// A deliberately quoted reply is not a book anchor. Its sources still
-// matter if the quote is copied into a note or included in later history.
-export function withReplySource(clip: Clip, messages: Message[]): Clip {
-  const { reply } = clip
-  if (!reply || clip.endPage || clip.endOffset) return clip
-  const i = messages.findIndex((m) => m.id === reply.id && m.role === 'assistant')
-  if (i < 0) return clip
-  const question = messages[i - 1]
-  return {
-    ...clip,
-    ...replySource(question?.role === 'user' ? question.clips : undefined, messages[i]),
-  }
+  return [labelMap(reading.pageLabels, last), chapters].filter(Boolean).join('\n')
 }
 
 // A pinned page can become several pages after a change of type size. A
@@ -101,24 +75,15 @@ export function withinLimit(clip: Clip, port: BookPages, last: number) {
   return !isBookClip(clip) || accessiblePage(clip, port, last) !== undefined
 }
 
-export function accessiblePage(
-  clip: Clip | Mark | Citation,
-  port: BookPages,
-  last: number,
-  preventSpoilers = true,
-) {
+export function accessiblePage(clip: Clip | Mark | Citation, port: BookPages, last: number) {
   const page = port.pageFor(clip)
   if (!Number.isSafeInteger(page) || page < 1 || page > last) return
-  if (
-    extendsPastLimit(
-      clip,
-      last,
-      () => port.locationFor(last + 1).offset,
-      (loc) => port.pageFor(loc) > last,
-      preventSpoilers,
-    )
-  )
-    return
+  if (clip.boxes?.some((b) => (b.page ?? clip.page) > last)) return
+  const end = ('endOffset' in clip ? clip.endOffset : undefined) ?? clip.span?.end
+  if (end !== undefined) {
+    const boundary = port.locationFor(last + 1).offset
+    if (boundary !== undefined && end > boundary) return
+  }
   return page
 }
 
@@ -127,42 +92,28 @@ export function priorTurns(
   port: BookPages,
   last: number,
   currentEdit?: string,
-  preventSpoilers = true,
 ) {
   const history: (Pick<Message, 'role' | 'text'> & { saved?: string[] })[] = []
-  const sources: SourceEnd[] = []
-  // Undo can remove a page mentioned in this conversation. With Full access
-  // and spoilers allowed, retain the reply without granting a live page lookup.
-  const hidden = (loc: Citation) => accessiblePage(loc, port, last) === undefined
-  const boundary = () => port.locationFor(last + 1).offset
   let skipAnswer = false
   for (const message of messages.slice(-20)) {
     if (message.interrupted) continue
     if (message.role === 'user') {
-      skipAnswer = preventSpoilers && !!message.readAt && port.pageFor(message.readAt) > last
+      skipAnswer = !!message.readAt && port.pageFor(message.readAt) > last
       if (skipAnswer) continue
     } else if (
-      preventSpoilers &&
-      (skipAnswer ||
-        message.citations?.some(hidden) ||
-        (message.contextSource && sourcePastLimit(message.contextSource, last, boundary)) ||
-        message.lookups?.some((entry) => entry.locations.some(hidden)))
+      skipAnswer ||
+      message.citations?.some((loc) => port.pageFor(loc) > last) ||
+      message.lookups?.some((entry) => entry.locations.some((loc) => port.pageFor(loc) > last))
     )
       continue
-    const shared: Clip[] = []
-    const refs = message.clips?.flatMap((ref) => {
-      const clip = withReplySource(ref, messages)
-      if (
-        preventSpoilers &&
-        (!withinLimit(clip, port, last) || (clip.reply && sourcePastLimit(clip, last, boundary)))
-      ) {
+    const refs = message.clips?.flatMap((clip) => {
+      if (!withinLimit(clip, port, last)) {
         skipAnswer = true
         return []
       }
+      if (clip.kind === 'reply') return ['[Quoted Codex reply] ' + clip.text.slice(0, 1200)]
       if (clip.kind === 'file')
         return ['[Attachment: ' + clip.label + '] ' + clip.text.slice(0, 1200)]
-      shared.push(clip)
-      if (clip.kind === 'reply') return ['[Quoted Codex reply] ' + clip.text.slice(0, 1200)]
       return ['[p. ' + port.pageFor(clip) + '] ' + (clip.text || clip.label).slice(0, 1200)]
     })
     const saved: string[] = []
@@ -176,7 +127,6 @@ export function priorTurns(
         )
       if (message.noteIds?.length) saved.push('Note saved in Rillo')
     }
-    sources.push(replySource(shared, message))
     history.push({
       ...(saved.length ? { saved } : {}),
       role: message.role,
@@ -189,9 +139,7 @@ export function priorTurns(
         .slice(0, 4000),
     })
   }
-  // A clarification can use the solution from an earlier question. Carry
-  // only the ranges of the messages and excerpts actually sent this turn.
-  return { history: history.slice(-18), source: sourceEnd(sources.slice(-18)) }
+  return history.slice(-18)
 }
 
 // Bind only bracketed page references. The page prefix distinguishes a
@@ -247,25 +195,16 @@ export async function consultBook(tool: BookTool, ctx: BookAccess): Promise<Tool
   signal.throwIfAborted()
   const check = (page: number) => Number.isSafeInteger(page) && page >= 1 && page <= last
   const outOfBounds = { text: 'This page is outside the accessible range.', error: true }
-  // Keep the first navigation target and the farthest excerpt seen there.
-  const remember = (location: Citation) => {
-    const { page, endOffset } = location
-    const existing = anchors.get(page)
-    if (!existing || location.boxes) anchors.set(page, location)
-    else if (endOffset !== undefined)
-      anchors.set(page, {
-        ...existing,
-        endOffset: Math.max(existing.endOffset ?? existing.span?.end ?? 0, endOffset),
-      })
-    return location
+  const describe = (c: Clip) => {
+    if (!anchors.has(c.page)) anchors.set(c.page, { page: c.page, offset: c.offset })
+    return (
+      '[p. ' +
+      c.page +
+      '] ' +
+      (c.chapter ? c.chapter + '\n' : '') +
+      (c.text || 'No text layer on this page.')
+    )
   }
-  const pageLocation = ({ page, offset, endOffset }: Clip) => remember({ page, offset, endOffset })
-  const describe = (c: Clip) =>
-    '[p. ' +
-    c.page +
-    '] ' +
-    (c.chapter ? c.chapter + '\n' : '') +
-    (c.text || 'No text layer on this page.')
   if (tool.name === 'book_contents') {
     ctx.record?.({ kind: 'contents', locations: [] })
     return { text: ctx.contents || 'This book has no table of contents.' }
@@ -277,18 +216,11 @@ export async function consultBook(tool: BookTool, ctx: BookAccess): Promise<Tool
     const lines = matches
       .filter((hit) => check(hit.page))
       .map((hit) => {
-        const location: Citation = locations.get(hit.page) ?? {
-          page: hit.page,
-          offset: hit.offset,
-          span: hit.span,
-          query: tool.query,
-        }
-        if (hit.offset !== undefined)
-          location.endOffset = Math.max(location.endOffset ?? 0, hit.endOffset ?? hit.span.end)
-        locations.set(hit.page, location)
+        const location = { page: hit.page, offset: hit.offset, span: hit.span, query: tool.query }
+        if (!anchors.has(hit.page)) anchors.set(hit.page, location)
+        if (!locations.has(hit.page)) locations.set(hit.page, location)
         return '[p. ' + hit.page + '] ' + clean(hit.before + hit.match + hit.after)
       })
-    for (const location of locations.values()) remember(location)
     ctx.record?.({ kind: 'search', query: tool.query, locations: [...locations.values()] })
     return {
       text:
@@ -298,9 +230,10 @@ export async function consultBook(tool: BookTool, ctx: BookAccess): Promise<Tool
   if (tool.name === 'view_page') {
     if (!ctx.images || !check(tool.page)) return outOfBounds
     if (tool.area) {
-      const { image, boxes, endOffset } = await port.getArea(tool.page, tool.area)
+      const { image, boxes } = await port.getArea(tool.page, tool.area)
       signal.throwIfAborted()
-      const location = remember({ ...port.locationFor(tool.page), boxes, endOffset })
+      const location = { ...port.locationFor(tool.page), boxes }
+      anchors.set(tool.page, location)
       ctx.record?.({ kind: 'visual', locations: [location] })
       return {
         text: '[p. ' + tool.page + '] Area preview. Coordinates refer to the full page.',
@@ -309,10 +242,9 @@ export async function consultBook(tool: BookTool, ctx: BookAccess): Promise<Tool
     }
     const clip = await port.getPage(tool.page, true)
     signal.throwIfAborted()
-    const location = pageLocation(clip)
     ctx.record?.({
       kind: clip.image ? 'visual' : 'text',
-      locations: [location],
+      locations: [{ page: clip.page, offset: clip.offset }],
     })
     return {
       text: describe(clip) + (clip.image ? '' : '\nThis page has no illustrations.'),
@@ -327,7 +259,7 @@ export async function consultBook(tool: BookTool, ctx: BookAccess): Promise<Tool
   for (let page = tool.first; page <= end; page++) {
     const clip = await port.getPage(page)
     signal.throwIfAborted()
-    locations.push(pageLocation(clip))
+    locations.push({ page: clip.page, offset: clip.offset })
     result.push(describe(clip).slice(0, Math.floor(25500 / (end - tool.first + 1))))
   }
   ctx.record?.({ kind: 'text', locations })

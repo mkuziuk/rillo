@@ -1,10 +1,4 @@
-import {
-  describeCanvas,
-  type CanvasNote,
-  type CanvasEdit,
-  type Ink,
-  type ToolWidths,
-} from './canvas'
+import { inks, type CanvasNote, type CanvasEdit, type Ink, type ToolWidths } from './canvas'
 
 export type PageMode = 'single' | 'spread' | 'scroll'
 export type Paper = 'paper' | 'cream' | 'white' | 'mist' | 'dusk' | 'night'
@@ -177,18 +171,13 @@ export interface Position extends Location {
 }
 export type Box = { x: number; y: number; w: number; h: number; page?: number }
 export type TextSpan = { start: number; end: number }
-// A reply or copied picture can depend on several sources. Keep only the
-// farthest printed page and text position when saving it in another note.
-export type SourceEnd = { endPage?: number; endOffset?: number }
-export interface Clip extends Location, SourceEnd {
-  // A reference can pair a picture with Markdown from other pages.
-  imageSource?: SourceEnd
+export interface Clip extends Location {
   /** Exact text deliberately selected in the reader, without surrounding context. */
   selectedText?: boolean
   markId?: string
-  citations?: Citation[]
   document?: { kind: 'pdf' | 'text'; pages: number; hash?: string; bytes?: Uint8Array }
   pinned?: boolean
+  endOffset?: number
   query?: string
   match?: TextSpan
   kind: 'text' | 'page' | 'image' | 'area' | 'file' | 'reply'
@@ -215,7 +204,7 @@ export function isSelectedText(clip: Clip) {
     (!!clip.span || !!clip.boxes?.length)
   )
 }
-export interface Mark extends Location, SourceEnd {
+export interface Mark extends Location {
   id: string
   bookId: string
   type: 'highlight' | 'bookmark' | 'clip' | 'note'
@@ -224,11 +213,6 @@ export interface Mark extends Location, SourceEnd {
   note: string
   canvas?: CanvasNote
   answerId?: string
-  // The original reply stays linked even if later Markdown is removed.
-  answerSource?: SourceEnd
-  // Only the artwork saved with the answer inherits the reply's citations.
-  answerCanvasKey?: string | null
-  textSource?: SourceEnd & { prefixes?: (SourceEnd & { length: number })[] }
   citations?: Citation[]
   question?: string
   chapter: string
@@ -334,7 +318,7 @@ export interface Model {
   images: boolean
 }
 export type CodexStatus = { models: Model[]; connected: boolean; problem?: string }
-export interface Citation extends Location, SourceEnd {
+export interface Citation extends Location {
   label?: string
   span?: TextSpan
   boxes?: Box[]
@@ -378,7 +362,6 @@ export type Message = {
   revisionId?: string
   bookEditId?: string
   noteIds?: string[]
-  contextSource?: SourceEnd
   noteChoices?: Record<string, string>
   time: number
   model?: string
@@ -430,108 +413,8 @@ export type NoteCall = {
   filter?: NoteFilter & { start?: number; end?: number; last: number; boundary?: number }
 }
 
-// Flatten repeated lookups and citations. A saved summary of another answer
-// must keep its source limits without copying entire chains of page boxes.
-type Source = Citation & Pick<Mark, 'citations' | 'answerSource' | 'textSource' | 'canvas'>
-export function sourceEnd(sources: Partial<Source>[]): SourceEnd {
-  let endPage = 0
-  let endOffset = 0
-  const include = (c: Partial<Source>) => {
-    endPage = Math.max(
-      endPage,
-      c.endPage ?? 0,
-      c.answerSource?.endPage ?? 0,
-      c.textSource?.endPage ?? 0,
-      c.canvas?.source?.endPage ?? 0,
-      c.offset === undefined ? (c.page ?? 0) : 0,
-    )
-    for (const box of c.boxes ?? []) endPage = Math.max(endPage, box.page ?? c.page ?? 0)
-    endOffset = Math.max(
-      endOffset,
-      c.endOffset ?? 0,
-      c.answerSource?.endOffset ?? 0,
-      c.textSource?.endOffset ?? 0,
-      c.canvas?.source?.endOffset ?? 0,
-      c.span?.end ?? 0,
-      (c.offset ?? -1) + 1,
-    )
-  }
-  for (const source of sources) {
-    include(source)
-    source.citations?.forEach(include)
-  }
-  return { endPage: endPage || undefined, endOffset: endOffset || undefined }
-}
-
-// Drawing on a mark uses its original clipping. An attached preview can
-// instead include the entire drawing and its own sources.
-export function pictureSource(input: Mark | Clip) {
-  if ('kind' in input) return input.imageSource ?? sourceEnd([input])
-  const { page, offset, endPage, endOffset, span, boxes } = input
-  return sourceEnd([{ page, offset, endPage, endOffset, span, boxes }])
-}
-
-export function answerDrawingSource(mark: Mark) {
-  if (
-    !mark.answerId ||
-    (mark.answerCanvasKey !== undefined && mark.answerCanvasKey !== mark.canvas?.key)
-  )
-    return
-  return sourceEnd([{ answerSource: mark.answerSource, citations: mark.citations }])
-}
-
-// A reply can be saved as a new note or written directly into an existing one.
-export function replySource(
-  clips: Clip[] = [],
-  {
-    contextSource,
-    lookups = [],
-    citations = [],
-  }: Pick<Message, 'contextSource' | 'lookups' | 'citations'>,
-) {
-  return sourceEnd([
-    ...clips,
-    contextSource ?? {},
-    ...citations,
-    ...lookups.flatMap((entry) => entry.locations),
-  ])
-}
-
-export function extendsPastLimit(
-  clip: Source,
-  last: number,
-  boundary: () => number | undefined,
-  later: (location: Location) => boolean,
-  preventSpoilers = true,
-) {
-  // An edit or Undo can shorten the book. Its old sources may extend beyond
-  // the current edition even though the note is still anchored on this page.
-  if (!preventSpoilers) {
-    const { page, offset, span, boxes } = clip
-    return sourcePastLimit(sourceEnd([{ page, offset, span, boxes }]), last, boundary)
-  }
-  if (clip.citations?.some(later)) return true
-  return sourcePastLimit(sourceEnd([clip]), last, boundary)
-}
-
-export function sourcePastLimit(
-  { endPage, endOffset }: SourceEnd,
-  last: number,
-  boundary: () => number | undefined,
-) {
-  if (endPage && endPage > last) return true
-  if (!endOffset) return false
-  const limit = boundary()
-  return limit !== undefined && endOffset > limit
-}
-
-// Inspection includes the measured text box for placement. Only the origin
-// is stable across fonts and available when searching the stored vectors.
-const labelOrigins = (text: string) =>
-  text.replace(/((?:^|\btext )\[-?\d+,-?\d+),\d+,\d+\]/g, '$1]')
-
-// Use the same candidate test for the initial list and concurrent saves.
-// A truncated summary alone cannot establish either a match or a miss.
+// A concurrent save must use the same test as list_notes. Read the native
+// items only if the stored summary is too short to rule out another match.
 export function noteMatch(
   mark: Mark,
   filter: NoteFilter,
@@ -542,38 +425,24 @@ export function noteMatch(
   if (filter.page && filter.page !== page) return
   if (filter.color && filter.color !== mark.color) return
   const query = filter.query?.toLowerCase()
-  const c = mark.canvas
-  if (filter.exact)
-    return mark.note.trim().toLowerCase() === query ? { byCanvas: false } : undefined
-  if (!query) return { byCanvas: !!c }
-  const matches = (text?: string) => text?.toLowerCase().includes(query)
-  const byText = [mark.chapter, mark.quote, mark.question, mark.note].some(matches)
-  if (!c) return byText ? { byCanvas: false } : undefined
-  const expand =
-    c.label.length === 2000 || ((filter.page || matches(c.label)) && c.description.length === 12000)
-  if (expand && !items) return 'expand' as const
-  const full = expand && items ? describeCanvas(items) : undefined
-  const itemQuery = labelOrigins(query)
-  const matchesItem = (text: string) => {
-    const stable = labelOrigins(text.toLowerCase())
-    return stable.includes(query) || (itemQuery !== query && stable.includes(itemQuery))
-  }
-  // A phrase like “blue” can match both the note and a stroke being erased.
-  const byCanvas = !!(
-    matches(c.label) ||
-    matches(full?.label) ||
-    (filter.page && matchesItem(full?.description ?? c.description))
+  if (!query) return true
+  if (filter.exact) return mark.note.trim().toLowerCase() === query
+  const matches = (s?: string) => s?.toLowerCase().includes(query)
+  const { canvas } = mark
+  if ([mark.note, mark.quote, mark.chapter, mark.question, canvas?.label].some(matches)) return true
+  if (!canvas) return
+  const ink = filter.page && inks.find((c) => c === query)
+  if (ink && canvas.description.includes('] ' + ink)) return true
+  if (canvas.label.length < 2000 && (!ink || canvas.description.length < 12000)) return
+  if (!items) return 'expand'
+  return items.some(
+    (item) =>
+      (ink && 'color' in item && item.color === ink) ||
+      (item.type === 'text' && matches(item.text)) ||
+      (item.type === 'plot' && matches('y = ' + item.expression)),
   )
-  if (!byText && !byCanvas) return
-  const matchingItems: number[] = []
-  if (full) {
-    for (const [i, part] of full.parts.entries()) {
-      if (matchesItem(part)) matchingItems.push(i + 1)
-      if (matchingItems.length === 10) break
-    }
-  }
-  return { byCanvas, matchingItems: matchingItems.length ? matchingItems : undefined }
 }
+
 export type WritingTool =
   | {
       name: 'add_note'
@@ -581,7 +450,6 @@ export type WritingTool =
       page: number
       text?: string
       reference?: number
-      referenceImage?: string
       quote?: string
       area?: Box
       occurrence?: number

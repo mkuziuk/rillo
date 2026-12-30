@@ -204,7 +204,8 @@ export function useTablet(
     const active = target.mark.id === session.mark.id
     if (active) {
       if (target.save) {
-        await session.revise(target.mark, target.original?.revision ?? null, target.original)
+        const { mark, original } = target
+        await session.revise(mark, original?.revision ?? null, original && { ...mark, ...original })
       }
     } else await session.handoff(target)
     if (live.current !== session) return false
@@ -252,7 +253,7 @@ export function useTablet(
             send: (mark: Mark) => {
               if (mark.image)
                 void session
-                  .clip(mark)
+                  .clip(mark.image)
                   .then(() => alert('Added to tablet canvas on page ' + session.page))
                   .catch(error)
             },

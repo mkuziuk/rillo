@@ -62,11 +62,7 @@ export class TabletNotes {
       original
         ? !stored ||
           stored.canvas?.key !== original.revision ||
-          !sameNote(stored, original) ||
-          stored.quote !== mark.quote ||
-          stored.image !== mark.image ||
-          !isDeepStrictEqual(stored.span, mark.span) ||
-          !isDeepStrictEqual(stored.boxes, mark.boxes)
+          !sameNote(stored, { ...mark, ...original })
         : stored
     )
       throw new Error('This note changed or was removed. Reopen it before sharing.')
@@ -145,8 +141,7 @@ export class TabletNotes {
     if (change.type === 'text') {
       // Merge into the most recently committed mark. Neither the old
       // drawing from the editor nor the private text reaches the tablet.
-      const { note, color, textSource } = change
-      const next = withNoteType({ ...target.mark, note, color, textSource })
+      const next = withNoteType({ ...target.mark, note: change.note, color: change.color })
       if (
         change.id !== target.mark.id ||
         (!target.createdOnTablet && canvasOnly(target.mark)) ||
@@ -181,7 +176,6 @@ export class TabletNotes {
         ? withNoteType({
             ...latest,
             note: mark.note,
-            textSource: mark.textSource,
             color: mark.color,
             page: mark.page,
             offset: mark.offset,

@@ -14,7 +14,7 @@ import type {
   ReferenceFolder,
   ReferenceSource,
 } from '../../shared/model'
-import { clean, errorMessage, isBookClip, isSelectedText, sourceEnd } from '../../shared/model'
+import { clean, errorMessage, isBookClip, isSelectedText } from '../../shared/model'
 import { useApp } from '../state'
 import { useDraft } from './useDraft'
 import { useCurrent } from '../components/UI'
@@ -22,14 +22,7 @@ import { useUpdates } from '../components/UpdateCenter'
 import type { BookPages, ReadingState, ViewPort } from '../reader/viewer'
 import { bookPageLimits } from '../reader/viewer'
 import { saveInPlace, saveNote, saveRevision, type PutNote } from './writing'
-import {
-  attachedNotes,
-  chosenNote,
-  consultNotes,
-  noteChoices,
-  notePage,
-  type TurnNote,
-} from './notes'
+import { consultNotes, noteChoices, savedNotes, type NoteAccess } from './notes'
 import { consultReference } from './reference'
 import { streamBlocks } from './stream'
 import { visualLayout } from './ChatVisual'
@@ -40,7 +33,6 @@ import {
   contentsFor,
   priorTurns,
   resolveOptions,
-  withReplySource,
   withinLimit,
 } from './context'
 
@@ -53,17 +45,14 @@ type ActiveTurn = {
   clips: Clip[]
   lookups: BookLookup[]
   fullId?: string
-  notes?: TurnNote[]
-  contextSource?: Message['contextSource']
-  choice?: string
+  notes?: NoteAccess
   revisionId?: string
   bookEditId?: string
   noteIds?: string[]
   folderId?: string
   referenceSources: ReferenceSource[]
   limit: number
-  preventSpoilers: boolean
-  contents?: ReturnType<typeof contentsFor>
+  contents: string
   controller: AbortController
   port: BookPages
   chapters: ReadingState['chapters']
@@ -108,8 +97,7 @@ function replyMessage(
     revisionId: turn.revisionId,
     bookEditId: turn.bookEditId,
     noteIds: turn.noteIds,
-    contextSource: turn.contextSource,
-    noteChoices: interrupted || turn.noteIds ? undefined : noteChoices(text, turn.notes),
+    noteChoices: interrupted || turn.noteIds ? undefined : noteChoices(text, turn.notes?.notes),
     lookups: turn.lookups.length ? turn.lookups : undefined,
     referenceSources: turn.referenceSources.length ? turn.referenceSources : undefined,
     interrupted,
@@ -370,50 +358,21 @@ export function useChat(
           )
             return
           const { app, putNote } = writing.current
-          const access = {
-            bookId,
-            notes: turn.notes,
-            attachments: turn.choice ? undefined : turn.clips,
-            port,
-            last: limit,
-            preventSpoilers: turn.preventSpoilers,
-            get marks() {
-              return writing.current.marks
-            },
-          }
           if (tool.name === 'list_notes' || tool.name === 'read_note') {
-            const result = await consultNotes(tool, {
-              ...access,
-              images,
-              record: (entry) => turn.lookups.push(entry),
-            })
+            const result = await consultNotes(tool, turn.notes)
             window.rillo.answerTool(request.callId, result)
             return
           }
           let text: string
           let image: string | undefined
           if (tool.name === 'add_note') {
-            if (turn.choice && (!tool.note || turn.notes[tool.note - 1]?.id !== turn.choice))
-              throw new Error('Use update_note on the reader’s selected note.')
-            const match = tool.note && turn.notes[tool.note - 1]?.selection
-            const canvasKey =
-              typeof match === 'object' && match.byCanvas ? match.hit.canvas?.key : undefined
-            const search = typeof match === 'object' ? match.filter : undefined
-            const filter = search && {
-              ...search,
-              last: limit,
-              start: search.page && port.locationFor(search.page).offset,
-              end: search.page && port.locationFor(search.page + 1).offset,
-              boundary: port.locationFor(limit + 1).offset,
-            }
             const mark = await saveNote(
               tool,
               app,
-              access,
+              turn.notes,
               turn.chapters,
-              (mark, expected, original) =>
-                putNote(mark, expected, original, { id: request.callId, canvasKey, filter }),
-              turn,
+              putNote,
+              request.callId,
               controller.signal,
             )
             turn.noteIds = [...new Set([...(turn.noteIds ?? []), mark.id])]
@@ -489,12 +448,10 @@ export function useChat(
           return
         }
         if (!turn.sharing) return
-        if (tool.name === 'book_contents' && contents)
-          turn.contextSource = sourceEnd([turn.contextSource ?? {}, contents.source])
         const result = await consultBook(tool, {
           port,
           last: limit,
-          contents: contents?.text ?? '',
+          contents,
           signal: controller.signal,
           images,
           anchors,
@@ -564,9 +521,6 @@ export function useChat(
         }
     const controller = new AbortController()
     const pages = port.snapshot(controller.signal, limit)
-    // Include the visible outline up front. Later chapters remain available
-    // through book_contents without tying every saved note to the last chapter.
-    const outline = settings.allowBookSearch ? contentsFor(reading, toPage) : undefined
     const turn: ActiveTurn = {
       id: crypto.randomUUID(),
       chatId: next.id,
@@ -580,10 +534,9 @@ export function useChat(
       folderId: folder?.id,
       referenceSources: [],
       limit,
-      preventSpoilers,
       port: pages,
       chapters: reading.chapters,
-      contents: outline && limit > toPage ? contentsFor(reading, limit) : outline,
+      contents: settings.allowBookSearch ? contentsFor(reading, limit) : '',
       sharing: settings.allowBookSearch,
       sent: false,
       answer: '',
@@ -602,7 +555,7 @@ export function useChat(
       // Pins belong to the composer. History keeps the source with each
       // question without silently pinning it again when it is reused later.
       const clips = attachments.map(({ pinned, ...clip }) =>
-        isBookClip(clip) ? clipAt(clip, pages.pageFor(clip)) : withReplySource(clip, messages),
+        isBookClip(clip) ? clipAt(clip, pages.pageFor(clip)) : clip,
       )
       if (usePage && !clips.length) {
         for (let n = page; n <= toPage; n++) {
@@ -624,8 +577,6 @@ export function useChat(
         turn.anchors.set(clip.page, {
           page: clip.page,
           offset: clip.offset,
-          endPage: clip.endPage,
-          endOffset: clip.endOffset,
           span: clip.span,
           boxes: clip.boxes,
           query: clip.query,
@@ -639,80 +590,24 @@ export function useChat(
         : messages
       // Only include chosen or chat-saved notes up front. Full access can
       // look up other notes on demand without sending them on every question.
-      const previous = context.at(-1)
-      if (fullAccess)
-        turn.choice = chosenNote(
-          question,
-          previous?.role === 'assistant' ? previous.noteChoices : undefined,
-        )
-      const { choice } = turn
-      const scope = { marks, bookId, port: pages, last: limit, preventSpoilers }
-      const attached = fullAccess && !choice ? attachedNotes(clips, scope) : undefined
-      const ids = new Set(
-        choice
-          ? [choice]
-          : [
-              ...(attached ?? []),
-              ...context
-                .slice()
-                .reverse()
-                .flatMap((m) => m.noteIds ?? []),
-            ],
-      )
-      const notes = fullAccess
-        ? [...ids]
-            .flatMap((id) => {
-              const m = marks.find((m) => m.id === id)
-              const page = m && notePage(m, scope)
-              return m && page ? [{ mark: m, page }] : []
-            })
-            .slice(0, 12)
-        : undefined
-      const { history, source } = priorTurns(
-        context,
-        pages,
-        limit,
-        app.opened?.editId,
-        !fullAccess || preventSpoilers,
-      )
-      const chapter = reading.chapters.findLast(
-        (c) => c.page <= page && c.label === reading.position.chapter,
-      )
-      turn.contextSource = sourceEnd([
-        source,
-        outline?.source ?? chapter ?? {},
-        ...clips,
-        ...(notes?.map(({ mark }) => mark) ?? []),
-      ])
-      if (choice && !notes?.length) throw new Error('The chosen note is no longer available.')
-      const selected = choice ?? (attached?.size === 1 ? attached.values().next().value : undefined)
-      // The chat may know about only one of several notes in this book.
-      // A direct edit without a choice needs the same checks as listing them all.
-      const only =
-        attached?.size === 0 &&
-        notes?.length === 1 &&
-        !marks.some((m) => m !== notes[0].mark && notePage(m, scope))
-      turn.notes = notes?.map(({ mark }) => ({
-        id: mark.id,
-        original: mark,
-        selection:
-          mark.id === selected
-            ? 'chosen'
-            : only
-              ? { hit: mark, byCanvas: !!mark.canvas, known: new Set(marks), filter: {} }
-              : 'ambiguous',
-        unreadText: mark.note.length > 900,
-        nextOffset:
-          mark.note.length > 900 || (mark.canvas?.description.length ?? 0) > 3200 ? 0 : undefined,
-      }))
+      let notes: Ask['notes']
+      if (fullAccess) {
+        turn.notes = {
+          bookId,
+          port: pages,
+          last: limit,
+          clips,
+          notes: [],
+          images: turn.images,
+          get marks() {
+            return writing.current.marks
+          },
+          record: (entry) => turn.lookups.push(entry),
+        }
+        notes = savedNotes(turn.notes, context, question)
+      }
       const request: Ask = {
-        notes: notes?.map(({ mark, page }) => ({
-          page,
-          selected: mark.id === selected || undefined,
-          quote: mark.quote,
-          note: mark.note.slice(0, 900),
-          canvas: mark.canvas?.description.slice(0, 3200),
-        })),
+        notes,
         id: turn.id,
         bookId,
         options,
@@ -721,8 +616,8 @@ export function useChat(
         clips,
         current: reading.position,
         lastVisible: toPage,
-        history,
-        contents: outline?.text ?? '',
+        history: priorTurns(context, pages, limit, app.opened?.editId),
+        contents: turn.contents,
         preventSpoilers,
         allowBookSearch: turn.sharing,
         folder: folder && { id: folder.id, chatId: next.id },

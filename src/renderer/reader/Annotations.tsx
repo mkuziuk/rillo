@@ -420,7 +420,10 @@ export function AreaPicker({
       rect.width,
       rect.height,
     )
-    const location = port.areaLocation(absolute)
+    const { page, offset } = port.pageAt(
+      absolute.left + rect.width / 2,
+      absolute.top + rect.height / 2,
+    )
     setBusy(true)
     try {
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
@@ -441,10 +444,11 @@ export function AreaPicker({
           clip: {
             kind: 'area',
             image,
-            ...location,
+            page,
+            offset,
             boxes: original?.boxes,
             chapter: position.chapter,
-            label: 'Area · p. ' + location.page,
+            label: 'Area · p. ' + page,
             text: '',
           },
         })

@@ -1,4 +1,4 @@
-import type { Clip, Mark, TabletTools } from './model'
+import type { Mark, TabletTools } from './model'
 import {
   checkCanvas,
   cropPicture,
@@ -34,26 +34,23 @@ export type TabletInvitation = {
 export type NoteSnapshot = Pick<Mark, 'note' | 'color' | 'page' | 'offset'>
 
 // A clipping can change without moving to another page.
-export function sameClipping(current: Mark | Clip, original: Mark | Clip) {
+export function sameClipping(current: Mark, original: Mark) {
   return (
-    ('quote' in current ? current.quote : current.text) ===
-      ('quote' in original ? original.quote : original.text) &&
+    current.quote === original.quote &&
     current.image === original.image &&
-    current.endOffset === original.endOffset &&
-    current.endPage === original.endPage &&
     current.span?.start === original.span?.start &&
     current.span?.end === original.span?.end &&
     JSON.stringify(current.boxes) === JSON.stringify(original.boxes)
   )
 }
 
-export function sameNote(current: Mark, original: NoteSnapshot | Mark) {
+export function sameNote(current: Mark, original: Mark) {
   return (
     current.note === original.note &&
     current.color === original.color &&
     current.page === original.page &&
     current.offset === original.offset &&
-    (!('quote' in original) || sameClipping(current, original))
+    sameClipping(current, original)
   )
 }
 
@@ -67,7 +64,7 @@ export type TabletHandoff = {
 }
 
 export type TabletChange =
-  | ({ type: 'text' } & Pick<Mark, 'id' | 'note' | 'color' | 'textSource'>)
+  | { type: 'text'; id: string; note: string; color: Mark['color'] }
   | ({ type: 'handoff' } & TabletHandoff)
   | {
       type: 'revise'
@@ -277,13 +274,6 @@ export function readEdits(value: unknown): DrawingEdit[] {
 
 type Step = { id: number; scene: Scene }
 
-// Book locations and file origin markers stay off the wire in both directions.
-export function tabletItem(item: CanvasItem) {
-  if (!item.source) return item
-  const { source, ...visible } = item
-  return visible
-}
-
 export class TabletDrawing {
   readonly undo: Step[] = []
   readonly redo: Step[] = []
@@ -315,10 +305,7 @@ export class TabletDrawing {
   edit(base: Scene, next: CanvasItem[], tablet: boolean, transform?: CanvasTransform): DrawingEdit {
     const { items, ids } = base
     const id = tablet ? -this.next : this.next
-    if (next.length === items.length + 1) {
-      const item = next[next.length - 1]
-      return { type: 'add', id, item: tablet ? tabletItem(item) : item }
-    }
+    if (next.length === items.length + 1) return { type: 'add', id, item: next[next.length - 1] }
     if (next.length < items.length) {
       const kept = new Set(next)
       return { type: 'remove', id, targets: ids.filter((_, i) => !kept.has(items[i])) }

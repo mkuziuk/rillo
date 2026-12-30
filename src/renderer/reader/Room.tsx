@@ -24,7 +24,7 @@ import type {
   Message,
   ReaderSettings,
 } from '../../shared/model'
-import { clamp, defaultReader, isBookClip, replySource } from '../../shared/model'
+import { clamp, defaultReader, isBookClip } from '../../shared/model'
 import { quarterTurn } from '../../shared/geometry'
 import type { BookSource } from '../books/types'
 import { isNewChatShortcut } from '../platform'
@@ -60,7 +60,6 @@ import {
   zoomLimits,
 } from './viewer'
 import { AreaPicker, SelectionMenu, useMarks } from './Annotations'
-import { sameReference } from './marks'
 import { NoteEditor, type NoteMode } from './NoteEditor'
 import { useTablet, type WriteOnTablet } from './Tablet'
 import { tabletNote } from './tabletSession'
@@ -309,9 +308,14 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
     const selected = clip ?? selection?.clip
     openChat()
     if (selected) {
-      setAttachments((old) =>
-        old.some((it) => sameReference(it, selected)) ? old : [...old, selected].slice(0, 8),
-      )
+      const same = (it: Clip) =>
+        it.kind === selected.kind &&
+        it.markId === selected.markId &&
+        it.page === selected.page &&
+        it.text === selected.text &&
+        it.image === selected.image &&
+        it.offset === selected.offset
+      setAttachments((old) => (old.some(same) ? old : [...old, selected].slice(0, 8)))
       // A narrower reading column can move a selection to a different
       // page. Re-anchor after the sidebar has changed the layout.
       if (selected.offset !== undefined && !chat) port.current?.keep?.(selected)
@@ -368,7 +372,6 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
       question: question?.text,
       answerId: answer.id,
       citations: answer.citations,
-      answerSource: replySource(question?.clips, answer),
       page,
       offset: location.offset,
       chapter: chapterAt(reading.chapters, { page, offset: location.offset }),

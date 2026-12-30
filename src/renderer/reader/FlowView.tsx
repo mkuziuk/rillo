@@ -348,12 +348,7 @@ class FlowLayout implements ViewPort {
     // Use the live column/scroll boundaries, including pages that end early.
     return this.index.openingLines(this.offset(page), this.offset(page + 1))
   }
-  areaLocation(rect: DOMRect) {
-    const center = this.pageAt(rect.left + rect.width / 2, rect.top + rect.height / 2)
-    const last = this.pageAt(rect.right - 0.5, rect.bottom - 0.5)
-    return { ...center, endOffset: this.offset(last.page + 1) }
-  }
-  private pageAt(x: number, y: number) {
+  pageAt(x: number, y: number) {
     const { clip } = this.frames
     const rect = clip.getBoundingClientRect()
     if (this.scroll) {
@@ -581,7 +576,7 @@ class FlowLayout implements ViewPort {
         if (!clip.image) throw new Error('No page image is available for this area.')
         const image = await loadImage(clip.image)
         signal.throwIfAborted()
-        return { image: resizeImage(image, 1750, 0.95, '#ffffff', area), endOffset: clip.endOffset }
+        return { image: resizeImage(image, 1750, 0.95, '#ffffff', area) }
       }),
       search: (query, options = {}) =>
         this.searchText(

@@ -281,18 +281,15 @@ test('shares only a chosen clipping, accepts quick touch taps once, and stops wh
   await pad.mouse.up()
   await expect(r.page.getByText('Added to tablet canvas on page 1')).toBeVisible()
   expect((await contents()).items).toEqual(['image', 'pen', 'image'])
-  expect((await r.marks(id))[0].canvas?.source).toEqual({ endPage: 2 })
   await pad.getByRole('button', { name: 'Undo' }).click()
   await expect(pad.getByRole('status')).toContainText('Saved to computer')
   expect((await contents()).items).toEqual(['image', 'pen'])
-  expect((await r.marks(id))[0].canvas?.source).toEqual({ endPage: 1 })
   await pad.getByRole('button', { name: 'Redo' }).click()
   await expect(pad.getByRole('status')).toContainText('Saved to computer')
   expect((await contents()).items).toEqual(['image', 'pen', 'image'])
   const marks = await r.marks(id)
   expect(marks).toHaveLength(1)
   expect(marks[0].page).toBe(1)
-  expect(marks[0].canvas?.source).toEqual({ endPage: 2 })
 
   await r.button('Settings').click()
   await r.page.getByRole('switch', { name: 'Tablet writing' }).click()
@@ -772,7 +769,7 @@ async function shareDiagram(r: ReaderApp) {
   })
   await expect
     .poll(() => itemsFor(r, id))
-    .toMatchObject([{ type: 'image', width: 240, height: 160, source: {} }])
+    .toMatchObject([{ type: 'image', width: 240, height: 160 }])
   await saved(pad)
   // Measuring the mirror during its entrance scale can move the simulated
   // pointer outside the crop handle by the time the drag starts.
@@ -1572,97 +1569,44 @@ test('Codex color edits preserve the active clipping', async ({ reader: r }) => 
   await saved(pad)
 })
 
-for (const action of [
-  'stop',
-  'erase last stroke',
-  'erase blue stroke',
-  'erase mixed stroke',
-  'another match',
-])
-  test(
-    'rechecks a pending Codex edit after a tablet gesture · ' + action,
-    async ({ reader: r }) => {
-      const id = await enable(r)
-      const pad = await tablet(r)
-      const mixed = action === 'erase mixed stroke'
-      if (mixed) {
-        await r.button('Edit').click()
-        await r.label('Note').fill('Blue arrow')
-        await r.button('Canvas').click()
-      }
-      await pair(r, pad, mixed)
-      const blue = mixed || action === 'erase blue stroke'
-      if (blue) {
-        await tool(pad, 'Ink color').click()
-        await tool(pad, 'Use blue').click()
-      }
-      await draw(pad, 160)
-      await saved(pad)
-      if (blue) {
-        await tool(pad, 'Ink color').click()
-        await tool(pad, 'Use rose').click()
-        await draw(pad, 395)
-        await saved(pad)
-      }
-      const [before] = await r.marks(id)
-      await r.button('Ask Codex').click()
-      await r.button('Full access').click()
-      // Hold the gesture until Codex is waiting on this tablet's acknowledgement.
-      const stop = action === 'stop'
-      const competing = action === 'another match'
-      if (!stop) await tool(pad, 'Eraser').click()
-      await pad.mouse.move(stop || competing ? 240 : 155, 300)
-      await pad.mouse.down()
-      await pad.mouse.move(stop || competing ? 290 : 220, 345, { steps: 8 })
-      await r
-        .label('Question for Codex')
-        .fill(blue ? 'Use the blue drawing on page 1' : 'Add both solutions to my handwritten note')
-      await r.button('Send question').click()
-      await expect(pad.locator('header [role=status]')).toHaveText('Updating canvas…')
-      if (stop) {
-        await r.button('Stop answer').click()
-        await expect(r.button('Stop answer')).toHaveCount(0)
-      }
-      if (competing)
-        await r.page.evaluate(
-          (m) =>
-            window.rillo.putMark({
-              ...m,
-              id: crypto.randomUUID(),
-              canvas: undefined,
-              note: 'New match',
-              created: m.created + 1,
-            }),
-          before,
-        )
-      await pad.mouse.up()
-      await expect(r.button('Stop answer')).toHaveCount(0)
-      if (!stop) expect((await r.audit()).at(-1).success).toBe(false)
-      if (competing) {
-        expect((await r.audit()).at(-1).text).toContain('list_notes')
-        expect(await r.marks(id)).toMatchObject([{ note: 'New match' }, before])
-      } else if (action === 'erase last stroke') {
-        expect(await r.marks(id)).toEqual([])
-      } else {
-        await saved(pad)
-        expect(await itemsFor(r, id)).toMatchObject(
-          blue ? [{ type: 'pen', color: 'rose' }] : [{ type: 'pen' }, { type: 'pen' }],
-        )
-        expect(await r.marks(id)).toMatchObject([{ id: before.id, note: before.note }])
-        if (mixed || stop) {
-          await r.ask('Add both solutions to my note')
-          await tool(pad, 'Undo drawing').click()
-          await saved(pad)
-          expect(await itemsFor(r, id)).toMatchObject(
-            mixed ? [{ color: 'blue' }, { color: 'rose' }] : [{ type: 'pen' }],
-          )
-          expect(await r.marks(id)).toMatchObject([
-            { id: before.id, note: (mixed ? 'Blue arrow\n\n' : '') + '1. $x=2$\n2. $y=3$' },
-          ])
-        }
-      }
-    },
+test('rechecks a pending Codex edit when another note matches during a tablet gesture', async ({
+  reader: r,
+}) => {
+  const id = await enable(r)
+  const pad = await tablet(r)
+  await pair(r, pad)
+  await draw(pad, 160)
+  await saved(pad)
+  const [before] = await r.marks(id)
+  await r.button('Ask Codex').click()
+  await r.button('Full access').click()
+  // Hold a gesture away from the ink until Codex is waiting for the tablet.
+  await tool(pad, 'Eraser').click()
+  await pad.mouse.move(240, 300)
+  await pad.mouse.down()
+  await pad.mouse.move(290, 345, { steps: 8 })
+  await r.label('Question for Codex').fill('Add both solutions to my handwritten note')
+  await r.button('Send question').click()
+  await expect(pad.locator('header [role=status]')).toHaveText('Updating canvas…')
+  await r.page.evaluate(
+    (m) =>
+      window.rillo.putMark({
+        ...m,
+        id: crypto.randomUUID(),
+        canvas: undefined,
+        note: 'New match',
+        created: m.created + 1,
+      }),
+    before,
   )
+  await pad.mouse.up()
+  await expect(r.button('Stop answer')).toHaveCount(0)
+  expect((await r.audit()).at(-1)).toMatchObject({
+    success: false,
+    text: expect.stringContaining('list_notes'),
+  })
+  expect(await r.marks(id)).toMatchObject([{ note: 'New match' }, before])
+})
 
 test('an authorized Codex drawing revision updates the paired page and preserves later pen edits', async ({
   reader: r,

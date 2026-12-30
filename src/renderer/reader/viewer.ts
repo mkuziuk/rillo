@@ -8,7 +8,6 @@ import type {
   Mark,
   Position,
   ReaderSettings,
-  SourceEnd,
   TextSpan,
 } from '../../shared/model'
 import type { Chapter } from '../books/types'
@@ -55,13 +54,7 @@ export function pageSwipe() {
   }
 }
 
-export type Hit = Location & {
-  before: string
-  match: string
-  after: string
-  span: TextSpan
-  endOffset?: number
-}
+export type Hit = Location & { before: string; match: string; after: string; span: TextSpan }
 export type SelectionInfo = {
   clip: Clip
   rect: DOMRect
@@ -106,7 +99,7 @@ export interface ScanProgress {
   total: number
   found: number
 }
-type AreaCapture = { image: string; boxes?: Box[]; endOffset?: number }
+type AreaCapture = { image: string; boxes?: Box[] }
 export type BookPages = Pick<
   ViewPort,
   'pageFor' | 'locationFor' | 'getPage' | 'search' | 'noteAnchor'
@@ -144,7 +137,7 @@ export interface ViewPort {
   keep?(location: Location): void
   pageFor(location: Location): number
   locationFor(page: number): Location
-  areaLocation(rect: DOMRect): Location & SourceEnd
+  pageAt(x: number, y: number): Location
   preview(page: number, signal: AbortSignal): Promise<HTMLCanvasElement | DocumentFragment>
   getPage(page: number, withImage?: boolean): Promise<Clip>
   passage(hit: Hit, lastPage: number): Promise<Clip | undefined>

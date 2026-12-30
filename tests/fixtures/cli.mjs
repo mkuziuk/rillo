@@ -18,13 +18,8 @@ const noteEdits = new Map([
   ['Add both solutions to my handwritten note', { append: solutions }],
   ['Make my violet stroke blue', { canvas: [{ type: 'style', item: 2, color: 'blue' }] }],
   ['Add both solutions to my note', { append: solutions }],
-  [
-    'Put the clipping behind my ink',
-    { canvas: [{ type: 'image', reference: 0, x: 20, y: 20, width: 480 }] },
-  ],
   ['Use the blue drawing on page 1', { append: solutions }],
   ['@note2', { append: solutions }],
-  ['Correct the note at the start', { find: 'start', text: 'start of **spring**' }],
   [
     'Label the disk and add both solutions',
     {
@@ -242,11 +237,7 @@ createInterface({ input: process.stdin })
       if (noteEdits.has(question))
         return tool(
           'list_notes',
-          question === 'Correct the note at the start'
-            ? { query: 'At the start' }
-            : question === 'Use the blue drawing on page 1'
-              ? { page: 1, query: 'blue' }
-              : {},
+          question === 'Use the blue drawing on page 1' ? { page: 1, query: 'blue' } : {},
         )
       if (question === 'Move it to my selection')
         return tool('update_note', { note: savedNotes?.[0]?.number, reference: 1 })

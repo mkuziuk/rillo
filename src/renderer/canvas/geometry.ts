@@ -5,8 +5,6 @@ import {
   maxObjectSize,
   minCropSpan,
   rounded,
-  strokeBounds,
-  strokePath,
   type CanvasItem,
   type Crop,
   type Label,
@@ -14,11 +12,12 @@ import {
   type Point,
   type Rect,
   type Segment,
+  type Stroke,
 } from '../../shared/canvas'
 import { scaleRange, transformItem } from '../../shared/canvasTransform'
 import { clamp } from '../../shared/model'
 
-export { rounded, strokePath }
+export { rounded }
 export const center = { x: 480, y: 270 }
 export const inset = 6
 
@@ -76,6 +75,21 @@ export function endpoint(item: Segment, end: 0 | 1): Point {
   return { x: item.points[end * 2], y: item.points[end * 2 + 1] }
 }
 
+// Painting, hit testing and exported bounds all use the same arrowhead.
+// Trace back through the tip to keep the entire shape a single open path.
+export function strokePath(item: Stroke): number[] {
+  if (item.type !== 'arrow') return item.points
+  const [x1, y1, x2, y2] = item.points
+  const dx = x2 - x1,
+    dy = y2 - y1
+  const length = Math.hypot(dx, dy)
+  if (!length) return item.points
+  const scale = Math.min(0.48, Math.max(10, item.size * 5.25) / length)
+  const x = dx * scale,
+    y = dy * scale
+  return [x1, y1, x2, y2, x2 - x - y / 2, y2 - y + x / 2, x2, y2, x2 - x + y / 2, y2 - y - x / 2]
+}
+
 export const lineHeight = 1.32
 export const font = (size: number) => '500 ' + size + 'px system-ui, sans-serif'
 const bounds = new WeakMap<CanvasItem, Rect>()
@@ -97,7 +111,23 @@ export function boxFor(item: CanvasItem): Rect {
   if (item.type === 'image' || item.type === 'plot') return item
   const cached = bounds.get(item)
   if (cached) return cached
-  const box = item.type === 'text' ? textBox(item) : strokeBounds(item)
+  let box: Rect
+  if (item.type === 'text') box = textBox(item)
+  else {
+    const points = strokePath(item)
+    let x = Infinity,
+      y = Infinity,
+      right = -Infinity,
+      bottom = -Infinity
+    for (let i = 0; i < points.length; i += 2) {
+      x = Math.min(x, points[i])
+      y = Math.min(y, points[i + 1])
+      right = Math.max(right, points[i])
+      bottom = Math.max(bottom, points[i + 1])
+    }
+    const pad = item.size / 2
+    box = { x: x - pad, y: y - pad, width: right - x + item.size, height: bottom - y + item.size }
+  }
   bounds.set(item, box)
   return box
 }

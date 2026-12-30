@@ -202,22 +202,22 @@ describe('page references', () => {
     expect(data.references).toEqual([
       { reference: 1, name: reply.label, kind: 'reply', text: reply.text },
     ])
-    const base = { chatId: 'c', bookId: 'b', time: 1 }
-    const messages = [
-      {
-        ...base,
-        id: 'local-id',
-        role: 'assistant' as const,
-        text: 'Here is a claim to verify',
-        interrupted: true,
-        contextSource: { endPage: 2 },
-      },
-      { ...base, role: 'user' as const, text: 'Really?', clips: [reply], id: 'm' },
-    ]
-    const { history, source } = priorTurns(messages, port, 2)
+    const history = priorTurns(
+      [
+        {
+          role: 'user',
+          text: 'Really?',
+          clips: [reply],
+          id: 'm',
+          chatId: 'c',
+          bookId: 'b',
+          time: 1,
+        },
+      ],
+      port,
+      1,
+    )
     expect(history[0].text).toBe('Really?\n[Quoted Codex reply] a claim to verify')
-    expect(source).toEqual({ endPage: 2 })
-    expect(priorTurns(messages, port, 1).history[0].text).toBe('Really?')
     expect(noteRequest({ text: 'Note' }, request, 2)).toMatchObject({ page: 2 })
     expect(() => noteRequest({ text: 'Note', reference: 1 }, request, 2)).toThrow('book reference')
   })
@@ -254,7 +254,7 @@ describe('page references', () => {
         text: 'Explain',
       },
     ]
-    expect(priorTurns(messages, port, 2).history[0].text).toBe('Explain')
+    expect(priorTurns(messages, port, 2)[0].text).toBe('Explain')
   })
   it('validates attachment ranges and limits', () => {
     expect(pageRange('4 – 6', 8, 3).numbers).toEqual([4, 5, 6])
@@ -286,7 +286,7 @@ describe('page references', () => {
     )
     expect(withinLimit({ ...page, span: { start: 211, end: 312 } }, port, 2)).toBe(false)
     const base = { time: 1, bookId: 'b', chatId: 'c', id: 'm' }
-    const { history } = priorTurns(
+    const history = priorTurns(
       [
         { ...base, role: 'user', text: 'Question', clips: [later] },
         { ...base, role: 'assistant', text: 'Something about page three' },
@@ -309,7 +309,7 @@ describe('page references', () => {
     ])
   })
   it('keeps later chapters and excerpts out of spoiler-limited context', async () => {
-    const { text: contents, source } = contentsFor(
+    const contents = contentsFor(
       {
         position: ask.current,
         spread: 1,
@@ -321,7 +321,6 @@ describe('page references', () => {
       2,
     )
     expect(contents).toBe('1 · Intro')
-    expect(source).toEqual({ endPage: 1 })
     const result = priorTurns(
       [
         {
@@ -337,9 +336,8 @@ describe('page references', () => {
       port,
       2,
     )
-    expect(result.history[0].text).toContain('limestone')
-    expect(result.history[0].text).not.toContain('Finale')
-    expect(result.source.endPage).toBe(2)
+    expect(result[0].text).toContain('limestone')
+    expect(result[0].text).not.toContain('Finale')
     const ctx = {
       port,
       last: 3,

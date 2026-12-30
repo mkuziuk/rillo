@@ -79,13 +79,6 @@ function fileVersion(
 function rowValue<T>(row: Record<string, unknown>): T {
   return JSON.parse(String(row.data)) as T
 }
-function storedMark(row: Record<string, unknown>) {
-  const mark = rowValue<Mark>(row)
-  // Older saves did not distinguish original artwork from later additions.
-  if (mark.answerId && mark.answerCanvasKey === undefined)
-    mark.answerCanvasKey = mark.canvas?.key ?? null
-  return mark
-}
 function coverBytes(value: string) {
   const data = value.match(/^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/)
   if (!data || data[1].length > 5_000_000) throw new Error('Invalid book cover.')
@@ -724,12 +717,12 @@ export class Storage {
     return this.db
       .prepare('SELECT data FROM marks WHERE book=? ORDER BY created DESC')
       .all(id)
-      .map(storedMark)
+      .map(rowValue<Mark>)
   }
   mark(book: string, id: string) {
     this.book(book)
     const row = this.db.prepare('SELECT data FROM marks WHERE book=? AND id=?').get(book, id)
-    return row && storedMark(row)
+    return row && rowValue<Mark>(row)
   }
   canvas(book: string, mark: string, key: string) {
     this.book(book)

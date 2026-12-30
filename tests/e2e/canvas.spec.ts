@@ -1026,10 +1026,7 @@ test('draws on a selected PDF area, retaining the original clipping and its anch
   expect(mark.type).toBe('clip')
   expect(mark.image).toMatch(/^data:image/)
   expect(mark.image).not.toEqual(mark.canvas?.preview)
-  expect(await art(r, mark)).toMatchObject([
-    { type: 'image', source: { endPage: 1 } },
-    { type: 'highlighter' },
-  ])
+  expect(await art(r, mark)).toMatchObject([{ type: 'image' }, { type: 'highlighter' }])
   await r.button('Table of contents').click()
   await r.button('Notes').click()
   await r.button('Read note on page 1').click()
@@ -1097,7 +1094,7 @@ test('Full access reads and edits an existing handwritten solution without an at
   await r.restart()
   await r.open(book.title)
   const marks = await r.marks(book.id)
-  expect(marks).toEqual([{ ...original, note: '1. $x=2$\n2. $y=3$', textSource: { endPage: 2 } }])
+  expect(marks).toEqual([{ ...original, note: '1. $x=2$\n2. $y=3$' }])
   expect(await art(r, marks[0])).toEqual(ink)
   await r.button('Note saved · p. 2').click()
   await expect(r.page.locator('.note-reading .katex')).toHaveCount(2)
@@ -1118,80 +1115,6 @@ test('Full access reads and edits an existing handwritten solution without an at
   expect(off.at(-3).methods).not.toContain('read_note')
   expect(off.at(-1)).toMatchObject({ success: false, hasImage: false })
 })
-
-for (const answer of ['Use the blue drawing on page 1', '@note2'])
-  test(
-    'chooses between two handwritten notes on the same page after clarification with ' + answer,
-    async ({ reader: r }) => {
-      const book = await startNote(r)
-      for (const second of [false, true]) {
-        if (second) await r.button('Add canvas note').click()
-        const color = second && answer !== '@note2' ? 'rose' : 'blue'
-        await r.button('Ink color').click()
-        await r.button('Use ' + color).click()
-        await drag(r, 120, second ? 165 : 115, 270, second ? 115 : 165)
-        await r.button('Save').click()
-        await expect(board(r)).toHaveCount(0)
-      }
-      const before = await r.marks(book.id)
-      expect(before.map((m) => m.canvas?.label)).toEqual(['Drawing', 'Drawing'])
-      await r.button('Close navigation').click()
-      await r.button('Ask Codex').click()
-      await r.button('Full access').click()
-      if (answer === '@note2') {
-        await r.allowSpoilers()
-        await r.button('Add a reference').click()
-        await r.button('Add pages…').click()
-        await r.page.locator('#attach-pages').fill('2')
-        await r.button('Add to question').click()
-      }
-      await r.ask('Add both solutions to my note')
-      await expect(r.page.locator('.chat-answer').last()).toContainText('Which note should I edit?')
-      expect(await r.marks(book.id)).toEqual(before)
-      const listed = JSON.parse((await r.audit()).at(-3).text).notes
-      expect(listed.map((n: { number: number }) => n.number)).toEqual([1, 2])
-      const chosen =
-        answer === '@note2'
-          ? before[1]
-          : before.find((m) => m.canvas?.description.includes('blue'))!
-      const ink = await art(r, chosen)
-      if (answer === '@note2') {
-        await r.restart()
-        await r.open(book.title)
-        await r.label('Question for Codex').fill('Leave @note1 alone.')
-        await r.button('Send question').click()
-        await expect(r.page.getByText(/Reply with just the note label/)).toBeVisible()
-        await r.label('Question for Codex').fill('@note3, please.')
-        await r.button('Send question').click()
-        await expect(
-          r.page.getByText('Choose a note number from the previous reply.'),
-        ).toBeVisible()
-      }
-      await r.ask(answer)
-      await r.restart()
-      await r.open(book.title)
-      expect(await r.marks(book.id)).toEqual(
-        before.map((m) =>
-          m.id === chosen.id
-            ? {
-                ...m,
-                note: '1. $x=2$\n2. $y=3$',
-                ...(answer === '@note2' && { textSource: { endPage: 2 } }),
-              }
-            : m,
-        ),
-      )
-      expect(await art(r, chosen)).toEqual(ink)
-      if (answer === '@note2') {
-        await r.button('Note saved · p. 1').click()
-        await r.button('Edit').click()
-        await r.label('Note').fill('')
-        await r.button('Save').click()
-        await expect(r.page.locator('.note-editor')).toHaveCount(0)
-        expect(await r.marks(book.id)).toEqual(before)
-      }
-    },
-  )
 
 test('edits a mixed note on a rotated, trimmed PDF without moving the clipping or changing ink', async ({
   reader: r,
@@ -1249,7 +1172,6 @@ test('edits a mixed note on a rotated, trimmed PDF without moving the clipping o
   )
   expect(audit.at(-2).imageHash).toBe(createHash('sha256').update(before.image!).digest('hex'))
   expect(audit.at(-1)).toMatchObject({ success: true, hasImage: true })
-  await r.ask('Put the clipping behind my ink')
   await trim()
   await r.restart()
   await r.open(book.title)
@@ -1259,11 +1181,7 @@ test('edits a mixed note on a rotated, trimmed PDF without moving the clipping o
   expect(marks).toEqual([
     { ...before, note: before.note + '\n\n1. $x=2$\n2. $y=3$', canvas: expect.anything() },
   ])
-  expect(await art(r, marks[0])).toMatchObject([
-    { type: 'image' },
-    items[0],
-    { type: 'text', text: 'Disk' },
-  ])
+  expect(await art(r, marks[0])).toMatchObject([items[0], { type: 'text', text: 'Disk' }])
   await r.button('Note saved · p. 1').last().click()
   await expect(r.page.locator('.note-reading .katex')).toHaveCount(3)
   await r.button('Go to note source').click()

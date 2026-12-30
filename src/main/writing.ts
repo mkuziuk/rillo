@@ -3,7 +3,6 @@ import { copyFile, lstat, mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { canvasEdits, validCrop } from '../shared/canvas'
 import {
-  extendsPastLimit,
   highlightColors,
   isBookClip,
   isSelectedText,
@@ -51,24 +50,16 @@ export class WritingSession {
 
   // Check only rows saved during this turn. Use the current revision, including
   // any strokes or labels beyond the compact summary sent to the reader.
-  checkNoteChanges(
-    ids: Set<string>,
-    target: string,
-    filter: NonNullable<NoteCall['filter']>,
-    preventSpoilers = true,
-  ) {
+  checkNoteChanges(ids: Set<string>, target: string, filter: NonNullable<NoteCall['filter']>) {
     const { last, boundary, start, end } = filter
     const later = ({ page, offset }: Location) =>
       offset !== undefined && boundary !== undefined ? offset >= boundary : page > last
     for (const id of ids) {
       if (id === target) continue
       const mark = this.storage.mark(this.bookId, id)
-      if (
-        !mark ||
-        later(mark) ||
-        extendsPastLimit(mark, last, () => boundary, later, preventSpoilers)
-      )
-        continue
+      if (!mark || later(mark) || mark.citations?.some(later)) continue
+      if (mark.boxes?.some((box) => (box.page ?? mark.page) > last)) continue
+      if (mark.span && boundary !== undefined && mark.span.end > boundary) continue
       let page = mark.page
       if (mark.offset !== undefined && start !== undefined && end !== undefined && filter.page) {
         if (mark.offset < start || mark.offset >= end) continue
@@ -200,15 +191,8 @@ export function noteRequest(
   if (update && !note) throw new Error('Choose one note by number. If unclear, ask the reader.')
   if (!update && args.note !== undefined)
     throw new Error('Use update_note to edit an existing note.')
-  const {
-    text,
-    append,
-    find,
-    quote,
-    occurrence,
-    color,
-    page: requestedPage = ask.current.page,
-  } = args
+  const { text, append, find, quote, occurrence, color } = args
+  const requestedPage = args.page === undefined ? ask.current.page : args.page
   if (append !== undefined && (!update || text !== undefined))
     throw new Error('Use append only in update_note, without text.')
   if (
@@ -295,9 +279,6 @@ export function noteRequest(
     ...(canvas && { canvas }),
     ...(keepAnchor && { keepAnchor: true }),
     ...(valid(reference) && { reference }),
-    // History references use local media URLs. The active request already
-    // resolved these to the original bytes for this book.
-    ...(clip?.image && clip.kind !== 'page' && { referenceImage: clip.image }),
     ...(typeof quote === 'string' && { quote }),
     ...(area && { area }),
     ...(valid(occurrence) && { occurrence }),

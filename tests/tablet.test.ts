@@ -104,15 +104,6 @@ describe('tablet ink', () => {
     expect(() => readEdits(Array(17).fill(add(ink)))).toThrow()
   })
 
-  it('keeps picture sources on the desktop without changing the tablet edit format', () => {
-    const drawing = new TabletDrawing([], false)
-    const imported = { ...picture, source: {} }
-    const edit = drawing.edit(drawing.scene, [imported], true)
-    expect(readEdits([edit])).toEqual([add(picture)])
-    expect(() => readEdits([add(imported)])).toThrow()
-    expect(drawing.edit(drawing.scene, [imported], false)).toMatchObject({ item: imported })
-  })
-
   it('preserves undo order, never erases a whole existing note and rejects stale undo targets', () => {
     const drawing = new TabletDrawing([picture], false)
     drawing.apply(stroke)
@@ -490,10 +481,7 @@ describe('local tablet host', () => {
     other.send(seal(invitation, { type: 'join', challenge, key: keyString(newKey()) }))
     expect((await once(other, 'close'))[0]).toBe(4003)
     const snapshot = once(ws, 'message')
-    session.approve(String(request.code), 'note', {
-      ...page,
-      items: [{ ...picture, source: { endPage: 623 } }],
-    })
+    session.approve(String(request.code), 'note', page)
     const [bytes] = await snapshot
     expect(() => unseal(invitation, bytes)).toThrow()
     expect(unseal(key, bytes)).toEqual({ type: 'page', version: 1, ...page })

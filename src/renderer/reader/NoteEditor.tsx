@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent } from 'react'
-import type { PutNote } from '../chat/writing'
 import {
   ArrowUpRight,
   Bold,
@@ -21,7 +20,6 @@ import {
 } from 'lucide-react'
 import { clamp, errorMessage, highlightColors } from '../../shared/model'
 import { labeledPage } from '../../shared/pageLabels'
-import { editedTextSource } from './marks'
 import { chapterAt, type ReadingState, type ViewPort } from './viewer'
 import type { Citation, HighlightColor, Mark } from '../../shared/model'
 import type { CanvasItem, CanvasNote } from '../../shared/canvas'
@@ -147,7 +145,7 @@ export function NoteEditor({
   port: ViewPort
   initialMode: NoteMode
   existing: boolean
-  onSave: PutNote
+  onSave: (mark: Mark, expectedCanvas?: string | null, original?: Mark) => Promise<boolean>
   writeOnTablet?: WriteOnTablet
   sharedId?: string
   onRemove: () => void
@@ -282,9 +280,7 @@ export function NoteEditor({
     return {
       ...initial,
       ...location,
-      ...(!openedExisting && initial.answerId && { answerCanvasKey: canvas?.key ?? null }),
       note: text,
-      textSource: editedTextSource(initial, text),
       canvas,
       color,
       type: initial.image ? 'clip' : text || canvas ? 'note' : 'highlight',

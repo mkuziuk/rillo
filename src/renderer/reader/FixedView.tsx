@@ -92,14 +92,6 @@ const setBox = (el: HTMLElement, box: Box) =>
     width: box.w * 100 + '%',
     height: box.h * 100 + '%',
   })
-function intersects(rect: DOMRect, frame: DOMRect) {
-  return (
-    rect.right > frame.left &&
-    rect.left < frame.right &&
-    rect.bottom > frame.top &&
-    rect.top < frame.bottom
-  )
-}
 function rectsForRange(range: Range, host: HTMLElement) {
   const boxes: Box[] = []
   for (const sheet of host.querySelectorAll<HTMLElement>('.fixed-sheet')) {
@@ -115,7 +107,13 @@ function rectsForRange(range: Range, host: HTMLElement) {
     // overlapping rectangles to avoid double-darkening the same line.
     for (const rect of Array.from(range.getClientRects()).filter(validRect)) {
       // The hidden margins of adjacent pages can overlap in a spread.
-      if (!intersects(rect, frame)) continue
+      if (
+        rect.right <= frame.left ||
+        rect.left >= frame.right ||
+        rect.bottom <= frame.top ||
+        rect.top >= frame.bottom
+      )
+        continue
       const box = localBox(rect, bounds, page)
       if (box.w < 0.0002 || box.h < 0.0002 || (box.h > 0.25 && box.w > 0.7)) continue
       const previous = boxes.at(-1)
@@ -629,20 +627,13 @@ class FixedLayout implements ViewPort {
   locationFor(page: number) {
     return { page: clamp(page, 1, this.count) }
   }
-  areaLocation(rect: DOMRect) {
-    // Keep the midpoint anchor. A screenshot can span several sheets even
-    // when its corners land in the margins or gutter.
-    const x = rect.left + rect.width / 2,
-      y = rect.top + rect.height / 2
-    let page = this.page,
-      last = 0
-    for (const [number, sheet] of this.sheets) {
+  pageAt(x: number, y: number) {
+    for (const [, sheet] of this.sheets) {
       const r = sheet.el.getBoundingClientRect()
-      if (!intersects(rect, r)) continue
-      last = Math.max(last, number)
-      if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) page = number
+      if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)
+        return { page: sheet.geometry.page }
     }
-    return { page, endPage: last > page ? last : undefined }
+    return { page: this.page }
   }
   returnLocation() {
     return { page: this.page, scroll: this.anchor, horizontal: horizontalPosition(this.host) }

@@ -28,7 +28,6 @@ import {
 import type { Book, Chat, Clip, Location, Mark, Message } from '../../shared/model'
 import type { ReadingState, ViewPort } from '../reader/viewer'
 import { chatPanelWidth, minimumChatWidth } from '../reader/viewer'
-import { sameReference } from '../reader/marks'
 import { Busy, Confirm, IconButton, Logo, Modal, Pop, cx, useCurrent } from '../components/UI'
 import { newChatShortcut } from '../platform'
 import { useApp } from '../state'
@@ -503,11 +502,16 @@ export default function ChatPane(props: ChatProps) {
       if (
         !currentClips.current.some(
           (c) =>
-            sameReference(c, clip) &&
+            c.kind === clip.kind &&
+            c.markId === clip.markId &&
             c.reply?.id === clip.reply?.id &&
             c.reply?.start === clip.reply?.start &&
             c.document?.hash === clip.document?.hash &&
-            c.label === clip.label,
+            c.label === clip.label &&
+            c.text === clip.text &&
+            c.image === clip.image &&
+            c.offset === clip.offset &&
+            c.page === clip.page,
         )
       )
         setClips((prev) => [...prev, clip])

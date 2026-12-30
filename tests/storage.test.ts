@@ -30,95 +30,6 @@ async function add() {
 }
 
 describe('library storage', () => {
-  it('rejects overlapping edits and stale editor drafts even when the ink revision is unchanged', async () => {
-    const { id: bookId } = await add()
-    const original: Mark = {
-      bookId,
-      id: 'lecture',
-      type: 'note',
-      page: 1,
-      chapter: '',
-      quote: '',
-      color: 'blue',
-      note: 'Lecture 3',
-      created: 1,
-    }
-    db.putMark(original)
-    const saved = { ...original, note: 'Lecture 3\n\nx=2' }
-    db.putMark(saved, null, original)
-    // Both clients read the same version before the renderer had reflected the first save.
-    expect(() => db.putMark({ ...original, note: 'Lecture 3\n\ny=3' }, null, original)).toThrow(
-      'changed',
-    )
-    expect(() => db.removeMark(original.id, original)).toThrow('changed')
-    expect(db.marks(bookId)).toEqual([saved])
-    db.putMark({ ...saved, quote: 'Water' }, null, saved)
-    expect(() => db.putMark(original, null, saved)).toThrow('changed')
-    db.removeMark(original.id)
-    expect(() => db.putMark(saved, null, saved)).toThrow('removed')
-    expect(db.marks(bookId)).toEqual([])
-  })
-
-  it('rechecks competing edits within the searched page and the frozen spoiler limit', async () => {
-    const { id: bookId } = await add()
-    const session = new WritingSession(db, bookId, 'chat', join(temp, 'draft'))
-    const note: Mark = {
-      bookId,
-      id: 'b',
-      type: 'note',
-      page: 1,
-      offset: 45,
-      chapter: '',
-      quote: '',
-      color: 'blue',
-      note: 'Lecture 3',
-      created: 1,
-    }
-    const filter = { page: 1, query: 'lecture', start: 0, end: 100, last: 2, boundary: 200 }
-    const check = () => session.checkNoteChanges(new Set([note.id]), 'a', filter)
-    for (const hidden of [
-      { offset: 100 },
-      { citations: [{ page: 3 }] },
-      { citations: [{ page: 1, offset: 200 }] },
-      { citations: [{ page: 1, boxes: [{ page: 3, x: 0, y: 0, w: 1, h: 1 }] }] },
-      { citations: [{ page: 1, offset: 45, span: { start: 45, end: 201 } }] },
-      { boxes: [{ page: 3, x: 0, y: 0, w: 1, h: 1 }] },
-      { span: { start: 45, end: 201 } },
-    ]) {
-      db.putMark({ ...note, ...hidden })
-      expect(check).not.toThrow()
-    }
-    // Undo can shorten a book while both matches remain on its first page.
-    db.putMark({ ...note, textSource: { endOffset: 300 } })
-    expect(check).not.toThrow()
-    const unrestricted = () => session.checkNoteChanges(new Set([note.id]), 'a', filter, false)
-    expect(unrestricted).toThrow('list_notes')
-    db.putMark({ ...note, span: { start: 45, end: 201 } })
-    expect(unrestricted).not.toThrow()
-    db.putMark({ ...note, page: 8, citations: [{ page: 3, offset: 190 }] })
-    expect(check).toThrow('list_notes')
-  })
-
-  it('identifies legacy text-only answers before adding the first drawing', async () => {
-    const { id: bookId } = await add()
-    const answer: Mark = {
-      bookId,
-      id: 'answer',
-      answerId: 'message',
-      type: 'note',
-      page: 1,
-      chapter: '',
-      quote: '',
-      note: 'Proof',
-      color: 'blue',
-      created: 1,
-      citations: [{ page: 5 }],
-    }
-    db.putMark(answer)
-    expect(db.marks(bookId)[0].answerCanvasKey).toBeNull()
-    expect(db.mark(bookId, answer.id)?.answerCanvasKey).toBeNull()
-  })
-
   it('stores canvas objects separately, protects newer saves and removes them with the note', async () => {
     const { id: bookId } = await add()
     const mark: Mark = {
@@ -146,19 +57,26 @@ describe('library storage', () => {
     expect(listed.canvas?.preview).toBe(mark.canvas?.preview)
     expect(listed.canvas?.items).toBeUndefined()
     db.putMark({ ...listed, color: 'purple' })
-    expect(() => db.putMark(mark, 'version1', listed)).toThrow('changed')
+    // A Codex save and an editor draft can share a canvas revision and differ in text.
+    const [active] = db.marks(bookId)
+    const saved = { ...active, note: 'Lecture 3' }
+    db.putMark(saved, 'version1', active)
+    expect(() => db.putMark(mark, 'version1', active)).toThrow('changed')
+    expect(() => db.removeMark(mark.id, active)).toThrow('changed')
+    expect(db.marks(bookId)).toEqual([saved])
     expect(db.canvas(bookId, mark.id, 'version1')).toEqual(mark.canvas?.items)
     expect(() => db.canvas(bookId, mark.id, 'other')).toThrow()
     expect(() => db.putMark({ ...mark, canvas: undefined }, null)).toThrow('changed')
     expect(() => db.putMark({ ...mark, canvas: undefined })).toThrow('changed')
     expect(() => db.putMark(mark)).toThrow('changed')
-    db.putMark({ ...mark, canvas: { ...mark.canvas!, key: 'version2' } }, 'version1')
-    expect(() => db.removeMark(mark.id, listed)).toThrow('changed')
+    db.putMark({ ...saved, canvas: { ...mark.canvas!, key: 'version2' } }, 'version1')
     expect(() => db.putMark(mark, 'version1')).toThrow('changed')
     expect(() => db.putMark(listed)).toThrow('changed')
     expect(() => db.putMark({ ...mark, canvas: { ...mark.canvas!, items: [] } })).toThrow()
     expect(db.canvas(bookId, mark.id, 'version2')).toEqual(mark.canvas?.items)
-    db.removeMark(mark.id, db.marks(bookId)[0])
+    expect(() => db.removeMark(mark.id, saved)).toThrow('changed')
+    db.removeMark(mark.id)
+    expect(() => db.putMark(saved, null, saved)).toThrow('removed')
     expect(() => db.canvas(bookId, mark.id, 'version2')).toThrow()
     db.putMark(mark, null)
     db.putMark({ ...listed, canvas: undefined }, 'version1')

@@ -1,4 +1,3 @@
-import type { SourceEnd } from './model'
 import { samplePlot } from './plot'
 
 export const inks = [
@@ -38,8 +37,8 @@ export type Plot = Rect & { type: 'plot'; expression: string; color: Ink; from: 
 // edges as fractions of the original bitmap so resizing never bakes in a crop.
 export type Crop = { left: number; top: number; right: number; bottom: number }
 export const fullImage: Crop = { left: 0, top: 0, right: 1, bottom: 1 }
-export type Picture = Rect & { type: 'image'; src: string; crop?: Crop; source?: SourceEnd }
-export type CanvasItem = (Stroke | Label | Plot | Picture) & { source?: SourceEnd }
+export type Picture = Rect & { type: 'image'; src: string; crop?: Crop }
+export type CanvasItem = Stroke | Label | Plot | Picture
 
 // Keep the two endpoints in drawing order. The arrowhead is derived from the
 // second endpoint, so reversing or resizing the shaft never leaves it behind.
@@ -51,81 +50,10 @@ export const isSegment = (item: CanvasItem | undefined): item is Segment =>
  * items is present on a write or undo, never on a shelf or reader listing. */
 export type CanvasNote = {
   key: string
-  source?: SourceEnd
   preview: string
   label: string
   description: string
   items?: CanvasItem[]
-}
-
-// Painting, hit testing and exported bounds all use the same arrowhead.
-// Trace back through the tip to keep the entire shape a single open path.
-export function strokePath(item: Stroke): number[] {
-  if (item.type !== 'arrow') return item.points
-  const [x1, y1, x2, y2] = item.points
-  const dx = x2 - x1,
-    dy = y2 - y1
-  const length = Math.hypot(dx, dy)
-  if (!length) return item.points
-  const scale = Math.min(0.48, Math.max(10, item.size * 5.25) / length)
-  const x = dx * scale,
-    y = dy * scale
-  return [x1, y1, x2, y2, x2 - x - y / 2, y2 - y + x / 2, x2, y2, x2 - x + y / 2, y2 - y - x / 2]
-}
-
-export function strokeBounds(item: Stroke): Rect {
-  const points = strokePath(item)
-  let x = Infinity,
-    y = Infinity,
-    right = -Infinity,
-    bottom = -Infinity
-  for (let i = 0; i < points.length; i += 2) {
-    x = Math.min(x, points[i])
-    y = Math.min(y, points[i + 1])
-    right = Math.max(right, points[i])
-    bottom = Math.max(bottom, points[i + 1])
-  }
-  const pad = item.size / 2
-  return { x: x - pad, y: y - pad, width: right - x + item.size, height: bottom - y + item.size }
-}
-
-// Search and inspection use the same coordinates. Text widths depend on
-// the renderer's fonts, so only the label's origin is used in a search.
-export function describeCanvas(items: CanvasItem[], bounds?: (item: CanvasItem) => Rect) {
-  const labels: string[] = []
-  const parts: string[] = []
-  for (const [i, item] of items.entries()) {
-    const b = bounds?.(item) ?? ('points' in item ? strokeBounds(item) : item)
-    const coords = 'width' in b ? [b.x, b.y, b.width, b.height] : [b.x, b.y]
-    const box = coords.map(Math.round).join(',')
-    const title =
-      item.type === 'text'
-        ? item.text
-        : item.type === 'plot'
-          ? 'y = ' + item.expression.replace(/^\s*y\s*=\s*/i, '')
-          : ''
-    if (title) labels.push(title)
-    parts.push(
-      '#' +
-        (i + 1) +
-        ' ' +
-        item.type +
-        ' [' +
-        box +
-        ']' +
-        ('color' in item ? ' ' + item.color : '') +
-        ('size' in item ? ' size ' + item.size : '') +
-        (isSegment(item) ? ' points [' + item.points.join(',') + ']' : '') +
-        (item.type === 'image' && item.crop ? ' crop ' + JSON.stringify(item.crop) : '') +
-        (title ? ' ' + title : '') +
-        (item.type === 'plot' ? ' for x in [' + item.from + ',' + item.to + ']' : ''),
-    )
-  }
-  return {
-    label: labels.join(' · '),
-    parts,
-    description: 'Canvas items [x,y,width,height]\n' + parts.join('\n'),
-  }
 }
 
 export const maxItems = 1000
@@ -332,8 +260,7 @@ export function canvasEdits(value: unknown, update: boolean, images: boolean[]):
     const width = raw.width ?? 420
     if (type === 'image') {
       if (++pictures > maxImages) throw new Error('Use up to 16 images on one canvas.')
-      const available = reference === 0 ? update : images[reference - 1]
-      if (!Number.isInteger(reference) || !available || !between(width, 32, 4096))
+      if (!Number.isInteger(reference) || !images[reference - 1] || !between(width, 32, 4096))
         throw new Error('Choose the number of a supplied image and a width of 32 to 4,096.')
       edits.push({ type, x, y, width, reference, item, crop })
       continue
