@@ -125,7 +125,7 @@ createInterface({ input: process.stdin })
           .map((t) => t.name),
         drawingTools: p.dynamicTools
           .filter((t) =>
-            ['plot', 'line', 'arrow', 'crop'].every((name) =>
+            ['plot', 'line', 'arrow', 'crop', 'visual'].every((name) =>
               t.inputSchema?.properties?.canvas?.items?.properties?.type?.enum?.includes(name),
             ),
           )
@@ -188,6 +188,15 @@ createInterface({ input: process.stdin })
           </body></html>`,
         })
       }
+      if (question === 'Save that graph to a canvas')
+        return tool('add_note', {
+          canvas: [{ type: 'visual', title: 'Graph only', x: 80, y: 120, width: 340 }],
+        })
+      if (question === 'Show a dial and add it to the same canvas')
+        return tool('html_render', {
+          title: 'Dial',
+          html: '<label>Angle <input type="range"></label>',
+        })
       if (question === 'Just the graph')
         return tool('html_render', {
           title: 'Graph only',
@@ -557,6 +566,15 @@ $$\underbrace{a_1 + a_2 + a_3 + a_4 + a_5 + a_6 + a_7 + a_8 + a_9 + a_{10} + a_{
         notify('turn/completed', { turn: { id: turnId, status: 'completed', items: [] } })
         return
       }
+      if (
+        result.success &&
+        question === 'Show a dial and add it to the same canvas' &&
+        text.startsWith('Shown')
+      )
+        return tool('update_note', {
+          note: 1,
+          canvas: [{ type: 'visual', title: 'Dial', x: 460, y: 120 }],
+        })
       if (result.success && /^(Updated the same note|Saved a note)/.test(text)) {
         finish('Your note is ready.')
         return

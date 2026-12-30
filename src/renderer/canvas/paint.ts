@@ -123,6 +123,13 @@ function drawPicture(ctx: Context, item: Picture, img: HTMLImageElement) {
   const { left, top, right, bottom } = item.crop ?? fullImage
   const w = img.naturalWidth,
     h = img.naturalHeight
+  let { x, y } = item
+  if (item.visual) {
+    // Centering an odd-height figure can blur every line of text by half a pixel.
+    const { a, d, e, f } = ctx.getTransform()
+    x = (Math.round(a * x + e) - e) / a
+    y = (Math.round(d * y + f) - f) / d
+  }
   ctx.imageSmoothingQuality = 'high'
   ctx.drawImage(
     img,
@@ -130,8 +137,8 @@ function drawPicture(ctx: Context, item: Picture, img: HTMLImageElement) {
     top * h,
     (right - left) * w,
     (bottom - top) * h,
-    item.x,
-    item.y,
+    x,
+    y,
     item.width,
     item.height,
   )

@@ -26,6 +26,7 @@ import { anchorSources, markSources, sameSources, sameTextSources } from '../../
 import { sourceLimits } from '../../shared/bookContext'
 import type { CanvasItem, CanvasNote } from '../../shared/canvas'
 import type { CanvasHandle } from '../canvas/CanvasEditor'
+import type { VisualInsert } from '../canvas/document'
 import { editingSources } from '../canvas/sourceEdits'
 import { useApp } from '../state'
 import { MarkdownView } from '../components/MarkdownView'
@@ -134,6 +135,7 @@ export function Colors({
 
 export function NoteEditor({
   initial,
+  insert,
   reading,
   port,
   initialMode,
@@ -146,6 +148,7 @@ export function NoteEditor({
   onClose,
 }: {
   initial: Mark
+  insert?: VisualInsert
   reading: ReadingState
   port: ViewPort
   initialMode: NoteMode
@@ -177,6 +180,7 @@ export function NoteEditor({
       .catch((e) => {
         if (active) {
           setMode('edit')
+          setBusy(false)
           error(e)
         }
       })
@@ -185,6 +189,7 @@ export function NoteEditor({
     }
   }, [mode, CanvasEditor, error])
   const [draft, setDraft] = useState<CanvasItem[]>()
+  const inserted = useRef<CanvasItem[] | undefined>(undefined)
   const [sources] = useState(() => editingSources(initial, reading.position, port))
   // The read view and Save share one rasterization of the same immutable draft.
   const renderDraft = useMemo(() => {
@@ -194,7 +199,7 @@ export function NoteEditor({
         m.canvasNote(draft ?? [], undefined, sources),
       ))
   }, [draft, sources])
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(!!insert)
   const [showClip, setShowClip] = useState(false)
   const board = useRef<CanvasHandle>(null)
   const drawing = mode === 'canvas'
@@ -224,7 +229,8 @@ export function NoteEditor({
   const canSave = ready && (!plainNote || !!note.trim() || hasCanvas)
   const canShare = ready && (!openedExisting || canSave)
   const textChanged = note !== initial.note || !sameTextSources(originalRanges, textSources)
-  const changed = textChanged || color !== initial.color || moved || draft !== undefined
+  const noteChanged = textChanged || color !== initial.color || moved
+  const changed = noteChanged || draft !== undefined
   const saved = existing && !changed
   const location = useMemo(() => {
     // Keep an unchanged note at its exact text offset, even after reflow.
@@ -262,7 +268,8 @@ export function NoteEditor({
   const scroll = useRef({ edit: 0, read: 0 })
 
   function switchMode(next: NoteMode) {
-    if (next === 'canvas' && sharedId && (sharing || initial.canvas)) {
+    if (busy) return
+    if (next === 'canvas' && sharedId && !insert && (sharing || initial.canvas)) {
       void sendToTablet(true)
       return
     }
@@ -306,7 +313,8 @@ export function NoteEditor({
 
   function close() {
     if (saving || busy || sending) return
-    if (changed) setConfirm(true)
+    // Cancelling the unedited copy leaves the original in chat.
+    if (noteChanged || (draft && draft !== inserted.current)) setConfirm(true)
     else onClose()
   }
   function go(location: Citation) {
@@ -546,9 +554,13 @@ export function NoteEditor({
         <CanvasEditor
           ref={board}
           initial={initial}
+          insert={insert}
           sources={writtenAt.current}
           visible={drawing}
-          onChange={setDraft}
+          onChange={(items) => {
+            if (insert && busy) inserted.current = items
+            setDraft(items)
+          }}
           onBusy={setBusy}
         />
       ) : (

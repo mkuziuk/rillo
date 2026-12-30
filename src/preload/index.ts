@@ -57,6 +57,7 @@ const api: Rillo = {
   saveChat: (chat) => invoke('saveChat', chat),
   history: (id) => invoke('history', id),
   visualURL: (html, layout) => invoke('visualURL', html, layout),
+  canvasVisual: (html, dark) => invoke('canvasVisual', html, dark),
   saveMessage: (message, conversation) => invoke('saveMessage', message, conversation),
   deleteChat: (id) => invoke('deleteChat', id),
   openChatState: (book, chat) => invoke('openChatState', book, chat),

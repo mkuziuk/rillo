@@ -51,6 +51,7 @@ Choose **Notes → Add canvas note** or **⌘N → Canvas**. A sketch and Markdo
 - **Pen (P)** and **Highlighter (H)** remember separate thicknesses. Hold **Shift** for straight strokes. **Line (L)** and **Arrow (A)** snap to angles with **Shift**.
 - **Text box (T)** adds labels. **Shift-Return** inserts a line and **Return** finishes.
 - Use **Insert image (I)**, paste or drop a picture. Drag an edge handle to crop it or drag back out to reveal the original. The note keeps the full image.
+- For a [visual from Codex](#add-a-chat-visual-to-a-canvas), double-click it with **Select and move (V)** or choose **Interact**. **Esc** returns to drawing.
 - **Plot function (G)** previews expressions like `sin(πx/6)` or `exp(-x^2)`. Choose the x range and select **Plot**. Angles use radians.
 - **Select and move (V)** picks an object. Drag on empty paper to select a rectangle. Double-click a label or plot to edit it.
 - **Rectangle selection (R)** and **Lasso selection (F)** select everything fully inside the outline, even over an image. Drag inside the selection to move it or drag the round corner to scale it as a group. **Escape** cancels a drag or clears the selection. Each move or resize takes one **Undo**.
@@ -104,6 +105,16 @@ Open [*Notes on Diffy Qs*, Figure 8.8](https://www.jirka.org/diffyqs/diffyqs.pdf
 </picture>
 
 Move the slider and choose **Enlarge visual**. Press **Esc** to return at the same angle. Reopening the conversation resets the graph. **Save answer to Notes** keeps the explanation. Exporting chat includes the HTML as code. [Sources and credits](credits.md#readme-demos)
+
+### Add a chat visual to a canvas
+
+Choose **Add to canvas** under the graph or in its enlarged view. Your first canvas opens on the current page. If the book already has drawings, choose one of the thumbnails or **New canvas**. Move the graph into place, draw on it and choose **Save**.
+
+Choose **Interact** to try the controls. **Done** returns to drawing. The note keeps its own copy even if you delete the chat. Each session starts with the original values. Note previews, exports and paired tablets show a still image.
+
+With **Full access** on, you can also ask Codex to save a visual from the current reply or recent conversation. If two visuals share a title, Codex uses the latest one.
+
+[Watch the recording](canvas-visual.webp) · [See the graph on the canvas](canvas-visual.png) · [Figure source and license](credits.md#readme-demos)
 
 ### Try a diagram and a page lookup
 

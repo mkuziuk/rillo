@@ -176,7 +176,7 @@ describe('lines and arrows', () => {
   })
 })
 
-describe('image crops', () => {
+describe('canvas images', () => {
   const picture: Picture = {
     type: 'image',
     src: 'data:image/png;base64,abc',
@@ -185,6 +185,30 @@ describe('image crops', () => {
     width: 400,
     height: 200,
   }
+  it('keeps bounded visual source with the cropped and moved still', () => {
+    const visual = { title: 'Graph', height: 200, html: '<input type="range">' }
+    const item = { ...picture, visual }
+    const cropped = cropPicture(item, { ...fullImage, left: 0.1 })
+    const moved = transformItems([cropped], [0], translation(5, 12))
+    checkCanvas(moved)
+    expect(moved).toMatchObject([{ x: 5, y: 92, visual }])
+    for (const invalid of [
+      null,
+      { ...visual, title: ' ' },
+      { ...visual, title: 'x'.repeat(161) },
+      { ...visual, html: '' },
+      { ...visual, html: 'a'.repeat(128001) },
+      { ...visual, height: 0 },
+      { ...visual, height: 120.5 },
+      { ...visual, height: 1601 },
+    ])
+      expect(() => checkCanvas([{ ...item, visual: invalid } as Picture])).toThrow()
+    expect(() => checkCanvas(Array(17).fill(item))).toThrow('16 images')
+    const edit = { type: 'visual', x: 10, y: 20, title: visual.title }
+    expect(canvasEdits([edit], false, [])).toMatchObject([edit])
+    for (const invalid of [{ html: visual.html }, { title: '' }, { width: -1 }])
+      expect(() => canvasEdits([{ ...edit, ...invalid }], false, [])).toThrow()
+  })
   it('trims all four edges in place and leaves only visible pixels selectable', () => {
     const left = cropEdge(picture, 'left', 100)
     const top = cropEdge(left, 'top', 20)

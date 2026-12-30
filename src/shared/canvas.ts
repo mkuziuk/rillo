@@ -1,5 +1,12 @@
 import { samplePlot } from './plot'
-import type { Citation, TextSources } from './model'
+import {
+  maxVisualTitle,
+  visualHeight,
+  visualSource,
+  type ChatVisual,
+  type Citation,
+  type TextSources,
+} from './model'
 
 export const inks = [
   'ink',
@@ -38,7 +45,10 @@ export type Plot = Rect & { type: 'plot'; expression: string; color: Ink; from: 
 // edges as fractions of the original bitmap so resizing never bakes in a crop.
 export type Crop = { left: number; top: number; right: number; bottom: number }
 export const fullImage: Crop = { left: 0, top: 0, right: 1, bottom: 1 }
-export type Picture = Rect & { type: 'image'; src: string; crop?: Crop }
+// A visual's still is ordinary artwork for ink, previews and exports. Keep
+// the source in the editable drawing only, independent of the original chat.
+export type Picture = Rect & { type: 'image'; src: string; crop?: Crop; visual?: ChatVisual }
+export const canvasVisualLayout = (dark: boolean) => ({ width: 480, fontSize: 16, dark })
 // Desktop-only metadata. Immutable edits, including Undo, retain the symbol.
 // Object.keys, structured clone and JSON omit it from vectors and tablet edits.
 export const canvasSource = Symbol('canvas origin')
@@ -47,6 +57,7 @@ export type CanvasItem = (Stroke | Label | Plot | Picture) & { [canvasSource]?: 
 
 export function canvasLabel(item: CanvasItem) {
   if (item.type === 'text') return item.text
+  if (item.type === 'image' && item.visual) return item.visual.title
   if (item.type === 'plot') return 'y = ' + item.expression.replace(/^\s*y\s*=\s*/i, '')
   return ''
 }
@@ -183,6 +194,19 @@ export function checkCanvas(items: CanvasItem[]) {
     } else if (item.type === 'image' && rasterImage(item.src)) {
       if (item.crop !== undefined && !validCrop(item.crop))
         throw new Error('Choose a crop inside the original image.')
+      if (item.visual !== undefined) {
+        const { title, html, height } = item.visual ?? {}
+        if (
+          typeof title !== 'string' ||
+          !title.trim() ||
+          title.length > maxVisualTitle ||
+          !Number.isSafeInteger(height) ||
+          visualHeight(height) !== height
+        )
+          throw new Error('Invalid canvas visual.')
+        visualSource(html)
+        bytes += html.length
+      }
       if (++images > maxImages) throw new Error('Use up to 16 images on one canvas.')
       bytes += item.src.length
       if (bytes > 12_000_000) throw new Error('There are too many large images on this canvas.')
@@ -190,12 +214,14 @@ export function checkCanvas(items: CanvasItem[]) {
   }
 }
 
-// The agent can insert a shared image by its number, never by URL, path or bytes.
+// The agent references an attached image or a published visual. It cannot
+// supply a URL, a path, raw image bytes or HTML in a canvas edit.
 export type CanvasEdit = { item?: number } & (
   | Stroke
   | Label
   | Plot
   | (Point & { type: 'image'; reference: number; width: number; crop?: Crop })
+  | (Point & { type: 'visual'; title: string; width: number })
   | { type: 'crop'; item: number; crop: Crop }
   | { type: 'style'; item: number; color?: Ink; size?: number }
   | (Point & { type: 'move' })
@@ -271,8 +297,21 @@ export function canvasEdits(value: unknown, update: boolean, images: boolean[]):
       continue
     }
     const width = raw.width ?? 420
-    if (type === 'image') {
+    if (type === 'image' || type === 'visual') {
       if (++pictures > maxImages) throw new Error('Use up to 16 images on one canvas.')
+      if (type === 'visual') {
+        const { title } = raw
+        if (
+          typeof title !== 'string' ||
+          !title.trim() ||
+          title.length > maxVisualTitle ||
+          !between(width, 32, 4096) ||
+          raw.html !== undefined
+        )
+          throw new Error('Use the title of a visual shown in chat and a width of 32 to 4,096.')
+        edits.push({ type, x, y, width, title, item })
+        continue
+      }
       if (!Number.isInteger(reference) || !images[reference - 1] || !between(width, 32, 4096))
         throw new Error('Choose the number of a supplied image and a width of 32 to 4,096.')
       edits.push({ type, x, y, width, reference, item, crop })
@@ -298,7 +337,7 @@ export function canvasEdits(value: unknown, update: boolean, images: boolean[]):
       }
     else
       throw new Error(
-        'Choose pen, highlighter, line, arrow, text, plot or image. You can also crop, move or remove an existing item.',
+        'Choose pen, highlighter, line, arrow, text, plot, image or visual. You can also crop, move or remove an existing item.',
       )
     objects.push(object)
     edits.push({ ...object, item })

@@ -64,6 +64,7 @@ import {
 import { AreaPicker, SelectionMenu, useMarks } from './Annotations'
 import { rememberCopy } from './copied'
 import { editingSources } from '../canvas/sourceEdits'
+import type { VisualInsert } from '../canvas/document'
 import { NoteEditor, type NoteMode } from './NoteEditor'
 import { useTablet, type WriteOnTablet } from './Tablet'
 import { tabletNote } from './tabletSession'
@@ -153,7 +154,7 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
     void update({ type: 'edit', ids: [book.id], changes: { navigation: { tab, open: !!next } } })
   }
   const [selection, setSelection] = useState<SelectionInfo>()
-  const [editor, setEditor] = useState<{ mark: Mark; mode: NoteMode }>()
+  const [editor, setEditor] = useState<{ mark: Mark; mode: NoteMode; insert?: VisualInsert }>()
   const [lightbox, setLightbox] = useState<ImageView>()
   const [picking, setPicking] = useState(false)
   const [view, setView] = useState<DocumentView>(book.document ?? { zoom: 1, rotations: {} })
@@ -1050,6 +1051,7 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
             port={port.current}
             initial={editor.mark}
             initialMode={editor.mode}
+            insert={editor.insert}
             existing={annotations.marks.some((m) => m.id === editor.mark.id)}
             onSave={tablet.save}
             sharedId={tablet.mark}
@@ -1086,6 +1088,15 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
             readNote={(mark) => edit(mark, 'read')}
             saveNote={tablet.save}
             saveAnswer={saveAnswer}
+            addVisual={(visual, sources, mark) => {
+              if (!blank) return
+              closeSelection()
+              setEditor({
+                mark: mark ?? blank.create(),
+                mode: 'canvas',
+                insert: { visual, sources },
+              })
+            }}
           />
         </Suspense>
       ) : (

@@ -59,6 +59,71 @@
   width: 30px;
   height: 30px;
 }
+.canvas-interact {
+  left: 50%;
+  translate: -50% 0;
+  padding: 8px 13px;
+  min-height: 36px;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 550;
+}
+.canvas-workspace:has(.canvas-live) {
+  container-type: size;
+}
+.canvas-visual-menu .menu-item .grow {
+  max-width: min(320px, 70vw);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.canvas-live {
+  --w: min(max(320px, var(--figure-width)), 100% - 32px);
+  --h: min(var(--figure-height), 100% - 135px);
+  position: absolute;
+  width: var(--w);
+  height: var(--h);
+  left: clamp(16px, var(--figure-x) - var(--w) / 2, 100% - var(--w) - 16px);
+  top: clamp(72px, var(--figure-y) - var(--h) / 2, 100% - var(--h) - 63px);
+  background: var(--surface);
+  border-radius: 9px;
+  box-shadow:
+    0 0 0 5px var(--surface),
+    0 0 0 6px var(--accent),
+    var(--shadow);
+}
+.canvas-live iframe {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border: none;
+  border-radius: inherit;
+}
+@container (width < 490px) {
+  .canvas-interact {
+    left: 90px;
+    translate: none;
+    padding-inline: 8px;
+  }
+}
+/* In a short note use the full height for the interactive content. */
+@container (height < 435px) {
+  .canvas-live ~ .canvas-strip:not(.canvas-interact) {
+    display: none;
+  }
+  .canvas-live {
+    --w: min(max(320px, var(--figure-width)), 100% - 116px);
+    --h: min(var(--figure-height), 100% - 28px);
+    left: calc(50% - 44px);
+    top: 50%;
+    translate: -50% -50%;
+  }
+  .canvas-live + .canvas-interact {
+    left: auto;
+    right: 10px;
+    bottom: 50%;
+    translate: 0 50%;
+  }
+}
 .canvas-tools {
   top: 14px;
   left: 50%;

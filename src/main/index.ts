@@ -41,7 +41,14 @@ import { macProfile } from './sync/mac'
 import { ProtectedProfile, systemProtection } from './sync/profile'
 import { marker } from './sync/remote'
 import { Codex } from './codex'
-import { isVisualURL, previewVisual, visualResource, visualScheme, visualURL } from './visualFrame'
+import {
+  canvasVisual,
+  isVisualURL,
+  previewVisual,
+  visualResource,
+  visualScheme,
+  visualURL,
+} from './visualFrame'
 import { randomUUID } from 'node:crypto'
 import { WritingSession } from './writing'
 import { FolderGrant } from './referenceFolder'
@@ -674,6 +681,7 @@ function installHandlers() {
       chats: async (id) => storage.chats(id),
       history: async (id) => storage.history(id),
       visualURL: async (html, layout) => visualURL(html, layout),
+      canvasVisual,
       saveChat: async (chat) => storage.saveChat(chat),
       saveMessage: async (message, conversation) => storage.saveMessage(message, conversation),
       deleteChat: async (id) => storage.deleteChat(id),

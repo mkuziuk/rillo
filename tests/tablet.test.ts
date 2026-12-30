@@ -21,8 +21,20 @@ const picture = {
   height: 64,
 } as const
 const page = { page: 522, pdf: true, items: [picture], keepInk: false }
+const figure = {
+  ...picture,
+  visual: { title: 'Graph', height: 64, html: '<input type="range">' },
+}
 
 describe('tablet ink', () => {
+  it('keeps visual source on the desktop through tablet edits', () => {
+    expect(() => readEdits([add(figure)])).toThrow()
+    const desktop = new TabletDrawing([figure], true)
+    const tablet = new TabletDrawing([picture], true)
+    const moved = tablet.edit(tablet.scene, [{ ...picture, x: 42 }], true)
+    desktop.apply(readEdits([moved])[0])
+    expect(desktop.items).toEqual([{ ...figure, x: 42 }])
+  })
   it('accepts earlier tool preferences and validates each saved width', () => {
     const tools = { pen: 'blue', highlighter: 'yellow', touch: false }
     expect(readTools(tools)).toEqual(tools)
@@ -491,6 +503,28 @@ describe('local tablet host', () => {
     ws.send(seal(key, { type: 'edit', version: 1, seq: 1, actions: [picture] }))
     expect((await once(ws, 'close'))[0]).toBe(4003)
     expect(events.some((e) => e.type === 'edit')).toBe(false)
+  })
+
+  it('sends only the still for a visual in a shared page and desktop edits', async () => {
+    const { connect, reply } = await start()
+    const ws = await connect()
+    const { code } = await reply(ws)
+    const ready = reply(ws)
+    session.approve(String(code), 'note', { ...page, items: [figure] })
+    expect(await ready).toEqual({ type: 'page', version: 1, ...page })
+    const patch = reply(ws)
+    session.commit(
+      'note',
+      { items: [figure, figure], ids: [1, 2] },
+      { actions: [{ type: 'add', id: 2, item: figure }] },
+      () => {},
+    )
+    expect(await patch).toEqual({
+      type: 'patch',
+      revision: 1,
+      seq: 0,
+      actions: [{ type: 'add', id: 2, item: picture }],
+    })
   })
 
   it('does not duplicate a batch when the connection drops before or after a commit', async () => {

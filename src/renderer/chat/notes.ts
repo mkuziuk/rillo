@@ -1,6 +1,7 @@
 import type {
   Ask,
   BookLookup,
+  ChatVisual,
   Citation,
   Clip,
   Mark,
@@ -33,6 +34,7 @@ export type NoteAccess = {
   marks: Mark[]
   notes: TurnNote[]
   clips: Clip[]
+  visuals?: ChatVisual[]
   choice?: string
   selected?: string
   match?: { mark: Mark; filter: NoteFilter }

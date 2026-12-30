@@ -1,4 +1,12 @@
-import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import type { CSSProperties, Dispatch, SetStateAction } from 'react'
 import {
   ArrowDown,
@@ -25,7 +33,16 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import type { Book, Chat, Clip, Location, Mark, Message } from '../../shared/model'
+import type {
+  Book,
+  Chat,
+  ChatVisual,
+  Citation,
+  Clip,
+  Location,
+  Mark,
+  Message,
+} from '../../shared/model'
 import type { ReadingState, ViewPort } from '../reader/viewer'
 import { chatPanelWidth, minimumChatWidth } from '../reader/viewer'
 import { Busy, Confirm, IconButton, Logo, Modal, Pop, cx, useCurrent } from '../components/UI'
@@ -34,6 +51,7 @@ import { useApp } from '../state'
 import { conversationMarkdown } from '../notes'
 import { Composer } from './Composer'
 import { Answer, UserMessage } from './MessageBody'
+import type { VisualTargets } from './AddToCanvas'
 import { ReplyQuote } from './ReplyQuote'
 import { maxClips } from './context'
 import { attachFiles, fileTypes } from './attachments'
@@ -62,6 +80,7 @@ export interface ChatProps {
   readNote: (mark: Mark) => void
   saveNote: PutNote
   saveAnswer: (answer: Message, question?: Message) => void
+  addVisual: (visual: ChatVisual, sources: Citation[], mark?: Mark) => void
 }
 
 function RenameChat({
@@ -621,6 +640,16 @@ export default function ChatPane(props: ChatProps) {
     const question = messages.slice(0, index).findLast((prev) => prev.role === 'user')
     props.saveAnswer({ ...answer, sources: session.sourcesForReply(answer.id) }, question)
   }
+  const addVisual = useCurrent(props.addVisual)
+  const targets = useMemo<VisualTargets>(
+    () => ({
+      page: reading.position.page,
+      canvases: props.marks.filter((mark) => mark.canvas),
+      pageFor: (mark) => port.pageFor(mark),
+      add: (reply, visual, mark) => addVisual.current(visual, session.sourcesForReply(reply), mark),
+    }),
+    [props.marks, port, reading.position.page, session.sourcesForReply, addVisual],
+  )
   // Keep the live answer in the same keyed list as the saved answers. A
   // slider the reader has already moved must survive the final text event.
   const timeline = working ? [...messages, working] : messages
@@ -739,6 +768,7 @@ export default function ChatPane(props: ChatProps) {
                 return (
                   <Answer
                     key={session.liveReply}
+                    targets={targets}
                     sourcesForReply={session.sourcesForReply}
                     go={jump}
                     message={{
@@ -756,6 +786,7 @@ export default function ChatPane(props: ChatProps) {
               return (
                 <Answer
                   key={m.id}
+                  targets={targets}
                   sourcesForReply={session.sourcesForReply}
                   go={jump}
                   message={m}
