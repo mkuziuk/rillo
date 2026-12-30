@@ -68,7 +68,7 @@ test('scrolls Markdown over short and wide formulas and only pans when the colum
   await expect(wide).toHaveCount(1)
   await scrollOver(wide, clip)
   await wheel(wide, wide, true)
-  await r.button('Close chat').click()
+  await r.button('Close sidebar').click()
   await expect(wide).toHaveCount(0)
   await expect.poll(() => eq.last().evaluate((e) => e.scrollLeft)).toBe(0)
   await scrollOver(eq.last(), clip)

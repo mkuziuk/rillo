@@ -131,7 +131,8 @@ button,
 a,
 input[type='range'],
 select,
-[role='menuitem'] {
+[role='menuitem'],
+[role='menuitemradio'] {
   cursor: pointer;
   -webkit-app-region: no-drag;
   touch-action: manipulation;

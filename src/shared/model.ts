@@ -266,6 +266,15 @@ export interface DocumentView {
 }
 export const navigationTabs = ['contents', 'bookmarks', 'notes'] as const
 export type NavigationTab = (typeof navigationTabs)[number]
+export type SidebarLayout = 'automatic' | 'shared' | 'separate'
+export interface BookNavigation {
+  tab: NavigationTab
+  open: boolean
+  width?: number
+  layout?: SidebarLayout
+  sharedWidth?: number | 'full'
+  active?: 'navigation' | 'chat'
+}
 export type TabletTools = { pen: Ink; highlighter: Ink; touch: boolean; widths?: ToolWidths }
 export interface Book extends FileInfo {
   editId?: string
@@ -275,7 +284,7 @@ export interface Book extends FileInfo {
   chatOpen?: boolean
   chatId?: string
   preventSpoilers?: boolean
-  navigation?: { tab: NavigationTab; open: boolean; width?: number }
+  navigation?: BookNavigation
   canvasWidths?: ToolWidths
   tabletTools?: TabletTools
   document?: DocumentView

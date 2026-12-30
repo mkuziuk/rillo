@@ -192,9 +192,10 @@ export function Guide({ onClose }: { onClose: () => void }) {
         the page. In Scroll, sideways gestures only pan.
       </p>
       <p>
-        Drag either side panel’s inner edge to resize it. Double-click the edge to reset its width.
-        Rillo remembers the navigation width for each book. Chat can fill the window. Chat font size
-        in Settings applies to every book.
+        In a narrow window, switch between Navigation and Codex at the top of the right sidebar.
+        Open Sidebar layout in Navigation to keep one or two sidebars for this book. Choose
+        Automatic to follow the window again. Drag either divider to resize or double-click to
+        reset. Chat font size in Settings applies to every book.
       </p>
       <p>
         Notes use Markdown. Type $x^2$ for inline math or $$x^2$$ for a display equation. The

@@ -24,7 +24,7 @@ export function PanelResize({
   const direction = edge === 'right' ? 1 : -1
   const resize = (x: number) => {
     const next = Math.round(width + direction * (x - start.current))
-    // Snap the chat to the window edge even when grabbed off center.
+    // Snap the right sidebar to the window edge even when grabbed off center.
     if (edge === 'left' && (x <= 8 || next >= max - 8)) return max
     return clamp(next, min, max)
   }

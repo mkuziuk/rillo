@@ -1,5 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { CSSProperties, Dispatch, SetStateAction } from 'react'
+import type { CSSProperties, Dispatch, ReactNode, SetStateAction } from 'react'
 import {
   ArrowDown,
   Check,
@@ -27,8 +27,6 @@ import {
 } from 'lucide-react'
 import type { Book, Chat, Clip, Location, Mark, Message } from '../../shared/model'
 import type { ReadingState, ViewPort } from '../reader/viewer'
-import { minimumChatWidth } from '../reader/viewer'
-import { PanelResize } from '../components/PanelResize'
 import { Busy, Confirm, IconButton, Logo, Modal, Pop, cx, useCurrent } from '../components/UI'
 import { newChatShortcut } from '../platform'
 import { useApp } from '../state'
@@ -47,6 +45,8 @@ export interface ChatProps {
   width: number
   viewport: number
   overlay: boolean
+  divider: ReactNode
+  tabs?: ReactNode
   close: () => void
   book: Book
   reading: ReadingState
@@ -381,7 +381,6 @@ export default function ChatPane(props: ChatProps) {
     props
   const {
     library: { settings },
-    configure,
     showSettings,
     alert,
   } = useApp()
@@ -623,20 +622,17 @@ export default function ChatPane(props: ChatProps) {
           <span>Images, PDFs, Word documents and text</span>
         </div>
       )}
-      <PanelResize
-        label="Resize chat"
-        edge="left"
-        width={width}
-        min={Math.min(minimumChatWidth, viewport)}
-        max={viewport}
-        onResize={(next) => configure({ chatWidth: next >= viewport ? 'full' : next })}
-      />
+      {props.divider}
       <div
         className="chat-top drag-region"
         style={{ '--chat-left': viewport - width + 'px' } as CSSProperties}
       >
-        <Sparkles className="accent" size={17} />
-        <h2>Codex</h2>
+        {props.tabs ?? (
+          <>
+            <Sparkles className="accent" size={17} />
+            <h2>Codex</h2>
+          </>
+        )}
         <span className="grow" />
         <IconButton
           label="New chat"
@@ -654,7 +650,12 @@ export default function ChatPane(props: ChatProps) {
             <IconButton label="Settings" side="bottom" shortcut="⌘," onClick={showSettings}>
               <Settings size={17} />
             </IconButton>
-            <IconButton label="Close chat" side="bottom" shortcut="⌘J" onClick={close}>
+            <IconButton
+              label={props.tabs ? 'Close sidebar' : 'Close chat'}
+              side="bottom"
+              shortcut="⌘J"
+              onClick={close}
+            >
               <X size={18} />
             </IconButton>
           </>

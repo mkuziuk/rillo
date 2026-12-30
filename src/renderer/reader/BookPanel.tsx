@@ -21,7 +21,6 @@ import {
 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Busy, cx, Divider, IconButton, Menu, MenuItem, Segment } from '../components/UI'
-import { PanelResize } from '../components/PanelResize'
 import { useApp } from '../state'
 import { Cover } from '../library/Cover'
 import { fixedImage } from '../books/media'
@@ -29,7 +28,7 @@ import type { BookSource, FixedSource } from '../books/types'
 import { clean } from '../../shared/model'
 import type { Book, Clip, Location, Mark, NavigationTab } from '../../shared/model'
 import type { Hit, ReadingState, ViewPort } from './viewer'
-import { bookPageLimits, minimumNavigationWidth, type navigationLayout } from './viewer'
+import { bookPageLimits } from './viewer'
 import type { FindState } from './Find'
 import type { ScanJob } from './useRecognition'
 import type { Annotations } from './Annotations'
@@ -40,9 +39,10 @@ import './panel.css'
 
 export type Panel = NavigationTab | 'search'
 type Props = {
-  libraryButton: ReactNode
-  layout: ReturnType<typeof navigationLayout>
-  resize: (width: number) => void
+  header: ReactNode
+  menu: ReactNode
+  divider: ReactNode
+  hidden: boolean
   book: Book
   source: BookSource
   reading: ReadingState
@@ -255,8 +255,7 @@ function Contents({
   port,
   reading,
   go,
-  layout: { width },
-}: Pick<Props, 'source' | 'port' | 'reading' | 'go' | 'layout'>) {
+}: Pick<Props, 'source' | 'port' | 'reading' | 'go'>) {
   const [grid, setGrid] = useState(source.kind === 'fixed' && !reading.chapters.length)
   const list = useRef<HTMLDivElement>(null)
   const { page, pages } = reading.position
@@ -265,23 +264,37 @@ function Contents({
   useLayoutEffect(() => {
     const target = list.current?.querySelector<HTMLElement>('.current')
     if (!target) return
-    // Keep the grid still when clicking a nearby page. For a distant jump,
-    // start on a whole row so the header doesn't cut through a thumbnail.
-    if (grid) {
-      const viewport = list.current!.parentElement!.getBoundingClientRect()
-      const row = target.getBoundingClientRect()
-      if (row.top >= viewport.top && row.bottom <= viewport.bottom) return
-      const gridStyle = getComputedStyle(target.parentElement!)
-      const columns = gridStyle.gridTemplateColumns.split(' ').length
-      const above = Math.floor(viewport.height / (row.height + parseFloat(gridStyle.rowGap)) / 2)
-      const first = Math.max(0, page - 1 - above * columns)
-      target.parentElement!.children[first]?.scrollIntoView({ block: 'start' })
-    } else {
-      // Keep two preceding headings in view when they fit.
-      target.previousElementSibling?.previousElementSibling?.scrollIntoView({ block: 'start' })
+    const body = list.current!.parentElement!
+    let width = 0
+    let height = 0
+    const reveal = () => {
+      // A shared sidebar can resize while Codex is visible. Ignore the
+      // hidden list and preserve manual scrolling across same-size switches.
+      if (!body.clientHeight || (width === body.clientWidth && height === body.clientHeight)) return
+      width = body.clientWidth
+      height = body.clientHeight
+      // Keep the grid still when clicking a nearby page. For a distant jump,
+      // start on a whole row so the header doesn't cut through a thumbnail.
+      if (grid) {
+        const viewport = body.getBoundingClientRect()
+        const row = target.getBoundingClientRect()
+        if (row.top >= viewport.top && row.bottom <= viewport.bottom) return
+        const gridStyle = getComputedStyle(target.parentElement!)
+        const columns = gridStyle.gridTemplateColumns.split(' ').length
+        const above = Math.floor(height / (row.height + parseFloat(gridStyle.rowGap)) / 2)
+        const first = Math.max(0, page - 1 - above * columns)
+        target.parentElement!.children[first]?.scrollIntoView({ block: 'start' })
+      } else {
+        // Keep two preceding headings in view when they fit.
+        target.previousElementSibling?.previousElementSibling?.scrollIntoView({ block: 'start' })
+      }
+      target.scrollIntoView({ block: 'nearest' })
     }
-    target.scrollIntoView({ block: 'nearest' })
-  }, [width, grid, current])
+    reveal()
+    const observer = new ResizeObserver(reveal)
+    observer.observe(body)
+    return () => observer.disconnect()
+  }, [grid, current])
   return (
     <div ref={list} className="panel-contents">
       {source.kind === 'fixed' && !!reading.chapters.length && (
@@ -561,11 +574,12 @@ export function BookPanel(props: Props) {
   }, [tab])
   return (
     <>
-      {!props.libraryButton && (
+      {!props.header && !props.hidden && (
         <div className="panel-dismiss" aria-hidden="true" onPointerDown={close} />
       )}
       <aside
         ref={panel}
+        hidden={props.hidden}
         className="book-panel"
         aria-label="Book navigation"
         onKeyDown={(e) => {
@@ -591,21 +605,10 @@ export function BookPanel(props: Props) {
           else field.current?.focus()
         }}
       >
-        {!props.layout.full && (
-          <PanelResize
-            label="Resize navigation"
-            edge="right"
-            width={props.layout.width}
-            min={minimumNavigationWidth}
-            max={props.layout.max}
-            onResize={props.resize}
-          />
-        )}
-        {props.libraryButton && (
-          <div className="navigation-top drag-region">{props.libraryButton}</div>
-        )}
+        {props.divider}
+        {props.header}
         <div className="book-panel-head">
-          {!props.libraryButton && (
+          {!props.header && !props.hidden && (
             <div className="panel-book">
               <Cover book={book} />
               <div className="grow">
@@ -614,6 +617,7 @@ export function BookPanel(props: Props) {
                   {book.author || book.extension.toUpperCase()}
                 </p>
               </div>
+              {props.menu}
               <IconButton label="Close navigation" tip={false} className="small" onClick={close}>
                 <X size={17} />
               </IconButton>

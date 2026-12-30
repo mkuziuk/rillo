@@ -8,6 +8,7 @@ import type {
   Mark,
   Position,
   ReaderSettings,
+  SidebarLayout,
   TextSpan,
 } from '../../shared/model'
 import type { Chapter } from '../books/types'
@@ -23,22 +24,28 @@ export function chatPanelWidth(preferred: number | 'full', viewport = window.inn
   return Math.min(viewport, Math.max(minimumChatWidth, width))
 }
 
-// On compact windows keep the current page intact under temporary navigation.
-// In a three-column layout keep enough room for the page and its controls.
 export const minimumNavigationWidth = 280
+const minimumPageWidth = 480
+
+// Fit two equal default panels and a readable page. Use a stable breakpoint
+// so dragging a divider never changes the layout being adjusted.
+export function sharedSidebar(layout: SidebarLayout = 'automatic', viewport: number) {
+  if (layout !== 'automatic') return layout === 'shared'
+  return viewport < 2 * defaultPanelWidth + minimumPageWidth
+}
+
 export function navigationLayout(
   preferred = defaultPanelWidth,
   viewport: number,
   chatWidth: number,
 ) {
   const available = viewport - chatWidth
-  const minPage = 480
-  const docked = viewport >= 960 && available >= minimumNavigationWidth + minPage
-  // Leave room to click outside an overlay, or fill a very narrow pane.
-  const full = available < 465
-  const max = full ? available : available - (docked ? minPage : 96)
+  const docked = viewport >= 960 && available >= minimumNavigationWidth + minimumPageWidth
+  // Keep the two dividers distinct when separate sidebars are explicitly
+  // requested in a compact window. Leave room to dismiss the overlay.
+  const max = available - (docked ? minimumPageWidth : Math.min(96, Math.floor(available / 8)))
   const width = Number.isFinite(preferred) ? Math.round(preferred) : defaultPanelWidth
-  return { docked, full, max, width: full ? available : clamp(width, minimumNavigationWidth, max) }
+  return { docked, max, width: clamp(width, minimumNavigationWidth, max) }
 }
 
 export const zoomLimits = { min: 50, max: 400 }
