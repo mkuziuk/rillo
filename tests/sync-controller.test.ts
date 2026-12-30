@@ -152,12 +152,14 @@ describe('closing the reader without quitting', () => {
     await vi.waitFor(() => expect(controller.status().phase).toBe('ready'))
   })
 
+  // The clock is simulated, but folder setup still writes to disk on Windows.
+  const abortCase = 'honors %s while a transfer aborts across close and %s'
   it.each([
     ['manual', 'reopen'],
     ['disconnect', 'reopen'],
     ['manual', 'quit'],
     ['disconnect', 'quit'],
-  ] as const)('honors %s while a transfer aborts across close and %s', async (type, next) => {
+  ] as const)(abortCase, { timeout: 15000 }, async (type, next) => {
     const db = database('reader')
     const keys = new Keyring()
     const stalled = Promise.withResolvers<never>()
