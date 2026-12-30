@@ -275,17 +275,18 @@ export function* findInText(text: string, query: string) {
   for (const item of folded.value.matchAll(pattern)) {
     const start = folded.offset(item.index!),
       end = folded.offset(item.index! + item[0].length, true)
+    // Measure the excerpt before collapsing whitespace. Its last word
+    // can move to another page even if the match itself stays put.
+    const suffix = text.slice(end, end + 88).replace(/[\s\ufffc]+$/u, '')
     yield {
       span: { start, end },
+      endOffset: end + suffix.length,
       before: text
         .slice(Math.max(start - 58, 0), start)
         .replace(/[\s\ufffc]+/g, ' ')
         .trimStart(),
       match: text.slice(start, end),
-      after: text
-        .slice(end, end + 88)
-        .replace(/[\s\ufffc]+/g, ' ')
-        .trimEnd(),
+      after: suffix.replace(/[\s\ufffc]+/g, ' '),
     } satisfies Omit<Hit, 'page' | 'offset'>
   }
 }

@@ -553,6 +553,7 @@ class FlowLayout implements ViewPort {
       return clip
     }
     return {
+      bookEnd: { page: this.pages, offset: Math.max(0, this.index.text.length - 1) },
       locationFor: (page) => ({ page, offset: offset(page) }),
       pageFor,
       noteAnchor: async (page, quote, occurrence, abort) => {
@@ -576,7 +577,7 @@ class FlowLayout implements ViewPort {
         if (!clip.image) throw new Error('No page image is available for this area.')
         const image = await loadImage(clip.image)
         signal.throwIfAborted()
-        return { image: resizeImage(image, 1750, 0.95, '#ffffff', area) }
+        return { image: resizeImage(image, 1750, 0.95, '#ffffff', area), endOffset: clip.endOffset }
       }),
       search: (query, options = {}) =>
         this.searchText(

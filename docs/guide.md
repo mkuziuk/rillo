@@ -117,12 +117,14 @@ The eastern marker is tallest. Follow [the citation to page 4](citation.png) to 
 
 Reading, search, highlights and scan recognition work locally. Sending a question uses your Codex account and includes the title, author, location, recent conversation and references. Page text is limited to 16,000 characters per reference.
 
-- **Book access.** **Search the open book** allows chapter, search, page and image requests. **Avoid spoilers** starts on per book and restricts lookups to current and earlier pages. The model may already know the story. Changes apply to the next question.
+- **Book access.** **Search the open book** allows chapter, search, page and image requests. **Avoid spoilers** starts on for each book. It limits lookups, the chapter outline and reused chat excerpts to visible and earlier pages, even after a layout change. The model may already know the story. Changes apply to the next question.
 - **Attachments.** Add up to eight references, 32 MiB per file and 64 MiB total. Use images, unlocked PDFs, DOCX text, Markdown or UTF-8 files. Codex receives a preview and can request more pages. Sent attachments stay in chat history. Unsent files and pins clear when switching chats or books.
 - **Canvas and visuals.** Attaching a drawing shares a picture and object descriptions. Image-capable models can see previews. Interactive HTML runs in an isolated frame without network, book or app access.
 - **Connected folders.** Read-only access includes matching names, excerpts and PDF page images. Choose a folder you trust to share. Book spoiler limits exclude these files. Rillo skips links and dotfiles and reads PDFs up to 32 MiB and Markdown or UTF-8 text up to 2 MiB. **Remember for this chat** reconnects the folder. **×** forgets it. Earlier replies remain.
 
 **Full access starts off for each book.** The lock beside **+** enables it immediately and replaces any connected folder. Codex can run commands, use the network and read, change or delete files available to your account without further confirmation. Commands can bypass Rillo’s lookup limits. Files and command output may be sent to Codex. Use this only with trusted material and back up important files.
+
+With Full access and **Avoid spoilers** off, you can discuss an earlier reply even if Undo removed the page it referred to. Page requests always use the current book.
 
 With Full access, Codex can find and read saved notes in the open book without you attaching them. Try “Check the purple term in my handwritten solution on page 44.” An image-capable model can see the saved canvas when it reads the note. **Avoid spoilers** limits note lookups to visible and earlier pages. Turning off **Search the open book** disables page lookups but still permits note lookups with Full access.
 

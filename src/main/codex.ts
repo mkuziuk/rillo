@@ -20,7 +20,13 @@ import type {
   ToolRequest,
   ToolResult,
 } from '../shared/model'
-import { errorMessage, isBookClip, isSelectedText } from '../shared/model'
+import {
+  errorMessage,
+  isBookClip,
+  isSelectedText,
+  maxPromptContents,
+  maxToolText,
+} from '../shared/model'
 
 const disabled = [
   'apps',
@@ -500,7 +506,7 @@ export function makeInput(ask: Ask, book: Pick<Book, 'title' | 'author'>, folder
     lastVisiblePage: ask.lastVisible,
     pageCount: ask.current.pages,
     chapter: ask.current.chapter,
-    contents: ask.allowBookSearch ? ask.contents.slice(0, 5500) : undefined,
+    contents: ask.allowBookSearch ? ask.contents.slice(0, maxPromptContents) : undefined,
     earlierConversation: ask.history
       .slice(-18)
       .map((m) => ({ role: m.role, text: m.text.slice(0, 4000), saved: m.saved })),
@@ -575,6 +581,7 @@ type Wire = {
 }
 type Active = {
   ask: Ask
+  bookChanged?: boolean
   thread?: string
   turn?: string
   interruptPending?: boolean
@@ -642,17 +649,18 @@ export class Codex {
   commitBookEdit(callId: string) {
     const call = this.calls.get(callId)
     const edit = call?.edit
-    const ask = this.active?.ask
+    const state = this.active
     if (
       !call ||
       !edit ||
-      !ask ||
-      call.id !== ask.id ||
+      !state ||
+      call.id !== state.ask.id ||
       edit.session !== this.writing ||
-      !edit.session.matches(ask)
+      !edit.session.matches(state.ask)
     )
       throw new Error('This edit is no longer active.')
     const library = edit.session.commit(edit.id)
+    state.bookChanged = true
     call.edit = undefined
     return library
   }
@@ -794,6 +802,8 @@ export class Codex {
   }
 
   async ask(ask: Ask, book: Book) {
+    if (ask.editId !== book.editId)
+      throw new Error('The book changed. Wait for it to reopen and try again.')
     if (this.active) throw new Error('Wait for the current reply or stop it first.')
     if (!ask.question.trim() || ask.question.length > 30000)
       throw new Error('Please enter a question under 30,000 characters.')
@@ -1073,6 +1083,15 @@ export class Codex {
       void this.referenceRequest(serverId, state, state.folder, p.tool!, p.arguments ?? {})
       return
     }
+    // The turn's page numbers, note anchors and outline refer to the
+    // snapshot taken before the edit. The next question gets a fresh one.
+    if (state.bookChanged) {
+      this.respond(serverId, {
+        text: 'The book changed. Start a new question to use the updated pages.',
+        error: true,
+      })
+      return
+    }
     const end = Math.min(
       ask.current.pages,
       ask.current.page + 1,
@@ -1247,7 +1266,7 @@ export class Codex {
       id,
       result: {
         contentItems: [
-          { type: 'inputText', text: result.text.slice(0, 26000) },
+          { type: 'inputText', text: result.text.slice(0, maxToolText) },
           ...(this.active?.images && imageData(result.image)
             ? [{ type: 'inputImage', imageUrl: result.image }]
             : []),

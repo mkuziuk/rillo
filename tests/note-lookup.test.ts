@@ -23,6 +23,7 @@ const canvas = {
   preview: 'data:image/webp;base64,QQ==',
 }
 const port = {
+  bookEnd: { page: 3, offset: 299 },
   pageFor: ({ page, offset }) => (offset === undefined ? page : Math.floor(offset / 100) + 1),
   locationFor: (page) => ({ page, offset: (page - 1) * 100 }),
   getPage: vi.fn(),
