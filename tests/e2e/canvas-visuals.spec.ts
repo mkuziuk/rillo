@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import type { Mark } from '../../src/shared/model'
+import { visualHeight, type Mark } from '../../src/shared/model'
 import { test, expect, type ReaderApp } from './app'
 
 async function openChat(r: ReaderApp) {
@@ -65,12 +65,26 @@ test('keeps an independent interactive copy with the drawing after the chat is d
   await slider.press('ArrowRight')
   await expect(live.locator('output')).toHaveText('25')
   await expect(chat.locator('output')).toHaveText('16')
-  const height = () => r.page.locator('.canvas-live').evaluate((node) => node.clientHeight)
-  const before = await height()
+  const figure = r.page.locator('.canvas-live')
+  const height = () => figure.evaluate((node) => node.clientHeight)
+  const root = live.locator('html')
+  const measured = async () =>
+    visualHeight(await root.evaluate((node) => Math.ceil(node.getBoundingClientRect().height)))
+  // The frame can accept input before its first resize reaches the canvas.
+  const width = await figure.evaluate((node) => node.clientWidth)
+  await expect.poll(() => root.evaluate(() => innerWidth)).toBe(width)
+  const before = await measured()
+  await expect.poll(height).toBe(before)
   await live.getByRole('button', { name: 'Explain' }).press('Enter')
   await expect(live.locator('math')).toBeVisible()
-  await expect.poll(height).toBeGreaterThan(before + 95)
-  await slider.press('Escape')
+  await expect(live.locator('p')).toHaveCSS('height', '120px')
+  const revealed = await measured()
+  expect(revealed).toBeGreaterThan(before + 95)
+  await expect.poll(height).toBe(revealed)
+  // Escape removes the frame, so finish the keypress through the page.
+  await slider.focus()
+  await expect(slider).toBeFocused()
+  await r.page.keyboard.press('Escape')
   await expect(board).toBeFocused()
   await expect(r.page.locator('.canvas-live')).toHaveCount(0)
   await board.press('Shift+ArrowRight')
