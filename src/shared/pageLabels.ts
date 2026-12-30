@@ -56,7 +56,11 @@ export function formatLabelRange(first: number, last: number, labels?: string[])
 
 // Compact the usual roman front matter + long run of Arabic numbers. Never
 // supply metadata past the spoiler boundary, including the end of a run.
-export function labelMap(labels: string[] | undefined, limit: number) {
+export function labelMap(
+  labels: string[] | undefined,
+  limit: number,
+  record?: (page: number) => void,
+) {
   if (!labels) return ''
   const parts: string[] = []
   let size = 0
@@ -80,6 +84,7 @@ export function labelMap(labels: string[] | undefined, limit: number) {
     }
     size += entry.length + 2
     parts.push(entry)
+    record?.(i + 1)
   }
   return parts.length ? 'PDF pages = printed labels: ' + parts.join(', ') : ''
 }

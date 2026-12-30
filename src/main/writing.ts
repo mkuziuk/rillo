@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { copyFile, lstat, mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { canvasEdits, validCrop } from '../shared/canvas'
+import { sourceEnd } from '../shared/bookContext'
+import { markSources } from '../shared/noteSources'
 import {
   highlightColors,
   isBookClip,
@@ -51,15 +53,17 @@ export class WritingSession {
   // Check only rows saved during this turn. Use the current revision, including
   // any strokes or labels beyond the compact summary sent to the reader.
   checkNoteChanges(ids: Set<string>, target: string, filter: NonNullable<NoteCall['filter']>) {
-    const { last, boundary, start, end, after = boundary } = filter
-    const later = ({ page, offset, boxes, span }: Citation) =>
-      (offset !== undefined && after !== undefined ? offset >= after : page > last) ||
-      boxes?.some((box) => (box.page ?? page) > last) ||
-      (span && boundary !== undefined && span.end > boundary)
+    const { last, pages, boundary, start, end, after = boundary } = filter
+    const later = (source: Citation) =>
+      (source.wholeBook && last < pages) ||
+      (source.offset !== undefined && after !== undefined
+        ? source.offset >= after
+        : source.page > last) ||
+      (boundary !== undefined && sourceEnd(source) > boundary)
     for (const id of ids) {
       if (id === target) continue
       const mark = this.storage.mark(this.bookId, id)
-      if (!mark || later(mark) || mark.citations?.some(later)) continue
+      if (!mark || later(mark) || markSources(mark).some(later)) continue
       let page = mark.page
       if (mark.offset !== undefined && start !== undefined && end !== undefined && filter.page) {
         if (mark.offset < start || mark.offset >= end) continue

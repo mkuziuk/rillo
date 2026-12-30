@@ -1,4 +1,4 @@
-import { EditorState, StateField, type Range, type Text } from '@codemirror/state'
+import { EditorState, StateEffect, StateField, type Range, type Text } from '@codemirror/state'
 import {
   Decoration,
   EditorView,
@@ -7,12 +7,15 @@ import {
   placeholder,
   type DecorationSet,
 } from '@codemirror/view'
-import { standardKeymap, history, historyKeymap } from '@codemirror/commands'
+import { standardKeymap, history, historyKeymap, invertedEffects } from '@codemirror/commands'
 import type { Root } from 'mdast'
 import { visit } from 'unist-util-visit'
 import { parseMarkdown } from '../../shared/markdown'
+import type { Citation, Mark, TextSources } from '../../shared/model'
 import { renderFormula } from '../components/renderFormula'
 import { noteChange, type NoteFormat } from './noteFormat'
+import { editTextSources, originalTextSources } from './noteEdits'
+import { markdownCopy, pastedMarkdown, rememberMarkdown } from './copied'
 
 // Math is a view decoration. It never becomes part of the Markdown text,
 // clipboard selection, undo stack, exported file or saved annotation.
@@ -168,13 +171,73 @@ const liveMarkdown = StateField.define<{ tree: Root; marks: DecorationSet }>({
 
 export function createNoteEditor(
   parent: HTMLElement,
-  source: string,
-  change: (value: string) => void,
+  initial: Mark,
+  writtenAt: () => Citation[],
+  change: (value: string, origins: TextSources) => void,
 ) {
+  let drag: { copy?: ReturnType<typeof markdownCopy> } | undefined
+  const restore = StateEffect.define<TextSources>()
+  const origins = StateField.define<TextSources>({
+    create: () => originalTextSources(initial),
+    update(previous, tr) {
+      if (!tr.docChanged) return previous
+      // CodeMirror groups adjacent typing, with the oldest inverse last.
+      const restored = tr.effects.findLast((effect) => effect.is(restore))
+      if (restored) return restored.value
+      // Use the editor's positions even when text repeats. A drag can
+      // insert before the selection and then remove its original copy.
+      const drop = tr.isUserEvent('input.drop') || tr.isUserEvent('move.drop')
+      const transfer = drop || tr.isUserEvent('input.paste')
+      let before = tr.startState.doc.toString()
+      let ranges = previous
+      tr.changes.iterChanges((start, end, from, _to, text) => {
+        const inserted = text.toString()
+        const to = from + (end - start)
+        const after = before.slice(0, from) + inserted + before.slice(to)
+        const copied =
+          transfer && inserted
+            ? pastedMarkdown(initial.bookId, inserted, drop ? drag?.copy : undefined)
+            : undefined
+        ranges = editTextSources(before, ranges, after, copied?.sources ?? writtenAt(), {
+          start: from,
+          end: to,
+          pasted: copied?.ranges,
+        })
+        before = after
+      })
+      return ranges
+    },
+  })
   return new EditorView({
     parent,
-    doc: source,
+    doc: initial.note,
     extensions: [
+      origins,
+      invertedEffects.of((tr) => (tr.docChanged ? [restore.of(tr.startState.field(origins))] : [])),
+      // CodeMirror runs its output filter for drags too. A drag must not
+      // replace the origins of the text still on the clipboard.
+      EditorView.domEventObservers({
+        dragstart() {
+          drag = {}
+        },
+        dragend() {
+          drag = undefined
+        },
+      }),
+      EditorView.clipboardOutputFilter.of((text, state) => {
+        const range = state.selection.main
+        const { from, to } = range.empty ? state.doc.lineAt(range.head) : range
+        const copy = markdownCopy(
+          initial.bookId,
+          text,
+          state.field(origins),
+          state.sliceDoc(from, to) === text ? from : undefined,
+          range.empty,
+        )
+        if (drag) drag.copy = copy
+        else rememberMarkdown(copy)
+        return text
+      }),
       history(),
       keymap.of([...historyKeymap, ...standardKeymap]),
       placeholder('Write a note…'),
@@ -189,7 +252,7 @@ export function createNoteEditor(
         tr.newDoc.length > Math.max(30000, tr.startState.doc.length) ? [] : tr,
       ),
       EditorView.updateListener.of((update) => {
-        if (update.docChanged) change(update.state.doc.toString())
+        if (update.docChanged) change(update.state.doc.toString(), update.state.field(origins))
         if (
           (update.docChanged || update.selectionSet) &&
           update.view.hasFocus &&

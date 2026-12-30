@@ -363,7 +363,9 @@ class FlowLayout implements ViewPort {
   }
   private report() {
     const start = this.locationFor(this.page)
-    const offset = this.anchor ?? start.offset
+    // Undo can leave the saved anchor in a removed passage. Report a
+    // position in the restored text, just as we do for the visible page.
+    const offset = clamp(this.anchor ?? start.offset, 0, Math.max(0, this.index.text.length - 1))
     const chapter = pageChapter(this.chapters, start, offset)
     const progress = this.index.text.length ? offset / this.index.text.length : 0
     const fraction = clamp(this.page > 1 ? Math.max(progress, 0.001) : 0, 0, 1)
@@ -500,6 +502,9 @@ class FlowLayout implements ViewPort {
   private pageStyle(): PageStyle {
     return { width: this.width, height: this.height, style: this.source.content.style.cssText }
   }
+  get bookEnd() {
+    return { page: this.pages, offset: Math.max(0, this.index.text.length - 1) }
+  }
   // Pin page references and the spoiler boundary for the lifetime of a turn.
   // Compute a complete page map only if typography or window size actually
   // changes mid-answer. Normal turns continue using the lazy page cache.
@@ -553,6 +558,7 @@ class FlowLayout implements ViewPort {
       return clip
     }
     return {
+      bookEnd: this.bookEnd,
       locationFor: (page) => ({ page, offset: offset(page) }),
       pageFor,
       noteAnchor: async (page, quote, occurrence, abort) => {
@@ -576,7 +582,7 @@ class FlowLayout implements ViewPort {
         if (!clip.image) throw new Error('No page image is available for this area.')
         const image = await loadImage(clip.image)
         signal.throwIfAborted()
-        return { image: resizeImage(image, 1750, 0.95, '#ffffff', area) }
+        return { image: resizeImage(image, 1750, 0.95, '#ffffff', area), endOffset: clip.endOffset }
       }),
       search: (query, options = {}) =>
         this.searchText(
@@ -805,6 +811,11 @@ class FlowLayout implements ViewPort {
         label: title + ' · p. ' + page,
         page,
         offset,
+        // Ask shares the preview the reader chose. Navigate back to the
+        // link, but check the full endnote before reusing its words.
+        selectedText: true,
+        span: { start: offset, end: this.index.end(link) },
+        endOffset: this.index.end(element),
         chapter: chapterAt(this.chapters, { page, offset }),
         text,
       },

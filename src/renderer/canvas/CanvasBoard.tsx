@@ -4,6 +4,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ClipboardEvent,
   type KeyboardEvent,
   type Ref,
   type ComponentType,
@@ -38,6 +39,8 @@ import { transformItems, translation, type CanvasTransform } from '../../shared/
 import { errorMessage, type TabletTools } from '../../shared/model'
 import type { TabletDrawing, DrawingEdit, Scene } from '../../shared/tablet'
 import { cx, isTyping, useCurrent } from '../components/interactions'
+import type { desktopSources, LabelPaste } from './sourceEdits'
+import { InputHistory } from '../reader/inputHistory'
 import { pictureFrom, picturesFor, trimPictures } from './document'
 import {
   fitView,
@@ -158,6 +161,7 @@ export function CanvasBoard({
   start,
   initialImages,
   image,
+  origins,
   live,
   initialWidths,
   onWidths,
@@ -171,6 +175,7 @@ export function CanvasBoard({
   start: CanvasItem[]
   initialImages?: Pictures
   image?: string
+  origins?: ReturnType<typeof desktopSources>
   live?: LiveCanvas
   initialWidths?: ToolWidths
   onWidths?: (widths: ToolWidths) => void
@@ -181,6 +186,8 @@ export function CanvasBoard({
   const file = useRef<HTMLInputElement>(null)
   const textInput = useRef<HTMLTextAreaElement>(null)
   const cancelTyping = useRef(false)
+  const pasted = useRef<LabelPaste | undefined>(undefined)
+  const labelHistory = useRef<InputHistory<Label> | undefined>(undefined)
   const pictures = useRef<Pictures>(initialImages ?? new Map())
   const [imagesReady, redrawImages] = useState(0)
   const base = useRef(live?.drawing.scene)
@@ -283,6 +290,13 @@ export function CanvasBoard({
         change(scene.items)
         return true
       }
+      // A reader can move the anchor again before saving this draft.
+      // Keep newly appended ink tied to the page where it was drawn.
+      if (origins && next.length > now.current.items.length) {
+        const last = next.length - 1
+        const item = origins.add(next[last])
+        if (item !== next[last]) next = replaceAt(next, last, item)
+      }
       checkCanvas(next)
     } catch (e) {
       setError(errorMessage(e))
@@ -334,6 +348,8 @@ export function CanvasBoard({
     focus()
   }
   function write(at: Point, index = -1) {
+    pasted.current = undefined
+    labelHistory.current = origins && new InputHistory()
     cancelTyping.current = false
     const item = items[index]
     const label: Label =
@@ -353,7 +369,12 @@ export function CanvasBoard({
     const { index, label } = typing
     const source = items[index]
     setTyping(undefined)
-    if (cancel || (source?.type === 'text' && label.text === source.text)) {
+    if (
+      cancel ||
+      (source?.type === 'text' &&
+        label.text === source.text &&
+        (!origins || origins.sameLabelSources(source, label)))
+    ) {
       result(items)
       return
     }
@@ -587,6 +608,8 @@ export function CanvasBoard({
   }
   function placePlot(next: Plot) {
     const index = plot ?? -1
+    if (origins) next = origins.label(items[index], next, pasted.current)
+    pasted.current = undefined
     const node = canvas.current!
     const placed =
       index >= 0
@@ -600,7 +623,7 @@ export function CanvasBoard({
     setPlot(undefined)
     focus()
   }
-  async function addImage(source: File | string, at?: Point) {
+  async function addImage(source: File | string, at?: Point, paste = false) {
     if (importing || pointer.gesture.current) return
     // Pasting from inside a label must finish that edit before the async decode.
     focus()
@@ -608,7 +631,12 @@ export function CanvasBoard({
     setImporting(true)
     onBusy?.(true)
     try {
-      const picture = await pictureFrom(source, at ?? screenToPage(midpoint(), view))
+      const picture = await pictureFrom(
+        source,
+        at ?? screenToPage(midpoint(), view),
+        undefined,
+        paste ? origins?.pastedImage : undefined,
+      )
       const images = await picturesFor([picture], pictures.current)
       const node = canvas.current
       if (!node) return
@@ -691,6 +719,13 @@ export function CanvasBoard({
     e.stopPropagation()
   }
   const label = typing?.label
+  function copySelection({ target }: ClipboardEvent) {
+    if (!origins || !(target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement))
+      return
+    const { selectionStart: start, selectionEnd: end, value } = target
+    if (start !== null && end !== null && end > start)
+      origins.copyText(label ?? editingPlot, value.slice(start, end), start, pasted.current)
+  }
   const labelBox = label && textBox(label)
   const inputWidth = label && labelBox ? Math.max(labelBox.width + 5, label.size * 2.7) : 0
   // Keep the text being entered in view near the edge. Pan the camera, so the
@@ -715,11 +750,24 @@ export function CanvasBoard({
         if (e.key === ' ') setSpace(false)
         if (e.key === 'Shift') pointer.previewSegment(false)
       }}
+      onCopy={copySelection}
+      onCut={copySelection}
       onPaste={(e) => {
-        if (!e.clipboardData.files.length) return
+        if (!e.clipboardData.files.length) {
+          if (origins && (typing || plot !== undefined)) {
+            const input = textInput.current
+            pasted.current = {
+              text: e.clipboardData.getData('text/plain').replaceAll('\r\n', '\n'),
+              selection: input
+                ? { start: input.selectionStart, end: input.selectionEnd }
+                : undefined,
+            }
+          }
+          return
+        }
         e.preventDefault()
         e.stopPropagation()
-        void addImage(e.clipboardData.files[0])
+        void addImage(e.clipboardData.files[0], undefined, true)
       }}
       onDragOver={(e) => {
         e.preventDefault()
@@ -824,8 +872,17 @@ export function CanvasBoard({
             height: labelBox.height + 2,
             transform: 'scale(' + view.zoom + ')',
           }}
-          onChange={(e) => {
-            const next = { ...label, text: e.target.value }
+          onInput={(e) => {
+            const value = { ...label, text: e.currentTarget.value }
+            const next =
+              labelHistory.current?.change(
+                label.text,
+                label,
+                e.currentTarget,
+                e.nativeEvent,
+                (range) => origins?.label(label, value, pasted.current, range) ?? value,
+              ) ?? value
+            pasted.current = undefined
             setTyping({ ...typing, label: next })
             result(editText(next, typing.index))
           }}
@@ -868,6 +925,7 @@ export function CanvasBoard({
           plotOpen: plot !== undefined,
           togglePlot: (open) => {
             if (open) closePopup()
+            pasted.current = undefined
             setPlot(open ? -1 : undefined)
             if (!open) focus()
           },

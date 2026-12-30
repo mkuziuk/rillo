@@ -209,9 +209,11 @@ test('asks which note to edit, then updates only the chosen Markdown note from a
   await r.restart()
   await r.open(book.title)
   await r.ask('@note2')
-  const expected = before.map((m, i) =>
-    i === 1 ? { ...m, note: m.note + '\n\n1. $x=2$\n2. $y=3$' } : m,
-  )
+  const note = before[1].note + '\n\n1. $x=2$\n2. $y=3$'
+  const expected = [
+    before[0],
+    { ...before[1], note, textSources: [{ start: 0, end: note.length, sources: [{ page: 1 }] }] },
+  ]
   expect(await r.marks(book.id)).toEqual(expected)
   await r.button('Full access').click()
   await r.ask('Recolor my note')
@@ -221,6 +223,48 @@ test('asks which note to edit, then updates only the chosen Markdown note from a
   expect(await r.marks(book.id)).toEqual(expected)
   await r.button('Note saved · p. 1').click()
   await expect(r.page.locator('.note-reading .katex')).toHaveCount(2)
+})
+
+test('a clarification keeps the original PDF selection and rechecks its page after restart', async ({
+  reader: r,
+}) => {
+  await r.pdf()
+  const book = (await r.shelf()).books.find((b) => b.title === 'Harbor Almanac')!
+  await r.button('Ask Codex').click()
+  await allow(r)
+  await r.ask('Note on first heading')
+  await r.button('New chat').click()
+  await r.ask('Save a page note')
+  const before = await r.marks(book.id)
+  await r.button('New chat').click()
+  await r.go(5)
+  await r
+    .sheet(5)
+    .locator('.textLayer span')
+    .filter({ hasText: 'seventh day' })
+    .first()
+    .click({ button: 'right' })
+  await r.page.locator('.selection-menu .ask-selection').click()
+  await r.ask('Move my note to this selection')
+  await expect(r.page.locator('.chat-answer').last()).toContainText('Which note should I edit?')
+  await r.restart()
+  await r.open(book.title)
+  await r.go(1)
+  await r.label('Question for Codex').fill('@note1')
+  await r.button('Send question').click()
+  await expect(r.page.locator('.toast')).toContainText('selection')
+  expect(await r.marks(book.id)).toEqual(before)
+  await r.go(5)
+  await r.ask('@note1')
+  const [moved, untouched] = await r.marks(book.id)
+  expect(untouched).toEqual(before[1])
+  expect(moved).toMatchObject({
+    id: before[0].id,
+    note: before[0].note,
+    page: 5,
+    quote: expect.stringContaining('seventh day'),
+    boxes: expect.arrayContaining([expect.objectContaining({ page: 5 })]),
+  })
 })
 
 test('locates real PDF text on visible and unmounted pages, then highlights a selection', async ({

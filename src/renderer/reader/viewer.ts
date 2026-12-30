@@ -54,7 +54,13 @@ export function pageSwipe() {
   }
 }
 
-export type Hit = Location & { before: string; match: string; after: string; span: TextSpan }
+export type Hit = Location & {
+  before: string
+  match: string
+  after: string
+  span: TextSpan
+  endOffset?: number
+}
 export type SelectionInfo = {
   clip: Clip
   rect: DOMRect
@@ -73,6 +79,7 @@ export function wheelZoom(view: Box, event: WheelEvent, rect: DOMRect) {
 }
 
 export type ReadingState = {
+  editId?: string
   position: Position
   pageLabels?: string[]
   chapters: Chapter[]
@@ -99,10 +106,10 @@ export interface ScanProgress {
   total: number
   found: number
 }
-type AreaCapture = { image: string; boxes?: Box[] }
+type AreaCapture = { image: string; boxes?: Box[]; endOffset?: number }
 export type BookPages = Pick<
   ViewPort,
-  'pageFor' | 'locationFor' | 'getPage' | 'search' | 'noteAnchor'
+  'bookEnd' | 'pageFor' | 'locationFor' | 'getPage' | 'search' | 'noteAnchor'
 > & {
   getArea(page: number, area: Box): Promise<AreaCapture>
 }
@@ -129,6 +136,8 @@ export function cachedArea(render: BookPages['getArea']): BookPages['getArea'] {
 }
 export type ReturnLocation = Location & { scroll?: number; horizontal?: number }
 export interface ViewPort {
+  /** Last location in the book, even when the turn can read only a prefix. */
+  readonly bookEnd: Location
   finishNavigation?(): void
   snapshot(signal: AbortSignal, last: number): BookPages
   turn(direction: number): void

@@ -32,7 +32,9 @@ To read the same column across pages, position the page and click **Lock horizon
 
 Press **⌘N** for a page note or select text and choose **Add note**. To move a page note, edit its page number and save. For PDFs, count from the first page in the file. Notes on text and images stay with the selection.
 
-In [**Settings → Note window**](note-size.webp), adjust width and height independently from 90% to 110% in 1% steps. Click either percentage to reset it to 100%. The [note window](note-window.png) fits smaller screens and remembers your choices across books on this computer. Canvas keeps its own size. [Textbook and license](credits.md#readme-demos)
+In [**Settings → Note window**](note-size.webp), adjust width and height independently from 90% to 110% in 1% steps. Click either percentage to reset it to 100%. Rillo remembers both settings across books on this computer.
+
+The same percentages apply in [Edit](note-window.png), [Read](note-read.png) and Canvas. The window fits smaller screens and gives drawings extra width when space allows. [Watch the same note resize in Read and Canvas](note-views.webp) · [Textbook and license](credits.md#readme-demos)
 
 - Write `$x^2$` inline or `$$x^2$$` for a display equation. **Σ** wraps a selection. The result appears as you type. Notes, chats and Markdown books also accept `\(…\)` and `\[…\]`.
 - **⌘E** switches between Edit and Read. Read renders tables, lists, links, code and math. Click a display equation to enlarge it or copy its LaTeX.
@@ -117,14 +119,18 @@ The eastern marker is tallest. Follow [the citation to page 4](citation.png) to 
 
 Reading, search, highlights and scan recognition work locally. Sending a question uses your Codex account and includes the title, author, location, recent conversation and references. Page text is limited to 16,000 characters per reference.
 
-- **Book access.** **Search the open book** allows chapter, search, page and image requests. **Avoid spoilers** starts on per book and restricts lookups to current and earlier pages. The model may already know the story. Changes apply to the next question.
+- **Book access.** **Search the open book** allows chapter, search, page and image requests. **Avoid spoilers** starts on for each book. It limits lookups, the chapter outline and reused chat excerpts to visible and earlier pages, even after a layout change. The model may already know the story. Changes apply to the next question.
 - **Attachments.** Add up to eight references, 32 MiB per file and 64 MiB total. Use images, unlocked PDFs, DOCX text, Markdown or UTF-8 files. Codex receives a preview and can request more pages. Sent attachments stay in chat history. Unsent files and pins clear when switching chats or books.
 - **Canvas and visuals.** Attaching a drawing shares a picture and object descriptions. Image-capable models can see previews. Interactive HTML runs in an isolated frame without network, book or app access.
 - **Connected folders.** Read-only access includes matching names, excerpts and PDF page images. Choose a folder you trust to share. Book spoiler limits exclude these files. Rillo skips links and dotfiles and reads PDFs up to 32 MiB and Markdown or UTF-8 text up to 2 MiB. **Remember for this chat** reconnects the folder. **×** forgets it. Earlier replies remain.
 
 **Full access starts off for each book.** The lock beside **+** enables it immediately and replaces any connected folder. Codex can run commands, use the network and read, change or delete files available to your account without further confirmation. Commands can bypass Rillo’s lookup limits. Files and command output may be sent to Codex. Use this only with trusted material and back up important files.
 
+With Full access and **Avoid spoilers** off, you can discuss an earlier reply even if Undo removed the page it referred to. Page requests always use the current book. Older replies without a record of what Codex saw stay visible in chat, but Rillo leaves them out of follow-ups while some pages are off limits.
+
 With Full access, Codex can find and read saved notes in the open book without you attaching them. Try “Check the purple term in my handwritten solution on page 44.” An image-capable model can see the saved canvas when it reads the note. **Avoid spoilers** limits note lookups to visible and earlier pages. Turning off **Search the open book** disables page lookups but still permits note lookups with Full access.
+
+Rillo checks the sources of a note’s text and drawings as well as its page. For example, adding a picture from page 5 to a page 1 note keeps the note out of spoiler-limited lookups until you reach page 5 or remove the picture. For older notes, Rillo uses the source information still available.
 
 Ask Codex to edit any saved note in the open book, including one you wrote by hand or saved in another chat. Try “Add both solutions to my Lecture 3 note on page 25” or “Move the arrow in my diagram on page 44.” Codex can update the Markdown and individual canvas items in place. If several notes match, describe which one you mean. When Codex offers numbered choices, reply with the label it shows, such as `@note2`.
 

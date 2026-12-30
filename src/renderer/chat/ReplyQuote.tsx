@@ -70,7 +70,7 @@ export function quoteCaption({ text, reply }: Clip) {
 
 // Keep prose and code literal. Only typeset expressions that appeared as math
 // in the selected reply, so a dollar amount or a code sample stays intact.
-export function QuotePreview({ clip }: { clip: Clip }) {
+export function QuotePreview({ clip, onCopy }: { clip: Clip; onCopy: () => void }) {
   const { chatFontSize } = useApp().library.settings
   const parts: ReactNode[] = []
   let cursor = 0
@@ -90,7 +90,11 @@ export function QuotePreview({ clip }: { clip: Clip }) {
     cursor = end
   }
   return (
-    <blockquote className="rich-text quoted-reply" style={{ fontSize: chatFontSize }}>
+    <blockquote
+      className="rich-text quoted-reply"
+      style={{ fontSize: chatFontSize }}
+      onCopy={onCopy}
+    >
       {parts}
       {clip.text.slice(cursor)}
     </blockquote>

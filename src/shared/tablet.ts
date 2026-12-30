@@ -1,5 +1,7 @@
 import type { Mark, TabletTools } from './model'
+import { sameSources, sameTextSources } from './noteSources'
 import {
+  canvasSource,
   checkCanvas,
   cropPicture,
   fullImage,
@@ -31,13 +33,15 @@ export type TabletInvitation = {
 }
 
 // Desktop IPC only. Marks never cross the network.
-export type NoteSnapshot = Pick<Mark, 'note' | 'color' | 'page' | 'offset'>
+export type NoteSnapshot = Pick<Mark, 'note' | 'textSources' | 'color' | 'page' | 'offset'>
 
 // A clipping can change without moving to another page.
 export function sameClipping(current: Mark, original: Mark) {
   return (
     current.quote === original.quote &&
     current.image === original.image &&
+    current.endOffset === original.endOffset &&
+    sameSources(current.sources ?? [], original.sources ?? []) &&
     current.span?.start === original.span?.start &&
     current.span?.end === original.span?.end &&
     JSON.stringify(current.boxes) === JSON.stringify(original.boxes)
@@ -47,6 +51,7 @@ export function sameClipping(current: Mark, original: Mark) {
 export function sameNote(current: Mark, original: Mark) {
   return (
     current.note === original.note &&
+    sameTextSources(current.textSources ?? [], original.textSources ?? []) &&
     current.color === original.color &&
     current.page === original.page &&
     current.offset === original.offset &&
@@ -64,7 +69,7 @@ export type TabletHandoff = {
 }
 
 export type TabletChange =
-  | { type: 'text'; id: string; note: string; color: Mark['color'] }
+  | ({ type: 'text' } & Pick<Mark, 'id' | 'note' | 'color' | 'textSources'>)
   | ({ type: 'handoff' } & TabletHandoff)
   | {
       type: 'revise'
@@ -346,6 +351,10 @@ export class TabletDrawing {
     const fields = Object.keys(after).filter(
       (key) => Reflect.get(before, key) !== Reflect.get(after, key),
     )
+    // Replacing identical words can change their source. Keep both Undo
+    // stacks aligned with a regular text edit. The symbol stays local.
+    if (!fields.length && after.type === 'text' && after[canvasSource] !== before[canvasSource])
+      fields.push('text')
     // A formula and its domain have to remain a valid combination.
     if (after.type === 'plot') {
       const formula = ['expression', 'from', 'to']
@@ -406,6 +415,10 @@ export class TabletDrawing {
         const { item, fields } = edit
         const update = <T extends CanvasItem>(copy: T) => {
           for (const key of fields) Reflect.set(copy, key, Reflect.get(item, key))
+          // Pasting into an existing desktop label or plot can add a source.
+          // Never replace it with a stale snapshot during a simultaneous move.
+          if (item[canvasSource] && (fields.includes('text') || fields.includes('expression')))
+            copy[canvasSource] = item[canvasSource]
           return copy
         }
         // A delayed move or resize describes the box before the other screen
@@ -419,7 +432,11 @@ export class TabletDrawing {
           const box = cropPicture(current, item.crop ?? fullImage)
           changed[index] = cropPicture(update(box), current.crop ?? fullImage)
         } else changed[index] = update({ ...current })
-      } else changed[index] = edit.item
+      } else
+        changed[index] =
+          edit.item[canvasSource] || !current[canvasSource]
+            ? edit.item
+            : { ...edit.item, [canvasSource]: current[canvasSource] }
       // Two valid gestures can combine into an impossible size. Ignore the
       // stale edit without dropping the session or adding an undo step.
       const result = changed[index]

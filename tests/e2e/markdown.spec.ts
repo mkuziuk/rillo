@@ -70,6 +70,66 @@ test('opens Markdown in the reader with metadata, illustrated chapters, code, ma
   expect(request.references[0].text).toContain('wind changed')
 })
 
+test('tracks a long endnote beyond its link when copying or asking about it', async ({
+  reader: r,
+}) => {
+  const text = 'Tides.[^tide]\n\n[^tide]: ' + 'Read the tide table. '.repeat(280) + 'Green lantern.'
+  await r.finder(await r.newDocument(text, 'Tides.md'))
+  const ref = r.page.locator('.flow-book a[data-noteref]').first()
+  await r.page.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, 'writeText', {
+      value: async (text: string) => {
+        document.body.dataset.copied = text
+      },
+    })
+  })
+  for (const whole of [true, false]) {
+    await ref.click()
+    const preview = r.page.locator('.footnote-text')
+    await expect(preview).toContainText('Green lantern.')
+    if (whole) await r.button('Copy footnote').click()
+    else
+      await preview.evaluate((el) => {
+        const node = el.firstChild!
+        const start = node.textContent!.indexOf('Green lantern.')
+        const selection = window.getSelection()!
+        selection.setBaseAndExtent(node, start, node, start + 'Green lantern.'.length)
+        document.body.dataset.copied = selection.toString()
+        el.dispatchEvent(new ClipboardEvent('copy', { bubbles: true }))
+        selection.removeAllRanges()
+      })
+    await r.button('Close footnote').click()
+    await r.button('Table of contents').click()
+    await r.button('Notes').click()
+    await r.button('Add page note').click()
+    await r.label('Note').evaluate((el) => {
+      const data = new DataTransfer()
+      data.setData('text/plain', document.body.dataset.copied!)
+      el.dispatchEvent(
+        new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }),
+      )
+    })
+    await expect(r.label('Note')).toContainText('Green lantern.')
+    await r.button('Save').click()
+    await r.button('Close navigation').click()
+  }
+  await ref.click()
+  await r.page.locator('.footnote-preview .ask-selection').click()
+  await r.ask('Explain the footnote')
+  expect((await r.audit()).at(-1).references[0]).toMatchObject({
+    page: 1,
+    text: expect.stringContaining('Green lantern.'),
+  })
+  await r.button('Full access').click()
+  await r.ask('Review my handwritten solution')
+  const audit = await r.audit()
+  expect(JSON.stringify(audit.at(-2).earlierConversation)).not.toContain('Read the tide table.')
+  expect(JSON.parse(audit.at(-1).text).notes).toEqual([])
+  await r.go(Number((await r.pageCount().innerText()).split(' of ').at(-1)))
+  await r.ask('Review my handwritten solution')
+  expect(JSON.parse((await r.audit()).at(-1).text).notes).toHaveLength(2)
+})
+
 test('ignores remote, absolute, hidden and linked image paths, and code examples when importing a Markdown file', async ({
   reader: r,
 }) => {

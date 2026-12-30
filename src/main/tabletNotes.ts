@@ -141,7 +141,12 @@ export class TabletNotes {
     if (change.type === 'text') {
       // Merge into the most recently committed mark. Neither the old
       // drawing from the editor nor the private text reaches the tablet.
-      const next = withNoteType({ ...target.mark, note: change.note, color: change.color })
+      const next = withNoteType({
+        ...target.mark,
+        note: change.note,
+        textSources: change.textSources,
+        color: change.color,
+      })
       if (
         change.id !== target.mark.id ||
         (!target.createdOnTablet && canvasOnly(target.mark)) ||
@@ -176,6 +181,8 @@ export class TabletNotes {
         ? withNoteType({
             ...latest,
             note: mark.note,
+            textSources: mark.textSources,
+            canvas: latest.canvas?.key === mark.canvas?.key ? mark.canvas : latest.canvas,
             color: mark.color,
             page: mark.page,
             offset: mark.offset,

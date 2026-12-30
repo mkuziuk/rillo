@@ -118,8 +118,12 @@ describe('encrypted library handoff', () => {
     })
     const mark: Mark = {
       ...note(id),
+      question: 'Where is this defined?',
+      questionSources: [{ page: 2 }],
+      textSources: [{ start: 4, end: 15, sources: [{ page: 2, offset: 26, endOffset: 209 }] }],
       canvas: {
         key: 'original',
+        origins: [{ sources: [{ page: 3 }] }],
         label: 'Sine',
         description: '',
         preview: 'data:image/webp;base64,QQ==',
@@ -138,9 +142,18 @@ describe('encrypted library handoff', () => {
       chatId: chat.id,
       role: 'user',
       text: 'Explain the theorem',
+      sources: [{ page: 4 }],
       time: 2,
       clips: [
-        { kind: 'image', page: 1, label: 'Fig.', text: '', image: 'data:image/png;base64,QUJD' },
+        {
+          kind: 'image',
+          page: 1,
+          label: 'Fig.',
+          text: '',
+          image: 'data:image/png;base64,QUJD',
+          sources: [{ page: 5 }],
+          imageSources: [{ page: 3 }],
+        },
         {
           kind: 'file',
           page: 1,
@@ -192,6 +205,13 @@ describe('encrypted library handoff', () => {
     expect(await readFile(b.db.file(id, 'cover'), 'utf8')).toBe('cover')
     expect(await readFile(b.db.file(id, 'original'), 'utf8')).toBe('A proof by induction')
     expect(b.db.canvas(id, 'note', 'original')).toEqual(mark.canvas!.items)
+    expect(b.db.marks(id)).toMatchObject([
+      {
+        questionSources: mark.questionSources,
+        textSources: mark.textSources,
+        canvas: { origins: mark.canvas!.origins },
+      },
+    ])
     expect(b.db.chatState(id, 'abc')).toEqual({ draft: { text: 'follow-up', sharePage: false } })
     expect(b.db.chatState(id, 'full').access).toBeUndefined()
     expect(b.db.recognized(id)).toEqual([])
@@ -582,6 +602,7 @@ describe('encrypted library handoff', () => {
       canvas: {
         key: 'large',
         label: 'Illustrated diagram',
+        origins: [{ sources: [{ page: 5, offset: 75, endOffset: 250 }] }],
         description: '',
         preview: image,
         items: [
@@ -612,6 +633,7 @@ describe('encrypted library handoff', () => {
     await b.sync()
     await a.sync()
     expect(a.db.marks(id)[0].note).toBe('New caption')
+    expect(a.db.marks(id)[0].canvas?.origins).toEqual(mark.canvas!.origins)
     expect(await remote.list('objects')).toEqual(assets)
   })
 

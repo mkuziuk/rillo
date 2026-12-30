@@ -14,7 +14,9 @@ import type {
   ReferenceFolder,
   ReferenceSource,
 } from '../../shared/model'
-import { clean, errorMessage, isBookClip, isSelectedText } from '../../shared/model'
+import { clean, errorMessage, isBookClip } from '../../shared/model'
+import { markSources } from '../../shared/noteSources'
+import { clipSources, sourceLimits } from '../../shared/bookContext'
 import { useApp } from '../state'
 import { useDraft } from './useDraft'
 import { useCurrent } from '../components/UI'
@@ -22,22 +24,24 @@ import { useUpdates } from '../components/UpdateCenter'
 import type { BookPages, ReadingState, ViewPort } from '../reader/viewer'
 import { bookPageLimits } from '../reader/viewer'
 import { saveInPlace, saveNote, saveRevision, type PutNote } from './writing'
-import { consultNotes, noteChoices, savedNotes, type NoteAccess } from './notes'
+import { chosenNote, consultNotes, noteChoices, savedNotes, type NoteAccess } from './notes'
 import { consultReference } from './reference'
 import { streamBlocks } from './stream'
 import { visualLayout } from './ChatVisual'
 import {
+  canAttach,
   citationsFor,
   clipAt,
   consultBook,
   contentsFor,
-  priorTurns,
   resolveOptions,
   withinLimit,
 } from './context'
+import { priorTurns, replySources } from './history'
 
 type ActiveTurn = {
   id: string
+  sourceEditId?: string
   chatId: string
   model: string
   images: boolean
@@ -52,7 +56,8 @@ type ActiveTurn = {
   folderId?: string
   referenceSources: ReferenceSource[]
   limit: number
-  contents: string
+  outline?: ReturnType<typeof contentsFor>
+  sources: Citation[]
   controller: AbortController
   port: BookPages
   chapters: ReadingState['chapters']
@@ -70,6 +75,14 @@ const revokeAccess = (grant: Access) =>
     ? window.rillo.disableFullAccess(grant.id)
     : window.rillo.disconnectReferenceFolder(grant.id)
 
+function turnSources(turn: ActiveTurn, citations: Citation[] = []) {
+  return sourceLimits([
+    ...turn.sources,
+    ...turn.lookups.flatMap((entry) => entry.locations),
+    ...citations,
+  ])
+}
+
 function replyMessage(
   turn: ActiveTurn,
   bookId: string,
@@ -85,6 +98,9 @@ function replyMessage(
         ? 'Note saved in Rillo.'
         : '')
   if (!text && !turn.visuals?.length) return
+  // The reader can already be detached at teardown. Keep the anchors and
+  // ranges collected before that, including lookups the answer didn't cite.
+  const citations = citationsFor(text, turn.limit, turn.anchors, detached ? undefined : turn.port)
   return {
     role: 'assistant',
     id: turn.id,
@@ -94,6 +110,7 @@ function replyMessage(
     visuals: turn.visuals,
     time: Date.now(),
     model: turn.model,
+    sourceEditId: turn.sourceEditId,
     revisionId: turn.revisionId,
     bookEditId: turn.bookEditId,
     noteIds: turn.noteIds,
@@ -101,9 +118,8 @@ function replyMessage(
     lookups: turn.lookups.length ? turn.lookups : undefined,
     referenceSources: turn.referenceSources.length ? turn.referenceSources : undefined,
     interrupted,
-    // At teardown the reading view can already be detached. The question,
-    // page lookups and matches have source anchors captured before that.
-    citations: citationsFor(text, turn.limit, turn.anchors, detached ? undefined : turn.port),
+    citations,
+    sources: turnSources(turn, citations),
   }
 }
 
@@ -144,6 +160,20 @@ export function useChat(
   const [problem, setProblem] = useState('')
   const active = useRef<ActiveTurn | undefined>(undefined)
   const liveReply = useRef('')
+  // Resolve on copy or save, so old answers inherit their question and
+  // streaming answers include any lookups already made by the live turn.
+  const sourcesForReply = useCallback(
+    (id: string) => {
+      const turn = active.current
+      if (turn?.id === id) return turnSources(turn)
+      return (
+        replySources(messages, port.bookEnd, writing.current.marks, reading.editId).replies.get(
+          id,
+        ) ?? [port.bookEnd]
+      )
+    },
+    [messages, port, reading.editId, writing],
+  )
   const updating = useUpdates().state?.codex.phase === 'installing'
   const connected = !updating && !!(service?.connected && selection)
   const openVersion = useRef(0)
@@ -346,7 +376,7 @@ export function useChat(
     const detach = window.rillo.onTool(async (request) => {
       const turn = active.current
       if (!turn || request.requestId !== turn.id || request.bookId !== bookId) return
-      const { port, limit, contents, controller, images, anchors } = turn
+      const { port, limit, outline, controller, images, anchors } = turn
       try {
         const { tool } = request
         if ('accessId' in tool) {
@@ -374,9 +404,11 @@ export function useChat(
               putNote,
               request.callId,
               controller.signal,
+              turnSources(turn),
             )
             turn.noteIds = [...new Set([...(turn.noteIds ?? []), mark.id])]
             const page = port.pageFor(mark)
+            turn.sources.push(...markSources(mark))
             text =
               (tool.note ? 'Updated the same note' : 'Saved a note') +
               ' in Rillo on page ' +
@@ -451,11 +483,14 @@ export function useChat(
         const result = await consultBook(tool, {
           port,
           last: limit,
-          contents,
+          contents: outline?.text ?? '',
           signal: controller.signal,
           images,
           anchors,
-          record: (entry) => turn.lookups.push(entry),
+          record: (entry) => {
+            if (entry.kind === 'contents' && outline) turn.sources.push(...outline.extra)
+            turn.lookups.push(entry)
+          },
         })
         if (active.current === turn) window.rillo.answerTool(request.callId, result)
       } catch (e) {
@@ -507,7 +542,16 @@ export function useChat(
     retry?: Message,
   ) {
     const question = input.trim()
+    // Explicitly pasted words are part of the reader's question. Keep
+    // their limits for subsequent automatic history and saved answers.
+    const questionSources = retry
+      ? retry.sources
+      : input === draft.value && draft.textSources
+        ? sourceLimits(draft.textSources.flatMap((range) => range.sources))
+        : undefined
     if (switching || active.current || !question || !selection || !connected) return
+    if (reading.editId !== app.opened?.editId)
+      return alert({ message: 'Wait for the updated book to open, then try again.', error: true })
     const { model, options } = selection
     const layout = visualLayout()
     const now = Date.now()
@@ -523,6 +567,7 @@ export function useChat(
     const pages = port.snapshot(controller.signal, limit)
     const turn: ActiveTurn = {
       id: crypto.randomUUID(),
+      sourceEditId: reading.editId,
       chatId: next.id,
       controller,
       model: model.name,
@@ -536,7 +581,8 @@ export function useChat(
       limit,
       port: pages,
       chapters: reading.chapters,
-      contents: settings.allowBookSearch ? contentsFor(reading, limit) : '',
+      outline: settings.allowBookSearch ? contentsFor(reading, limit, pages) : undefined,
+      sources: [],
       sharing: settings.allowBookSearch,
       sent: false,
       answer: '',
@@ -552,48 +598,85 @@ export function useChat(
     active.current = turn
     liveReply.current = turn.id
     try {
-      // Pins belong to the composer. History keeps the source with each
-      // question without silently pinning it again when it is reused later.
-      const clips = attachments.map(({ pinned, ...clip }) =>
-        isBookClip(clip) ? clipAt(clip, pages.pageFor(clip)) : clip,
-      )
-      if (usePage && !clips.length) {
-        for (let n = page; n <= toPage; n++) {
-          if (turn !== active.current) return
-          clips.push(await pages.getPage(n))
-        }
-      }
-      if (turn !== active.current) return
-      // The sidebar can repaginate an explicitly selected quote. Share only
-      // those words. The lookup limit, search and full-page attachments stay bounded.
-      if (preventSpoilers && clips.some((c) => !isSelectedText(c) && !withinLimit(c, pages, limit)))
-        throw new Error(
-          'Avoid spoilers is on. A reference extends past the current page. Remove it or open the later page.',
-        )
-      if (!model.images && clips.some((c) => c.image))
-        throw new Error('Choose a model with image support for this reference.')
-      turn.clips = clips
-      for (const clip of clips.filter(isBookClip))
-        turn.anchors.set(clip.page, {
-          page: clip.page,
-          offset: clip.offset,
-          span: clip.span,
-          boxes: clip.boxes,
-          query: clip.query,
-        })
-      if (!turn.anchors.has(page)) turn.anchors.set(page, pages.locationFor(page))
       const context = retry
         ? messages.slice(
             0,
             messages.findIndex((m) => m.id === retry.id),
           )
         : messages
+      // Only a conversation with both permissions can discuss a page that
+      // no longer exists. Live requests always use the current snapshot.
+      const allowUnavailable = !!fullAccess && !preventSpoilers
+      const previous = priorTurns(context, pages, limit, {
+        currentEdit: reading.editId,
+        allowUnavailable,
+        marks,
+      })
+      const reply = context.at(-1)
+      const choice = fullAccess
+        ? chosenNote(question, reply?.role === 'assistant' ? reply.noteChoices : undefined)
+        : undefined
+      const clips = attachments.map(({ pinned, ...clip }) => previous.resolveClip(clip))
+      // An @note reply completes the preceding request. Never substitute
+      // today's page for a selection or silently reattach external files.
+      if (choice && !clips.length) {
+        const request = context.findLast((message) => message.role === 'user')
+        const original = request?.clips ?? []
+        if (request?.sourceEditId !== reading.editId)
+          throw new Error('The book changed. Select the passage and describe the edit again.')
+        if (original.every(isBookClip)) {
+          for (const clip of original) {
+            const resolved = previous.resolveClip(clip)
+            if (!withinLimit(resolved, pages, limit))
+              throw new Error(
+                'The original selection is outside the current page limit. Open its page or describe the edit again.',
+              )
+            clips.push(resolved)
+          }
+        }
+      } else if (usePage && !clips.length) {
+        for (let n = page; n <= toPage; n++) {
+          if (turn !== active.current) return
+          clips.push(await pages.getPage(n))
+        }
+      }
+      if (turn !== active.current) return
+      if (clips.some((clip) => !canAttach(clip, pages, limit, allowUnavailable)))
+        throw new Error(
+          preventSpoilers
+            ? 'Avoid spoilers is on. A reference extends past the current page. Remove it or open the later page.'
+            : 'A reference is no longer available in this book. Remove it to continue.',
+        )
+      if (!model.images && clips.some((c) => c.image))
+        throw new Error('Choose a model with image support for this reference.')
+      for (const [i, clip] of clips.entries())
+        if (isBookClip(clip)) clips[i] = clipAt(clip, pages.pageFor(clip))
+      turn.clips = clips
+      for (const clip of clips.filter(isBookClip))
+        turn.anchors.set(clip.page, {
+          page: clip.page,
+          offset: clip.offset,
+          endOffset: clip.endOffset,
+          span: clip.span,
+          boxes: clip.boxes,
+          query: clip.query,
+        })
+      const readAt = { page, offset: reading.position.offset ?? pages.locationFor(page).offset }
+      if (!turn.anchors.has(page)) turn.anchors.set(page, readAt)
+      turn.sources = [
+        readAt,
+        ...(questionSources ?? []),
+        ...clips.flatMap(clipSources),
+        ...previous.sources,
+        ...(turn.outline?.prompt ?? []),
+      ]
       // Only include chosen or chat-saved notes up front. Full access can
       // look up other notes on demand without sending them on every question.
       let notes: Ask['notes']
       if (fullAccess) {
         turn.notes = {
           bookId,
+          choice,
           port: pages,
           last: limit,
           clips,
@@ -602,22 +685,24 @@ export function useChat(
           get marks() {
             return writing.current.marks
           },
+          shared: (mark) => turn.sources.push(...markSources(mark)),
           record: (entry) => turn.lookups.push(entry),
         }
-        notes = savedNotes(turn.notes, context, question)
+        notes = savedNotes(turn.notes, context)
       }
       const request: Ask = {
         notes,
         id: turn.id,
         bookId,
+        editId: reading.editId,
         options,
         question,
         visualLayout: layout,
         clips,
         current: reading.position,
         lastVisible: toPage,
-        history: priorTurns(context, pages, limit, app.opened?.editId),
-        contents: turn.contents,
+        history: previous.history,
+        contents: turn.outline?.text ?? '',
         preventSpoilers,
         allowBookSearch: turn.sharing,
         folder: folder && { id: folder.id, chatId: next.id },
@@ -626,7 +711,9 @@ export function useChat(
       const user: Message = retry ?? {
         role: 'user',
         text: question,
-        readAt: pages.locationFor(page),
+        readAt,
+        sourceEditId: turn.sourceEditId,
+        sources: questionSources,
         clips,
         bookId,
         chatId: next.id,
@@ -668,6 +755,7 @@ export function useChat(
     enableFullAccess: () => requestAccess(true),
     disconnectFullAccess: disconnectAccess,
     messages,
+    sourcesForReply,
     liveReply: liveReply.current,
     changeChat,
     removeChat,

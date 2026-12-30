@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Protocol fixture for automated tests only. Never invoke a network service.
 import { createInterface } from 'node:readline'
-import { appendFileSync, existsSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, existsSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 
@@ -9,6 +9,8 @@ const editRequests = [
   'Revise the open document',
   'Break the PDF',
   'Update this book in place',
+  'Append the temporary page',
+  'Append the temporary section',
   'Apply the previous revision here',
   'Break this book in place',
 ]
@@ -19,6 +21,8 @@ const noteEdits = new Map([
   ['Make my violet stroke blue', { canvas: [{ type: 'style', item: 2, color: 'blue' }] }],
   ['Add both solutions to my note', { append: solutions }],
   ['Use the blue drawing on page 1', { append: solutions }],
+  ['Move my note to this selection', { reference: 1 }],
+  ['@note1', { reference: 1 }],
   ['@note2', { append: solutions }],
   [
     'Label the disk and add both solutions',
@@ -74,7 +78,7 @@ const models = [
   ),
 ]
 let threadId, turnId, question, timeout
-let referenceId, readingExcerpt
+let referenceId, readingExcerpt, originalNote
 function finish(text) {
   const item = { id: 'article', type: 'agentMessage', phase: 'final_answer', text }
   notify('item/started', { item: { ...item, text: '' } })
@@ -232,13 +236,24 @@ createInterface({ input: process.stdin })
         return
       }
       if (question === 'Review my handwritten solution') return tool('list_notes', {})
-      if (question === '@note2')
+      if (question === '@note2' || question === '@note1')
         return tool('read_note', { note: savedNotes?.find((n) => n.selected)?.number })
       if (noteEdits.has(question))
         return tool(
           'list_notes',
           question === 'Use the blue drawing on page 1' ? { page: 1, query: 'blue' } : {},
         )
+      if (question === 'Append the last-page solution' || question === 'Explain the last page') {
+        originalNote = savedNotes?.[0]
+        return tool('read_pages', { first: 5 })
+      }
+      if (question === 'Crop the last-page picture')
+        return tool('update_note', {
+          note: 1,
+          canvas: [{ type: 'crop', item: 2, crop: { left: 0.1, right: 0.9, top: 0.2, bottom: 1 } }],
+        })
+      if (question === 'Delete the last-page picture')
+        return tool('update_note', { note: 1, canvas: [{ type: 'remove', item: 2 }] })
       if (question === 'Move it to my selection')
         return tool('update_note', { note: savedNotes?.[0]?.number, reference: 1 })
       if (question === 'Note on the tide markers') return tool('view_page', { page: markers.page })
@@ -373,6 +388,11 @@ createInterface({ input: process.stdin })
         timeout = setTimeout(() => tool('read_pages', { first: openPage }), 1200)
         return
       }
+      if (question === 'Read the opening') return tool('read_pages', { first: 1 })
+      if (question === 'Search the opening') return tool('search_book', { query: 'charts' })
+      if (question === 'Read the temporary page') return tool('read_pages', { first: 3 })
+      if (question === 'Read the outline') return tool('book_contents', {})
+      if (question === 'Recall my saved answer') return tool('list_notes', {})
       if (question === 'Find seals') {
         tool('search_book', { query: 'seals' })
         return
@@ -480,6 +500,32 @@ $$\underbrace{a_1 + a_2 + a_3 + a_4 + a_5 + a_6 + a_7 + a_8 + a_9 + a_{10} + a_{
         }
         return finish(hasImage ? 'Received the saved canvas image.' : 'No image received.')
       }
+      if (result.success && ['Read the opening', 'Search the opening'].includes(question))
+        return finish(
+          'The answer is **' + (text.includes('compass') ? 'compass' : 'unknown') + '**.',
+        )
+      if (result.success && question === 'Read the temporary page')
+        return finish('A green lantern [p. 3].')
+      if (result.success && question === 'Recall my saved answer') {
+        if (text.startsWith('{')) {
+          const [note] = JSON.parse(text).notes
+          return note ? tool('read_note', { note: note.number }) : finish('No note found.')
+        }
+        return finish(text.includes('compass') ? 'You saved the compass.' : 'Unknown answer.')
+      }
+      if (result.success && question === 'Read the outline')
+        return finish(
+          text.includes('South jetty') ? 'Next is **South jetty**.' : 'Just the opening.',
+        )
+      if (result.success && text.includes('The survey ended on the seventh day.')) {
+        if (question === 'Append the last-page solution')
+          return tool('update_note', {
+            note: originalNote.number,
+            text: originalNote.text + '\n\n**Solution:** seven days.',
+          })
+        if (question === 'Explain the last page')
+          return finish('Seven days after the start [p. 1].')
+      }
       if (question === 'Note on the tide markers' && result.success && hasImage) {
         if (!text.includes('Area preview')) return tool('view_page', markers)
         return tool('add_note', { ...markers, text: '**Height** $h(t)$' })
@@ -526,6 +572,10 @@ $$\underbrace{a_1 + a_2 + a_3 + a_4 + a_5 + a_6 + a_7 + a_8 + a_9 + a_{10} + a_{
             throw new Error('Expected a disposable working copy')
           if (question === 'Update this book in place')
             appendFileSync(workingCopy, '\n\nНезависимые приращения.')
+          else if (question === 'Append the temporary page')
+            copyFileSync(join(process.env.RILLO_USER_DATA, '..', 'extended.pdf'), workingCopy)
+          else if (question === 'Append the temporary section')
+            appendFileSync(workingCopy, '\n\n' + 'Extra material in the log. '.repeat(400))
           else if (question !== 'Apply the previous revision here')
             writeFileSync(
               workingCopy,
@@ -537,7 +587,9 @@ $$\underbrace{a_1 + a_2 + a_3 + a_4 + a_5 + a_6 + a_7 + a_8 + a_9 + a_{10} + a_{
               : 'save_book_in_place',
             {},
           )
-        } else
+        } else if (question === 'Append the temporary page' && text.startsWith('Updated'))
+          return tool('read_pages', { first: 1 })
+        else
           finish(
             text.includes('in place') ? 'Updated in place.' : 'The edited copy is on the shelf.',
           )

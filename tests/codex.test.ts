@@ -114,6 +114,12 @@ describe('Codex process recovery', () => {
     expect(spawn).not.toHaveBeenCalled()
   })
 
+  it('rejects a page snapshot from an edit that has just been undone', async () => {
+    await expect(codex.ask({ ...ask, editId: 'old' }, book)).rejects.toThrow('book changed')
+    await expect(codex.ask(ask, { ...book, editId: 'new' })).rejects.toThrow('book changed')
+    expect(spawn).not.toHaveBeenCalled()
+  })
+
   it('checks book, chat and token, and never reuses a full-access CLI in a normal conversation', async () => {
     const storage = { chats: () => [{ id: 'chat' }] } as unknown as Storage
     const session = new WritingSession(storage, ask.bookId, 'chat', join(cwd, 'draft'))

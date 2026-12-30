@@ -679,30 +679,46 @@ class FixedLayout implements ViewPort {
     return fixedCanvas(this.source, page, 560, this.pageRotation(page), { signal })
   }
   async captureArea(rect: DOMRect) {
+    const boxes: Box[] = []
     for (const [page, sheet] of this.sheets) {
       const bounds = sheet.el.getBoundingClientRect()
+      if (
+        rect.left >= bounds.right ||
+        rect.right <= bounds.left ||
+        rect.top >= bounds.bottom ||
+        rect.bottom <= bounds.top
+      )
+        continue
+      const area = localBox(rect, sheet.paper.getBoundingClientRect(), page)
       if (
         rect.left < bounds.left - 1 ||
         rect.top < bounds.top - 1 ||
         rect.right > bounds.right + 1 ||
         rect.bottom > bounds.bottom + 1
-      )
+      ) {
+        boxes.push(rotateBox(area, -sheet.geometry.rotation))
         continue
-      const area = localBox(rect, sheet.paper.getBoundingClientRect(), page)
+      }
       return this.pageArea(page, area, sheet.geometry.rotation)
     }
+    // The fallback captures the screen. Keep every page it actually shows.
+    if (boxes.length) return { page: boxes[0].page!, boxes }
   }
   private async pageArea(page: number, area: Box, rotation: number, signal?: AbortSignal) {
     const box = rotateBox({ ...area, page }, -rotation)
     const image = await fixedImage(this.source, page, 2050, rotation, { crop: box, signal })
     return { page, image, boxes: [box] }
   }
+  get bookEnd() {
+    return { page: this.count }
+  }
   snapshot(signal: AbortSignal): BookPages {
     // Both the full image and its crops must use the orientation Codex saw,
     // even if the reader turns the page while waiting for the reply.
     const { rotations } = this.props()
     return {
-      pageFor: (location) => this.pageFor(location),
+      bookEnd: this.bookEnd,
+      pageFor: (location) => location.page,
       locationFor: (page) => this.locationFor(page),
       search: (query, options) => this.search(query, options),
       noteAnchor: this.noteAnchor.bind(this),

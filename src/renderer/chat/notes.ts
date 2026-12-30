@@ -12,6 +12,7 @@ import type {
   WritingTool,
 } from '../../shared/model'
 import { noteMatch } from '../../shared/model'
+import { markSources } from '../../shared/noteSources'
 import { markClip } from '../reader/marks'
 import type { BookPages } from '../reader/viewer'
 import { accessiblePage } from './context'
@@ -38,11 +39,15 @@ export type NoteAccess = {
   search?: { marks: Mark[]; filter: NoteFilter; next?: number }
   images: boolean
   record: (entry: BookLookup) => void
+  shared?: (mark: Mark) => void
 }
 
-function notePage(mark: Mark, { bookId, port, last }: NoteAccess) {
+export function notePage(
+  mark: Mark,
+  { bookId, port, last }: Pick<NoteAccess, 'bookId' | 'port' | 'last'>,
+) {
   if (mark.bookId !== bookId || mark.type === 'bookmark' || (!mark.note && !mark.canvas)) return
-  if (mark.citations?.some((c) => !accessiblePage(c, port, last))) return
+  if (markSources(mark).some((c) => !accessiblePage(c, port, last))) return
   return accessiblePage(mark, port, last)
 }
 
@@ -99,17 +104,8 @@ function attachedNotes(ctx: NoteAccess) {
   return ids
 }
 
-export function savedNotes(
-  ctx: NoteAccess,
-  context: Pick<Message, 'role' | 'noteIds' | 'noteChoices'>[],
-  question: string,
-) {
-  const previous = context.at(-1)
-  const choice = chosenNote(
-    question,
-    previous?.role === 'assistant' ? previous.noteChoices : undefined,
-  )
-  ctx.choice = choice
+export function savedNotes(ctx: NoteAccess, context: Pick<Message, 'noteIds'>[]) {
+  const { choice } = ctx
   const attached = attachedNotes(ctx)
   ctx.selected = choice ?? (attached?.size === 1 ? [...attached][0] : undefined)
   const ids = choice ? new Set([choice]) : new Set(attached)
@@ -126,6 +122,7 @@ export function savedNotes(
     const canvas = mark.canvas?.description.slice(0, 3200)
     const unreadText = note !== mark.note
     const nextOffset = unreadText || canvas !== mark.canvas?.description ? 0 : undefined
+    ctx.shared?.(mark)
     ctx.notes.push({ id: mark.id, original: mark, unreadText, nextOffset })
     notes.push({
       page,
@@ -240,6 +237,7 @@ export function noteCall(id: string, ctx: NoteAccess, mark?: Mark): NoteCall {
     filter: {
       ...filter,
       last,
+      pages: port.bookEnd.page,
       start: filter.page && first(filter.page),
       end: filter.page && first(filter.page + 1),
       boundary,
@@ -281,6 +279,7 @@ export async function consultNotes(tool: NoteLookup, ctx: NoteAccess): Promise<T
         return { text: 'Read the current note and choose a canvas item.', error: true }
       target.inspected ??= new Set()
       target.inspected.add(tool.item)
+      ctx.shared?.(mark)
       ctx.record({ kind: 'text', locations: [location] })
       return { text: header + '\n' + item }
     }
@@ -312,6 +311,7 @@ export async function consultNotes(tool: NoteLookup, ctx: NoteAccess): Promise<T
         : image && mark.image && mark.canvas && !tool.clipping
           ? ' · use clipping=true for the original image'
           : ''
+    ctx.shared?.(mark)
     ctx.record({
       kind: image ? 'visual' : 'text',
       locations: [location],
@@ -374,6 +374,7 @@ export async function consultNotes(tool: NoteLookup, ctx: NoteAccess): Promise<T
   // guessable number or make a prior chat note look like the only match.
   if (!offset && results.length === 1 && !nextOffset) ctx.match = { mark: results[0].mark, filter }
   const notes = results.map(({ mark, summary }) => {
+    ctx.shared?.(mark)
     const index = ctx.notes.findIndex((n) => n.id === mark.id)
     const number = index < 0 ? ctx.notes.push({ id: mark.id }) : index + 1
     return { number, ...summary }

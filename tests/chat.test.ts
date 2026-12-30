@@ -9,10 +9,10 @@ import {
   consultBook,
   contentsFor,
   pageRange,
-  priorTurns,
   resolveOptions,
   withinLimit,
 } from '../src/renderer/chat/context'
+import { priorTurns } from '../src/renderer/chat/history'
 import { cachedArea, type BookPages } from '../src/renderer/reader/viewer'
 
 const models: Model[] = normalizeModels([
@@ -63,6 +63,7 @@ const ask: Ask = {
 }
 const book = { title: 'Coastal notes', author: 'Eve' }
 const port = {
+  bookEnd: { page: 12, offset: 1299 },
   locationFor: (n: number) => ({ page: n, offset: n * 100 }),
   pageFor: (loc: { page: number; offset?: number }) =>
     loc.offset !== undefined ? Math.floor(loc.offset / 100) : loc.page,
@@ -202,8 +203,17 @@ describe('page references', () => {
     expect(data.references).toEqual([
       { reference: 1, name: reply.label, kind: 'reply', text: reply.text },
     ])
-    const history = priorTurns(
+    const { history } = priorTurns(
       [
+        {
+          role: 'assistant',
+          text: reply.text,
+          id: 'local-id',
+          chatId: 'c',
+          bookId: 'b',
+          time: 0,
+          sources: [],
+        },
         {
           role: 'user',
           text: 'Really?',
@@ -217,7 +227,7 @@ describe('page references', () => {
       port,
       1,
     )
-    expect(history[0].text).toBe('Really?\n[Quoted Codex reply] a claim to verify')
+    expect(history.at(-1)?.text).toBe('Really?\n[Quoted Codex reply] a claim to verify')
     expect(noteRequest({ text: 'Note' }, request, 2)).toMatchObject({ page: 2 })
     expect(() => noteRequest({ text: 'Note', reference: 1 }, request, 2)).toThrow('book reference')
   })
@@ -254,7 +264,7 @@ describe('page references', () => {
         text: 'Explain',
       },
     ]
-    expect(priorTurns(messages, port, 2)[0].text).toBe('Explain')
+    expect(priorTurns(messages, port, 2).history[0].text).toBe('Explain')
   })
   it('validates attachment ranges and limits', () => {
     expect(pageRange('4 – 6', 8, 3).numbers).toEqual([4, 5, 6])
@@ -286,7 +296,7 @@ describe('page references', () => {
     )
     expect(withinLimit({ ...page, span: { start: 211, end: 312 } }, port, 2)).toBe(false)
     const base = { time: 1, bookId: 'b', chatId: 'c', id: 'm' }
-    const history = priorTurns(
+    const { history } = priorTurns(
       [
         { ...base, role: 'user', text: 'Question', clips: [later] },
         { ...base, role: 'assistant', text: 'Something about page three' },
@@ -309,7 +319,7 @@ describe('page references', () => {
     ])
   })
   it('keeps later chapters and excerpts out of spoiler-limited context', async () => {
-    const contents = contentsFor(
+    const { text: contents } = contentsFor(
       {
         position: ask.current,
         spread: 1,
@@ -319,6 +329,7 @@ describe('page references', () => {
         ],
       },
       2,
+      port,
     )
     expect(contents).toBe('1 · Intro')
     const result = priorTurns(
@@ -336,8 +347,8 @@ describe('page references', () => {
       port,
       2,
     )
-    expect(result[0].text).toContain('limestone')
-    expect(result[0].text).not.toContain('Finale')
+    expect(result.history[0].text).toContain('limestone')
+    expect(result.history[0].text).not.toContain('Finale')
     const ctx = {
       port,
       last: 3,

@@ -1,4 +1,7 @@
-import type { Mark, NoteCall } from '../../shared/model'
+import type { Citation, Mark, NoteCall } from '../../shared/model'
+import { anchorSources } from '../../shared/noteSources'
+import { restoreOrigins, sourced } from '../canvas/origins'
+import { sourceEdit } from '../canvas/sourceEdits'
 import {
   canvasOnly,
   sameClipping,
@@ -17,6 +20,7 @@ import { loadImage } from '../books/media'
 
 export type BookCanvases = {
   marks: Mark[]
+  writtenAt: (mark: Mark) => Citation[]
   pageFor: (mark: Mark) => number
   blank?: { page: number; pdf: boolean; create: () => Mark }
   reflect: (id: string, mark?: Mark) => void
@@ -42,6 +46,7 @@ export function tabletNote(
     save: changed || (!original && !!(mark.note || mark.image || mark.canvas)),
     original: original && {
       note: original.note,
+      textSources: original.textSources,
       color: original.color,
       page: original.page,
       offset: original.offset,
@@ -59,7 +64,7 @@ export async function prepareTablet(target: TabletHandoff) {
   if (mark.image && !target.original?.revision) {
     const { pictureFrom, canvasNote } = await import('../canvas/document')
     const { center } = await import('../canvas/geometry')
-    const clipping = await pictureFrom(mark.image, center)
+    const clipping = sourced(await pictureFrom(mark.image, center), anchorSources(mark))
     const items = [clipping]
     // Keep a saved clipping as an image until it gains ink, even if its
     // private text was edited just before sharing.
@@ -218,12 +223,15 @@ export class SharedNote {
     if (!active) this.idle?.()
   }
 
+  writtenAt = () => this.book().writtenAt(this.mark)
+
   // The reader is the sole sequencer. An incoming tablet batch and a local
   // gesture each capture their own immutable frame before the async render.
   // Never send a patch, or acknowledge tablet ink, until that frame is saved.
   edit(actions: DrawingEdit[], seq?: number) {
     if (this.closed) throw new Error('This session has ended.')
-    for (const action of actions) this.drawing.apply(action)
+    for (const action of actions)
+      this.drawing.apply(sourceEdit(action, this.drawing.scene, this.writtenAt))
     const { scene } = this.drawing
     const tail = this.queue.at(-1)
     if (seq !== undefined) this.queue.push({ seq, scene })
@@ -241,7 +249,7 @@ export class SharedNote {
       const { canvasNote } = await import('../canvas/document')
       while (this.queue.length && !this.closed) {
         const { scene, ...changes } = this.queue.shift()!
-        const canvas = await canvasNote(scene.items, this.pictures)
+        const canvas = await canvasNote(scene.items, this.pictures, anchorSources(this.mark))
         if (this.closed) return
         const saved = await window.rillo.saveTablet(this.id, {
           mark: this.mark.id,
@@ -339,14 +347,14 @@ export class SharedNote {
         this.mark.offset === mark.offset &&
         (mark.offset !== undefined || this.mark.page === mark.page)
       ) {
-        const { id, note, color } = mark
+        const { id, note, color, textSources } = mark
         // Drain an erasure before checking the identifying ink. Replacing
         // the page for a private text edit would also reset drawing Undo.
         if (call?.canvasKey) await window.rillo.pauseTablet(this.id, true)
         try {
           this.mark = await window.rillo.changeTablet(
             this.id,
-            { type: 'text', id, note, color },
+            { type: 'text', id, note, color, textSources },
             call,
           )
           this.drafts.delete(id)
@@ -363,16 +371,21 @@ export class SharedNote {
       this.mark = next
       this.page = page
       this.drafts.delete(next.id)
-      this.drawing = new TabletDrawing(items, !!next.canvas && canvasOnly(next))
+      this.drawing = new TabletDrawing(
+        restoreOrigins(next, items),
+        !!next.canvas && canvasOnly(next),
+      )
       this.book().reflect(mark.id, next)
     })
   }
 
-  async clip(source: string) {
+  async clip(mark: Mark) {
+    const source = mark.image
+    if (!source) throw new Error('Choose a clipping to add to the canvas.')
     await this.transition(async () => {
       const { pictureFrom } = await import('../canvas/document')
       const { center, extent, rounded } = await import('../canvas/geometry')
-      const picture = await pictureFrom(source, center)
+      const picture = sourced(await pictureFrom(source, center), anchorSources(mark))
       await window.rillo.pauseTablet(this.id, true)
       try {
         const { drawing } = this

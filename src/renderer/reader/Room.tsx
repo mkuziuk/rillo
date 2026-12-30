@@ -25,6 +25,8 @@ import type {
   ReaderSettings,
 } from '../../shared/model'
 import { clamp, defaultReader, isBookClip } from '../../shared/model'
+import { anchorSources, answerSources, snapshotSources } from '../../shared/noteSources'
+import { clipSources } from '../../shared/bookContext'
 import { quarterTurn } from '../../shared/geometry'
 import type { BookSource } from '../books/types'
 import { isNewChatShortcut } from '../platform'
@@ -60,6 +62,8 @@ import {
   zoomLimits,
 } from './viewer'
 import { AreaPicker, SelectionMenu, useMarks } from './Annotations'
+import { rememberCopy } from './copied'
+import { editingSources } from '../canvas/sourceEdits'
 import { NoteEditor, type NoteMode } from './NoteEditor'
 import { useTablet, type WriteOnTablet } from './Tablet'
 import { tabletNote } from './tabletSession'
@@ -122,6 +126,7 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
   }
   const tablet = useTablet({
     marks: annotations.marks,
+    writtenAt: (mark) => editingSources(mark, position, port.current),
     reflect: annotations.reflect,
     put: annotations.put,
     readText: (mark) => setEditor({ mark, mode: 'read' }),
@@ -372,6 +377,7 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
       question: question?.text,
       answerId: answer.id,
       citations: answer.citations,
+      ...answerSources(answer, question),
       page,
       offset: location.offset,
       chapter: chapterAt(reading.chapters, { page, offset: location.offset }),
@@ -379,6 +385,10 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
     })
   }
   const showImage = (clip: Clip, illustration?: HTMLImageElement, initial?: Box) => {
+    if (clip.markId && !clip.sources) {
+      const mark = annotations.marks.find((m) => m.id === clip.markId)
+      clip = { ...clip, sources: snapshotSources(mark, port.current?.bookEnd) }
+    }
     setLightbox({ clip, illustration, initial })
     closeSelection()
   }
@@ -871,6 +881,15 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
         )}
         <section
           className="reader-stage"
+          onCopy={() => {
+            const text = window.getSelection()?.toString()
+            if (text && selection)
+              rememberCopy(
+                book.id,
+                text,
+                selection.mark ? anchorSources(selection.mark) : clipSources(selection.clip),
+              )
+          }}
           style={{
             filter:
               settings.brightness < 100 ? 'brightness(' + settings.brightness + '%)' : undefined,

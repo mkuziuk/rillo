@@ -57,12 +57,14 @@
   max-height: 6.4em;
 }
 .modal.note-editor {
+  --note-base-width: 704px;
+  --note-base-height: 792px;
   display: flex;
   flex-direction: column;
   container-type: inline-size;
   /* Fit first so every 1% step is visible. At 110% the dialog uses at most 96.8%. */
-  width: calc(min(704px, 88vw) * var(--note-width-scale));
-  height: calc(min(792px, 88vh) * var(--note-height-scale));
+  width: calc(min(var(--note-base-width), 88vw) * var(--note-width-scale));
+  height: calc(min(var(--note-base-height), 88vh) * var(--note-height-scale));
   max-height: none;
   padding: 19px 23px 20px;
   overflow: hidden;
@@ -72,8 +74,8 @@
   flex: none;
 }
 .modal.note-editor.with-canvas {
-  width: min(1050px, 94vw);
-  height: min(800px, 90vh);
+  --note-base-width: 1050px;
+  --note-base-height: 800px;
 }
 .note-editor.with-canvas .note-meta {
   margin-bottom: 12px;

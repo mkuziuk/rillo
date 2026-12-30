@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import { noteLookup } from '../src/main/codex'
+import { WritingSession } from '../src/main/writing'
+import type { Storage } from '../src/main/storage'
 import {
   chosenNote,
   consultNotes,
   noteChoices,
+  noteCall,
   noteForUpdate,
   noteText,
   savedNotes,
@@ -31,6 +34,7 @@ const canvas = {
   preview: 'data:image/webp;base64,QQ==',
 }
 const port = {
+  bookEnd: { page: 3, offset: 299 },
   pageFor: ({ page, offset }) => (offset === undefined ? page : Math.floor(offset / 100) + 1),
   locationFor: (page) => ({ page, offset: (page - 1) * 100 }),
   getPage: vi.fn(),
@@ -40,8 +44,19 @@ const port = {
 
 function access(marks: Mark[], ids: string[] = []) {
   const record = vi.fn()
+  const shared = vi.fn()
   const notes = ids.map((id) => ({ id, original: marks.find((m) => m.id === id) }))
-  const ctx = { bookId: 'book', port, marks, last: 2, notes, clips: [], images: true, record }
+  const ctx = {
+    bookId: 'book',
+    port,
+    marks,
+    last: 2,
+    notes,
+    clips: [],
+    images: true,
+    record,
+    shared,
+  }
   const lookup = (name: NoteLookup['name'], args: Record<string, unknown>) =>
     consultNotes(noteLookup(name, args, 'grant', ctx.last)!, ctx)
   return {
@@ -136,9 +151,38 @@ describe('Full access note lookups', () => {
 
   it('checks for a new competitor after preparing savedNotes', () => {
     const { ctx, update } = access([mark('first')])
-    savedNotes(ctx, [{ role: 'assistant', noteIds: ['first'] }], 'Recolor my note')
+    savedNotes(ctx, [{ noteIds: ['first'] }])
     ctx.marks = [mark('second'), ...ctx.marks]
     expect(() => update(1)).toThrow('ask the reader')
+  })
+
+  it('only considers visible competing saves and rechecks every source before writing', async () => {
+    const target = mark('target')
+    const { ctx, list } = access([target])
+    await list()
+    const filter = noteCall('call', ctx, target).filter!
+    const markById = vi.fn()
+    const session = new WritingSession({ mark: markById } as unknown as Storage, 'book', 'chat', '')
+    const check = () => session.checkNoteChanges(new Set(['other']), target.id, filter)
+    for (const source of [
+      { page: 1, wholeBook: true as const },
+      { page: 1, offset: 5, endOffset: 201 },
+    ]) {
+      markById.mockReturnValue(
+        mark('other', {
+          textSources: [{ start: 0, end: 5, sources: [source] }],
+        }),
+      )
+      expect(check).not.toThrow()
+    }
+    // A surviving, visible edit supersedes an old citation to a later page.
+    markById.mockReturnValue(
+      mark('other', {
+        citations: [{ page: 3 }],
+        textSources: [{ start: 0, end: 5, sources: [{ page: 1 }] }],
+      }),
+    )
+    expect(check).toThrow('Notes changed')
   })
 
   it('requires a unique excerpt and respects the editor limit', () => {
@@ -166,6 +210,29 @@ describe('Full access note lookups', () => {
     expect((await list({ query: 'step 17' })).notes).toMatchObject([{ number: 10, page: 2 }])
     expect((await read(10)).text).toContain('Step 17')
     expect((await read(1)).text).toContain('Step 41')
+  })
+
+  it('only carries the sources of returned notes into later conversation', async () => {
+    const hidden = mark('later', {
+      textSources: [{ start: 0, end: 10, sources: [{ page: 1, offset: 45, endOffset: 201 }] }],
+    })
+    const visible = Array.from({ length: 22 }, (_, i) => mark('visible' + i))
+    const { ctx, list, read } = access([hidden, ...visible], [hidden.id])
+    expect((await list()).notes).toHaveLength(20)
+    expect(ctx.shared.mock.calls.map(([note]) => note.id)).toEqual(
+      visible.slice(0, 20).map((m) => m.id),
+    )
+    ctx.shared.mockClear()
+    expect((await read(1)).error).toBe(true)
+    expect((await read(2, 900)).error).toBe(true)
+    expect(ctx.shared).not.toHaveBeenCalled()
+    expect((await read(2)).text).toContain(visible[0].note)
+    expect(ctx.shared).toHaveBeenCalledExactlyOnceWith(visible[0])
+    ctx.last = 3
+    const result = await read(1)
+    expect(result.text).toContain(hidden.note)
+    expect(result.text).not.toContain('endOffset')
+    expect(ctx.shared).toHaveBeenLastCalledWith(hidden)
   })
 
   it('finds text beyond the summary and continues long Markdown within the tool response limit', async () => {
