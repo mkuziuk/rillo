@@ -316,7 +316,11 @@
   }
 }
 @container (width < 470px) {
+  .canvas-tools {
+    max-width: calc(100% - 16px);
+  }
   .canvas-tools .icon-btn {
     width: 26px;
+    flex-shrink: 1;
   }
 }
