@@ -15,6 +15,23 @@ const editRequests = [
   'Break this book in place',
 ]
 const markers = { page: 3, area: { left: 0.2, top: 0.25, right: 0.8, bottom: 0.55 } }
+const solutions = '1. $x=2$\n2. $y=3$'
+const noteEdits = new Map([
+  ['Add both solutions to my handwritten note', { append: solutions }],
+  ['Make my violet stroke blue', { canvas: [{ type: 'style', item: 2, color: 'blue' }] }],
+  ['Add both solutions to my note', { append: solutions }],
+  ['Use the blue drawing on page 1', { append: solutions }],
+  ['Move my note to this selection', { reference: 1 }],
+  ['@note1', { reference: 1 }],
+  ['@note2', { append: solutions }],
+  [
+    'Label the disk and add both solutions',
+    {
+      append: solutions,
+      canvas: [{ type: 'text', item: 2, x: 100, y: 200, text: 'Disk' }],
+    },
+  ],
+])
 let partialSent = false
 const audit = (event) => appendFileSync(process.env.RILLO_TEST_AUDIT, JSON.stringify(event) + '\n')
 // Stand in for a self-updating CLI without changing any system installation.
@@ -100,6 +117,7 @@ createInterface({ input: process.stdin })
         shell: process.argv.includes('features.shell_tool=true'),
         turnsOffShell: process.argv.includes('features.shell_tool=false'),
         methods: p.dynamicTools.map((t) => t.name),
+        asksWhichNote: p.developerInstructions?.includes('ask the reader which one to edit'),
         areaTools: p.dynamicTools
           .filter(
             (t) => t.inputSchema?.properties?.area?.required?.join() === 'left,top,right,bottom',
@@ -218,6 +236,13 @@ createInterface({ input: process.stdin })
         return
       }
       if (question === 'Review my handwritten solution') return tool('list_notes', {})
+      if (question === '@note2' || question === '@note1')
+        return tool('read_note', { note: savedNotes?.find((n) => n.selected)?.number })
+      if (noteEdits.has(question))
+        return tool(
+          'list_notes',
+          question === 'Use the blue drawing on page 1' ? { page: 1, query: 'blue' } : {},
+        )
       if (question === 'Append the last-page solution' || question === 'Explain the last page') {
         originalNote = savedNotes?.[0]
         return tool('read_pages', { first: 5 })
@@ -448,6 +473,25 @@ $$\underbrace{a_1 + a_2 + a_3 + a_4 + a_5 + a_6 + a_7 + a_8 + a_9 + a_{10} + a_{
         imageHash: image && createHash('sha256').update(image.imageUrl).digest('hex'),
         success: result.success,
       })
+      if (noteEdits.has(question)) {
+        if (result.success && text.startsWith('{')) {
+          const { notes } = JSON.parse(text)
+          if (!notes.length) return finish('No note found.')
+          // Even inspecting the first candidate does not resolve an ambiguous request.
+          return tool('read_note', { note: notes[0].number })
+        }
+        if (result.success && text.startsWith('[p.')) {
+          const note = Number(text.match(/Note (\d+)/)[1])
+          if (
+            question === 'Label the disk and add both solutions' &&
+            text.split('\n')[0].includes('clipping=true')
+          )
+            return tool('read_note', { note, clipping: true })
+          return tool('update_note', { note, ...noteEdits.get(question) })
+        }
+        if (!result.success && text.includes('ask the reader'))
+          return finish('Which note should I edit? Reply @note1 or @note2.')
+      }
       if (question === 'Review my handwritten solution' && result.success) {
         if (text.startsWith('{')) {
           const drawing = JSON.parse(text).notes.find((note) => note.canvas)

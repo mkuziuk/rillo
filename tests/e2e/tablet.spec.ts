@@ -1613,6 +1613,45 @@ test('Codex color edits preserve the active clipping', async ({ reader: r }) => 
   await saved(pad)
 })
 
+test('rechecks a pending Codex edit when another note matches during a tablet gesture', async ({
+  reader: r,
+}) => {
+  const id = await enable(r)
+  const pad = await tablet(r)
+  await pair(r, pad)
+  await draw(pad, 160)
+  await saved(pad)
+  const [before] = await r.marks(id)
+  await r.button('Ask Codex').click()
+  await r.button('Full access').click()
+  // Hold a gesture away from the ink until Codex is waiting for the tablet.
+  await tool(pad, 'Eraser').click()
+  await pad.mouse.move(240, 300)
+  await pad.mouse.down()
+  await pad.mouse.move(290, 345, { steps: 8 })
+  await r.label('Question for Codex').fill('Add both solutions to my handwritten note')
+  await r.button('Send question').click()
+  await expect(pad.locator('header [role=status]')).toHaveText('Updating canvas…')
+  await r.page.evaluate(
+    (m) =>
+      window.rillo.putMark({
+        ...m,
+        id: crypto.randomUUID(),
+        canvas: undefined,
+        note: 'New match',
+        created: m.created + 1,
+      }),
+    before,
+  )
+  await pad.mouse.up()
+  await expect(r.button('Stop answer')).toHaveCount(0)
+  expect((await r.audit()).at(-1)).toMatchObject({
+    success: false,
+    text: expect.stringContaining('list_notes'),
+  })
+  expect(await r.marks(id)).toMatchObject([{ note: 'New match' }, before])
+})
+
 test('an authorized Codex drawing revision updates the paired page and preserves later pen edits', async ({
   reader: r,
 }) => {

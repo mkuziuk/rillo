@@ -1,18 +1,19 @@
-import type { Book, Citation, Clip, Mark, WritingTool } from '../../shared/model'
+import type { Book, Citation, Clip, Mark, NoteCall, WritingTool } from '../../shared/model'
 import { isBookClip } from '../../shared/model'
 import { anchorSources, markSources } from '../../shared/noteSources'
 import { sourceLimits } from '../../shared/bookContext'
 import { markFromClip } from '../reader/marks'
 import { editTextSources, originalTextSources, preserveOrigins } from '../reader/noteEdits'
-import { chapterAt, type BookPages, type ReadingState } from '../reader/viewer'
+import { chapterAt, type ReadingState } from '../reader/viewer'
 import type { AppState } from '../state'
+import { noteCall, noteForUpdate, noteText, type NoteAccess } from './notes'
 import { accessiblePage } from './context'
-import { notePage } from './notes'
 
 export type PutNote = (
   mark: Mark,
   expectedCanvas?: string | null,
   original?: Mark,
+  call?: NoteCall,
 ) => Promise<boolean>
 
 // Reuse the normal note editor's store and the regular, sandboxed import path.
@@ -20,26 +21,21 @@ export type PutNote = (
 export async function saveNote(
   tool: Extract<WritingTool, { name: 'add_note' }>,
   app: AppState,
-  port: BookPages,
+  access: NoteAccess,
   chapters: ReadingState['chapters'],
   put: PutNote,
-  clips: Clip[],
-  marks: Mark[],
+  callId: string,
   signal: AbortSignal,
   inputs: Citation[],
-  last: number,
 ) {
   const {
     opened,
     library: { settings },
   } = app
-  if (!opened) throw new Error('The book has closed.')
-  const previous = marks.find((m) => m.id === tool.moveId && m.bookId === opened.id)
-  if (tool.moveId && (!previous || !notePage(previous, opened.id, port, last)))
-    throw new Error('This note is no longer available.')
-  const text = tool.text ?? previous?.note ?? ''
-  if (tool.canvas && tool.canvasKey !== previous?.canvas?.key)
-    throw new Error('The canvas changed since this question was sent. Reattach the current note.')
+  if (!opened || opened.id !== access.bookId) throw new Error('The book has closed.')
+  const { marks, port, clips, last } = access
+  const previous = noteForUpdate(access, tool)
+  const text = noteText(previous?.note ?? '', tool)
   const color = tool.color ?? previous?.color ?? settings.highlightColor
   let mark: Mark
   if (tool.keepAnchor && previous) mark = { ...previous, note: text, color }
@@ -57,7 +53,7 @@ export async function saveNote(
       const attached = clips[tool.reference - 1]
       if (!attached || !isBookClip(attached)) throw new Error('This book reference is unavailable.')
       if (attached.kind !== 'page') {
-        clip = attached
+        clip = tool.referenceImage ? { ...attached, image: tool.referenceImage } : attached
         if (attached.markId) {
           const source = marks.find((m) => m.id === attached.markId && m.bookId === opened.id)
           if (!source) throw new Error('This selection has been removed.')
@@ -108,13 +104,18 @@ export async function saveNote(
   // Only newly generated content depends on the context of this turn.
   // Recoloring, moving, cropping or deleting does not rewrite other items.
   const sources = sourceLimits([...anchorSources(mark), ...inputs])
-  if (text !== (previous?.note ?? ''))
+  if (text !== (previous?.note ?? '')) {
+    // An exact excerpt identifies which copy survived even if two pages
+    // contributed identical text. A whole-note diff could pick the wrong one.
+    const start = previous && tool.find ? previous.note.indexOf(tool.find) : undefined
     mark.textSources = editTextSources(
       previous?.note ?? '',
       previous ? originalTextSources(previous) : [],
       text,
       sources,
+      start !== undefined && tool.find ? { start, end: start + tool.find.length } : undefined,
     )
+  }
   if (tool.canvas) {
     const { applyCanvas, readCanvas } = await import('../canvas/document')
     const initial = previous ? await readCanvas(previous) : []
@@ -125,10 +126,16 @@ export async function saveNote(
   if (!text.trim() && !mark.canvas) throw new Error('Provide the note text or a drawing.')
   if (mark.canvas && !mark.image) mark.type = 'note'
   signal.throwIfAborted()
-  // Text and color edits can merge with ink arriving from a paired tablet.
-  // Moves and drawing replacements must still check the canvas revision.
-  const original = tool.keepAnchor && !tool.canvas ? previous : undefined
-  if (!(await put(mark, previous?.canvas?.key ?? null, original)))
+  // Rendering a canvas or locating an anchor can take time. Don't publish
+  // a stale copy, or let two concurrent writes use the same read.
+  if (previous && tool.note) {
+    if (noteForUpdate(access, tool) !== previous)
+      throw new Error('The note changed. Use read_note again before editing it.')
+    access.notes[tool.note - 1].original = undefined
+  }
+  if (
+    !(await put(mark, previous?.canvas?.key ?? null, previous, noteCall(callId, access, previous)))
+  )
     throw new Error('Rillo could not save the note.')
   return mark
 }

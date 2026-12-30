@@ -1,4 +1,5 @@
 import type { Mark, TabletTools } from './model'
+import { sameSources, sameTextSources } from './noteSources'
 import {
   canvasSource,
   checkCanvas,
@@ -32,14 +33,29 @@ export type TabletInvitation = {
 }
 
 // Desktop IPC only. Marks never cross the network.
-export type NoteSnapshot = Pick<Mark, 'note' | 'color' | 'page' | 'offset'>
+export type NoteSnapshot = Pick<Mark, 'note' | 'textSources' | 'color' | 'page' | 'offset'>
 
-export function sameNote(current: Mark, original: NoteSnapshot) {
+// A clipping can change without moving to another page.
+export function sameClipping(current: Mark, original: Mark) {
+  return (
+    current.quote === original.quote &&
+    current.image === original.image &&
+    current.endOffset === original.endOffset &&
+    sameSources(current.sources ?? [], original.sources ?? []) &&
+    current.span?.start === original.span?.start &&
+    current.span?.end === original.span?.end &&
+    JSON.stringify(current.boxes) === JSON.stringify(original.boxes)
+  )
+}
+
+export function sameNote(current: Mark, original: Mark) {
   return (
     current.note === original.note &&
+    sameTextSources(current.textSources ?? [], original.textSources ?? []) &&
     current.color === original.color &&
     current.page === original.page &&
-    current.offset === original.offset
+    current.offset === original.offset &&
+    sameClipping(current, original)
   )
 }
 

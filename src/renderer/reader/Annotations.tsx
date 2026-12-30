@@ -1,4 +1,5 @@
 import { markClip, markFromClip } from './marks'
+import type { PutNote } from '../chat/writing'
 import { isMac } from '../platform'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { PointerEvent } from 'react'
@@ -55,24 +56,31 @@ export function useMarks(book: Book) {
       return mark ? [mark, ...rest] : rest
     })
   }
-  const put = async (mark: Mark, expectedCanvas?: string | null) => {
+  const put: PutNote = async (mark, expectedCanvas, original, call) => {
     try {
-      await window.rillo.putMark(mark, expectedCanvas)
+      await window.rillo.putMark(
+        mark,
+        expectedCanvas,
+        original && { ...original, canvas: undefined },
+        call,
+      )
       if (mark.canvas?.items) mark = { ...mark, canvas: { ...mark.canvas, items: undefined } }
       reflect(mark.id, mark)
       return true
     } catch (e) {
+      if (call) throw e
       error(e)
       return false
     }
   }
   const remove = async (mark: Mark, undo = true) => {
     try {
+      const original = mark
       if (undo && mark.canvas) {
         const items = await window.rillo.getCanvas(mark.bookId, mark.id, mark.canvas.key)
         mark = { ...mark, canvas: { ...mark.canvas, items } }
       }
-      await window.rillo.removeMark(mark.id)
+      await window.rillo.removeMark(mark.id, original)
       reflect(mark.id)
       if (undo)
         alert({
@@ -194,7 +202,12 @@ export function SelectionMenu({
   function save(color: HighlightColor) {
     configure({ highlightColor: color })
     if (recolorShared) recolorShared(color)
-    else void annotations.put(mark ? { ...mark, color } : annotations.create(clip, color))
+    else
+      void annotations.put(
+        mark ? { ...mark, color } : annotations.create(clip, color),
+        undefined,
+        mark,
+      )
     close()
   }
   if (footnote)

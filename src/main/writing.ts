@@ -2,13 +2,18 @@ import { randomUUID } from 'node:crypto'
 import { copyFile, lstat, mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { canvasEdits, validCrop } from '../shared/canvas'
+import { sourceEnd } from '../shared/bookContext'
+import { markSources } from '../shared/noteSources'
 import {
   highlightColors,
   isBookClip,
   isSelectedText,
+  noteMatch,
   type Ask,
   type Box,
   type FullAccess,
+  type Citation,
+  type NoteCall,
   type WritingTool,
   type HighlightColor,
 } from '../shared/model'
@@ -43,6 +48,33 @@ export class WritingSession {
       this.grant.chatId === ask.fullAccess.chatId &&
       this.storage.chats(this.bookId).some((chat) => chat.id === this.grant.chatId)
     )
+  }
+
+  // Check only rows saved during this turn. Use the current revision, including
+  // any strokes or labels beyond the compact summary sent to the reader.
+  checkNoteChanges(ids: Set<string>, target: string, filter: NonNullable<NoteCall['filter']>) {
+    const { last, pages, boundary, start, end, after = boundary } = filter
+    const later = (source: Citation) =>
+      (source.wholeBook && last < pages) ||
+      (source.offset !== undefined && after !== undefined
+        ? source.offset >= after
+        : source.page > last) ||
+      (boundary !== undefined && sourceEnd(source) > boundary)
+    for (const id of ids) {
+      if (id === target) continue
+      const mark = this.storage.mark(this.bookId, id)
+      if (!mark || later(mark) || markSources(mark).some(later)) continue
+      let page = mark.page
+      if (mark.offset !== undefined && start !== undefined && end !== undefined && filter.page) {
+        if (mark.offset < start || mark.offset >= end) continue
+        page = filter.page
+      }
+      let match = noteMatch(mark, filter, page)
+      if (match === 'expand' && mark.canvas)
+        match = noteMatch(mark, filter, page, this.storage.canvas(this.bookId, id, mark.canvas.key))
+      if (match)
+        throw new Error('Notes changed. Run list_notes and read_note again before editing.')
+    }
   }
 
   private async copy(previous: Promise<string> | undefined, fromRevision: boolean) {
@@ -158,14 +190,31 @@ export function noteRequest(
 ): WritingTool {
   const valid = (value: unknown): value is number =>
     typeof value === 'number' && Number.isSafeInteger(value) && value >= 1
-  const existing = update && valid(args.note) ? ask.notes?.[args.note - 1] : undefined
-  if (update && !existing)
-    throw new Error('Choose an existing note from savedNotes in this conversation.')
-  const { text, quote, occurrence, color, page: requestedPage = ask.current.page } = args
+  // The reader resolves this turn’s number against the same list used by read_note.
+  const note = update && valid(args.note) ? args.note : undefined
+  if (update && !note) throw new Error('Choose one note by number. If unclear, ask the reader.')
+  if (!update && args.note !== undefined)
+    throw new Error('Use update_note to edit an existing note.')
+  const { text, append, find, quote, occurrence, color } = args
+  const requestedPage = args.page === undefined ? ask.current.page : args.page
+  if (append !== undefined && (!update || text !== undefined))
+    throw new Error('Use append only in update_note, without text.')
+  if (
+    find !== undefined &&
+    (!update ||
+      typeof text !== 'string' ||
+      typeof find !== 'string' ||
+      !find.trim() ||
+      find.length > 30000)
+  )
+    throw new Error(
+      'Use find with replacement text and a unique excerpt of up to 30,000 characters.',
+    )
+  const content = append === undefined ? text : append
   if (
     !ask.fullAccess ||
-    (((!update && args.canvas === undefined) || text !== undefined) &&
-      (typeof text !== 'string' || !text.trim() || text.length > 30000))
+    (((!update && args.canvas === undefined) || content !== undefined) &&
+      (typeof content !== 'string' || (!content.trim() && !find) || content.length > 30000))
   )
     throw new Error('Use an accessible page and a canvas or note of 1 to 30,000 characters.')
   const canvas =
@@ -216,9 +265,9 @@ export function noteRequest(
       'Choose one book reference, or supply a page and quote. External attachments cannot anchor a book note.',
     )
   const keepAnchor = update && noAnchor
-  if (keepAnchor && text === undefined && color === undefined && !canvas)
+  if (keepAnchor && content === undefined && color === undefined && !canvas)
     throw new Error('Specify a new anchor, note text, canvas or color.')
-  const page = clip?.page ?? (keepAnchor ? existing?.page : requestedPage)
+  const page = clip?.page ?? requestedPage
   if (!valid(page) || (page > limit && !(clip && isSelectedText(clip))))
     throw new Error('Choose an accessible page.')
   if (quote && !ask.allowBookSearch)
@@ -228,10 +277,15 @@ export function noteRequest(
     accessId: ask.fullAccess.id,
     page,
     ...(typeof text === 'string' && { text }),
-    ...(existing && { moveId: existing.id }),
-    ...(canvas && { canvas, canvasKey: existing ? existing.canvasKey : undefined }),
+    ...(typeof append === 'string' && { append }),
+    ...(typeof find === 'string' && { find }),
+    ...(note && { note }),
+    ...(canvas && { canvas }),
     ...(keepAnchor && { keepAnchor: true }),
     ...(valid(reference) && { reference }),
+    // History clips use media URLs. Keep the same resolved bytes as storage
+    // and the paired tablet so subsequent edits share a single snapshot.
+    ...(clip?.image && clip.kind !== 'page' && !clip.markId && { referenceImage: clip.image }),
     ...(typeof quote === 'string' && { quote }),
     ...(area && { area }),
     ...(valid(occurrence) && { occurrence }),

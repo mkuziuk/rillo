@@ -150,7 +150,7 @@ export function NoteEditor({
   port: ViewPort
   initialMode: NoteMode
   existing: boolean
-  onSave: (mark: Mark, expectedCanvas?: string | null) => Promise<boolean>
+  onSave: (mark: Mark, expectedCanvas?: string | null, original?: Mark) => Promise<boolean>
   writeOnTablet?: WriteOnTablet
   sharedId?: string
   onRemove: () => void
@@ -341,7 +341,11 @@ export function NoteEditor({
     if (!canSave) return
     setSaving(true)
     try {
-      const success = await onSave(await currentMark(), initial.canvas?.key ?? null)
+      const success = await onSave(
+        await currentMark(),
+        initial.canvas?.key ?? null,
+        openedExisting ? initial : undefined,
+      )
       if (success) onClose()
       else setSaving(false)
     } catch (e) {

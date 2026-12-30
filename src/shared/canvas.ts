@@ -45,6 +45,12 @@ export const canvasSource = Symbol('canvas origin')
 export type CanvasOrigin = { sources: Citation[]; ranges?: TextSources }
 export type CanvasItem = (Stroke | Label | Plot | Picture) & { [canvasSource]?: CanvasOrigin }
 
+export function canvasLabel(item: CanvasItem) {
+  if (item.type === 'text') return item.text
+  if (item.type === 'plot') return 'y = ' + item.expression.replace(/^\s*y\s*=\s*/i, '')
+  return ''
+}
+
 // Keep the two endpoints in drawing order. The arrowhead is derived from the
 // second endpoint, so reversing or resizing the shaft never leaves it behind.
 export type Segment = Stroke & { type: 'line' | 'arrow' }
@@ -191,6 +197,7 @@ export type CanvasEdit = { item?: number } & (
   | Plot
   | (Point & { type: 'image'; reference: number; width: number; crop?: Crop })
   | { type: 'crop'; item: number; crop: Crop }
+  | { type: 'style'; item: number; color?: Ink; size?: number }
   | (Point & { type: 'move' })
   | { type: 'transform'; targets: number[]; scale: number; dx: number; dy: number }
   | { type: 'remove' }
@@ -242,6 +249,19 @@ export function canvasEdits(value: unknown, update: boolean, images: boolean[]):
     }
     if (type === 'remove' && item) {
       edits.push({ type, item })
+      continue
+    }
+    if (type === 'style') {
+      const { color, size } = raw
+      if (
+        !item ||
+        points !== undefined ||
+        (color === undefined && size === undefined) ||
+        (color !== undefined && !inks.includes(color)) ||
+        (size !== undefined && !validStrokeSize(size))
+      )
+        throw new Error('Choose a stroke and specify its ink color or width.')
+      edits.push({ type, item, color, size })
       continue
     }
     if (!strokeTypes.includes(type) && (!coordinate(x) || !coordinate(y)))

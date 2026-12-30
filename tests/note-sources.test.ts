@@ -16,7 +16,7 @@ import { cropPicture, type CanvasItem, type Picture } from '../src/shared/canvas
 import { transformItems, translation } from '../src/shared/canvasTransform'
 import { answerSources, markSources } from '../src/shared/noteSources'
 import { clipSources, sourceLimits } from '../src/shared/bookContext'
-import type { Citation, Mark, Message } from '../src/shared/model'
+import type { Citation, Clip, Mark, Message } from '../src/shared/model'
 import { readEdits, TabletDrawing } from '../src/shared/tablet'
 
 const port: BookPages = {
@@ -54,7 +54,20 @@ const original: Mark = {
   note: 'Keep $a^2$.\n\nLast thought.',
   canvas,
 }
-const visible = (mark: Mark, last = 1) => notePage(mark, 'book', port, last)
+const visible = (mark: Mark, last = 1) => notePage(mark, { bookId: 'book', port, last })
+function access(mark: Mark, last: number, clips: Clip[] = []) {
+  return {
+    bookId: 'book',
+    marks: [mark],
+    notes: [{ id: mark.id, original: mark }],
+    clips,
+    port,
+    last,
+    images: true,
+    record: vi.fn(),
+    shared: vi.fn(),
+  }
+}
 const early = [{ page: 1 }]
 const late = [{ page: 5 }]
 
@@ -346,20 +359,43 @@ describe('sources of reused note content', () => {
           text: 'Compare both halves.',
         },
         app,
-        port,
+        access(highlight, last, [markClip(highlight, 2)]),
         [],
         put,
-        [markClip(highlight, 2)],
-        [highlight],
+        'call',
         new AbortController().signal,
         [],
-        last,
       )
     await expect(annotate(1)).rejects.toThrow('selection has changed')
     const result = await annotate(2)
     expect(result).toMatchObject({ page: 1, boxes: highlight.boxes, quote: highlight.quote })
     expect(visible(result)).toBeUndefined()
     expect(visible(result, 2)).toBe(1)
+  })
+
+  it('keeps the surviving copy’s source when Codex removes a unique excerpt', async () => {
+    const mark = write({ ...original, note: '42.' }, '42.42', late)
+    const saved = await saveNote(
+      {
+        name: 'add_note',
+        accessId: 'grant',
+        page: 1,
+        note: 1,
+        keepAnchor: true,
+        find: '42.',
+        text: '',
+      },
+      { opened: { id: 'book' }, library: { settings: {} } } as AppState,
+      access(mark, 5),
+      [],
+      async () => true,
+      'call',
+      new AbortController().signal,
+      early,
+    )
+    expect(saved.note).toBe('42')
+    expect(saved.textSources).toEqual([{ start: 0, end: 2, sources: late }])
+    expect(visible(saved)).toBeUndefined()
   })
 
   it('applies turn sources only to new Codex content and records dependencies when a note is actually returned', async () => {
@@ -370,58 +406,45 @@ describe('sources of reused note content', () => {
       accessId: 'grant',
       page: 1,
       keepAnchor: true,
-      moveId: 'one',
+      note: 1,
     } as const
     const save = (mark: Mark, text?: string) =>
       saveNote(
         { ...tool, color: 'rose', text },
         app,
-        port,
+        access(mark, 5),
         [],
         put,
-        [],
-        [mark],
+        'call',
         new AbortController().signal,
         late,
-        5,
       )
     expect(visible(await save(original))).toBe(1)
     const combined = await save(original, original.note + '\n\nLater proof')
     expect(visible(combined)).toBeUndefined()
-    const used = vi.fn()
-    const ctx = {
-      bookId: 'book',
-      marks: [combined],
-      ids: ['one'],
-      port,
-      last: 1,
-      images: true,
-      record: vi.fn(),
-      shared: used,
-    }
+    const ctx = access(combined, 1)
+    const used = ctx.shared
     const list = { name: 'list_notes', accessId: 'grant', offset: 0 } as const
     const read = { name: 'read_note', accessId: 'grant', offset: 0, note: 1 } as const
-    expect(JSON.parse(consultNotes(list, ctx).text).notes).toEqual([])
-    expect(consultNotes(read, ctx).error).toBe(true)
+    expect(JSON.parse((await consultNotes(list, ctx)).text).notes).toEqual([])
+    expect((await consultNotes(read, ctx)).error).toBe(true)
     expect(used).not.toHaveBeenCalled()
     ctx.last = 5
-    expect(consultNotes(read, ctx).text).toContain('Later proof')
+    expect((await consultNotes(read, ctx)).text).toContain('Later proof')
     expect(markSources(used.mock.calls[0][0])).toEqual(late)
     const removed = await save(combined, original.note)
     expect(visible(removed)).toBe(1)
     expect(removed).toMatchObject({ ...original, color: 'rose' })
     await expect(
       saveNote(
-        { ...tool, keepAnchor: false, reference: 1, moveId: undefined, text: 'New' },
+        { ...tool, keepAnchor: false, reference: 1, note: undefined, text: 'New' },
         app,
-        port,
+        access(combined, 1, [markClip(original, 1)]),
         [],
         put,
-        [markClip(original, 1)],
-        [combined],
+        'call',
         new AbortController().signal,
         [],
-        1,
       ),
     ).rejects.toThrow('selection has changed')
   })

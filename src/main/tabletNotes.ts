@@ -62,11 +62,7 @@ export class TabletNotes {
       original
         ? !stored ||
           stored.canvas?.key !== original.revision ||
-          !sameNote(stored, original) ||
-          stored.quote !== mark.quote ||
-          stored.image !== mark.image ||
-          !isDeepStrictEqual(stored.span, mark.span) ||
-          !isDeepStrictEqual(stored.boxes, mark.boxes)
+          !sameNote(stored, { ...mark, ...original })
         : stored
     )
       throw new Error('This note changed or was removed. Reopen it before sharing.')
@@ -137,7 +133,7 @@ export class TabletNotes {
     return empty ? undefined : target.mark
   }
 
-  async change(id: string, change: TabletChange) {
+  async change(id: string, change: TabletChange, authorize?: (current: Mark) => void) {
     const session = this.current(id)
     const target = this.target
     if (!target) throw new Error('Allow the tablet first.')
@@ -151,15 +147,21 @@ export class TabletNotes {
         textSources: change.textSources,
         color: change.color,
       })
-      if (change.id !== target.mark.id || canvasOnly(target.mark) || canvasOnly(next))
+      if (
+        change.id !== target.mark.id ||
+        (!target.createdOnTablet && canvasOnly(target.mark)) ||
+        canvasOnly(next)
+      )
         throw new Error('Choose the active note to edit its text.')
-      this.storage.putMark(next, target.mark.canvas?.key ?? null)
+      authorize?.(target.mark)
+      this.storage.putMark(next, target.mark.canvas?.key ?? null, authorize && target.mark)
       target.mark = next
       target.createdOnTablet = false
       return next
     }
     const { mark, pdf, page } = change
     await session.change(mark.id, () => {
+      authorize?.(target.mark)
       if (change.type === 'handoff') {
         if (mark.bookId !== book || mark.id === target.mark.id)
           throw new Error('Choose another note in this book.')
@@ -192,7 +194,9 @@ export class TabletNotes {
       const items = next.canvas
         ? (next.canvas.items ?? this.storage.canvas(book, mark.id, next.canvas.key))
         : []
-      this.storage.putMark(next, latest.canvas?.key ?? null)
+      // Erasing the last stroke on a tablet-created note removes its row.
+      // A pending Codex edit must never turn that blank draft back into a note.
+      this.storage.putMark(next, latest.canvas?.key ?? null, authorize && latest)
       this.target = { mark: withoutItems(next), createdOnTablet: false }
       return { page, pdf, items, keepInk: canvasOnly(next) }
     })

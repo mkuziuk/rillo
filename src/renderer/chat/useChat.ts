@@ -24,7 +24,7 @@ import { useUpdates } from '../components/UpdateCenter'
 import type { BookPages, ReadingState, ViewPort } from '../reader/viewer'
 import { bookPageLimits } from '../reader/viewer'
 import { saveInPlace, saveNote, saveRevision, type PutNote } from './writing'
-import { consultNotes, notePage } from './notes'
+import { chosenNote, consultNotes, noteChoices, savedNotes, type NoteAccess } from './notes'
 import { consultReference } from './reference'
 import { streamBlocks } from './stream'
 import { visualLayout } from './ChatVisual'
@@ -34,7 +34,9 @@ import {
   clipAt,
   consultBook,
   contentsFor,
+  maxClips,
   resolveOptions,
+  withinLimit,
 } from './context'
 import { priorTurns, replySources } from './history'
 
@@ -48,7 +50,7 @@ type ActiveTurn = {
   clips: Clip[]
   lookups: BookLookup[]
   fullId?: string
-  readableNoteIds?: string[]
+  notes?: NoteAccess
   revisionId?: string
   bookEditId?: string
   noteIds?: string[]
@@ -113,6 +115,7 @@ function replyMessage(
     revisionId: turn.revisionId,
     bookEditId: turn.bookEditId,
     noteIds: turn.noteIds,
+    noteChoices: interrupted ? undefined : noteChoices(text, turn.notes?.notes, turn.noteIds),
     lookups: turn.lookups.length ? turn.lookups : undefined,
     referenceSources: turn.referenceSources.length ? turn.referenceSources : undefined,
     interrupted,
@@ -380,23 +383,14 @@ export function useChat(
         if ('accessId' in tool) {
           if (
             !turn.fullId ||
+            !turn.notes ||
             tool.accessId !== turn.fullId ||
             writing.current.app.opened?.id !== bookId
           )
             return
-          const { app, putNote, marks } = writing.current
+          const { app, putNote } = writing.current
           if (tool.name === 'list_notes' || tool.name === 'read_note') {
-            if (!turn.readableNoteIds) return
-            const result = consultNotes(tool, {
-              bookId,
-              marks,
-              ids: turn.readableNoteIds,
-              port,
-              last: limit,
-              images,
-              shared: (mark) => turn.sources.push(...markSources(mark)),
-              record: (entry) => turn.lookups.push(entry),
-            })
+            const result = await consultNotes(tool, turn.notes)
             window.rillo.answerTool(request.callId, result)
             return
           }
@@ -406,21 +400,20 @@ export function useChat(
             const mark = await saveNote(
               tool,
               app,
-              port,
+              turn.notes,
               turn.chapters,
               putNote,
-              turn.clips,
-              marks,
+              request.callId,
               controller.signal,
               turnSources(turn),
-              limit,
             )
             turn.noteIds = [...new Set([...(turn.noteIds ?? []), mark.id])]
+            const page = port.pageFor(mark)
             turn.sources.push(...markSources(mark))
             text =
-              (tool.moveId ? 'Updated the same note' : 'Saved a note') +
+              (tool.note ? 'Updated the same note' : 'Saved a note') +
               ' in Rillo on page ' +
-              mark.page +
+              page +
               (mark.quote
                 ? ' at “' + mark.quote.slice(0, 200) + '”.'
                 : tool.area
@@ -432,7 +425,7 @@ export function useChat(
               text += ' Canvas saved. ' + mark.canvas.description.slice(0, 3200)
               if (images) image = mark.canvas.preview
             }
-            app.alert('Note saved on page ' + mark.page)
+            app.alert('Note saved on page ' + page)
           } else if (tool.name === 'save_book_in_place') {
             await saveInPlace(tool, request.callId, app, controller.signal)
             turn.bookEditId = tool.info.id
@@ -546,7 +539,7 @@ export function useChat(
     input: string,
     attachments: Clip[],
     usePage: boolean,
-    onSent: () => void,
+    onSent: (id: string, references: Clip[]) => void,
     retry?: Message,
   ) {
     const question = input.trim()
@@ -620,10 +613,42 @@ export function useChat(
         allowUnavailable,
         marks,
       })
-      // Pins belong to the composer. History keeps the source with each
-      // question without silently pinning it again when it is reused later.
-      const clips = attachments.map(({ pinned, ...clip }) => previous.resolveClip(clip))
-      if (usePage && !clips.length) {
+      const reply = context.at(-1)
+      const choice = fullAccess
+        ? chosenNote(question, reply?.role === 'assistant' ? reply.noteChoices : undefined)
+        : undefined
+      let references = attachments
+      if (choice) {
+        // A label alone is not an edit request. Only continue a question
+        // and answer that Codex can still see under the current page limit.
+        const request = context.at(-2)
+        if (request?.role !== 'user' || request.sourceEditId !== reading.editId)
+          throw new Error('The book changed. Select the passage and describe the edit again.')
+        if (!reply || !previous.includes(request) || !previous.includes(reply))
+          throw new Error(
+            'The original question or selection is outside the current page limit. Open its page or describe the edit again.',
+          )
+        // A retry already has its saved references. Otherwise restore book
+        // selections in order, retaining files only while still attached.
+        if (!retry) {
+          references = (request.clips ?? []).flatMap((clip, index) => {
+            const kept = attachments.find(
+              (c) => c.sentWith?.id === request.id && c.sentWith.index === index,
+            )
+            if (kept) return [kept]
+            return isBookClip(clip) ? [clip] : []
+          })
+          references.push(...attachments.filter((clip) => clip.sentWith?.id !== request.id))
+          if (references.length > maxClips)
+            throw new Error('Too many references. Remove a pin or describe the edit again.')
+        }
+      }
+      const clips = references.map(({ pinned, sentWith, ...clip }) => previous.resolveClip(clip))
+      if (choice && clips.some((clip) => !withinLimit(clip, pages, limit)))
+        throw new Error(
+          'The original selection is outside the current page limit. Open its page or describe the edit again.',
+        )
+      if (!choice && usePage && !clips.length) {
         for (let n = page; n <= toPage; n++) {
           if (turn !== active.current) return
           clips.push(await pages.getPage(n))
@@ -659,35 +684,26 @@ export function useChat(
         ...previous.sources,
         ...(turn.outline?.prompt ?? []),
       ]
-      // Only include attached or chat-saved notes up front. Full access can
+      // Only include chosen or chat-saved notes up front. Full access can
       // look up other notes on demand without sending them on every question.
-      const ids = new Set([
-        ...clips.map((c) => c.markId),
-        ...context
-          .slice()
-          .reverse()
-          .flatMap((m) => m.noteIds ?? []),
-      ])
-      const notes: Ask['notes'] = fullAccess ? [] : undefined
-      if (notes) {
-        for (const id of ids) {
-          if (!id) continue
-          const mark = marks.find((m) => m.id === id)
-          const page = mark && notePage(mark, bookId, pages, limit)
-          if (!mark || !page) continue
-          turn.sources.push(...markSources(mark))
-          notes.push({
-            id: mark.id,
-            page,
-            quote: mark.quote,
-            note: mark.note.slice(0, 900),
-            canvas: mark.canvas?.description.slice(0, 3200),
-            canvasKey: mark.canvas?.key,
-          })
-          if (notes.length === 12) break
+      let notes: Ask['notes']
+      if (fullAccess) {
+        turn.notes = {
+          bookId,
+          choice,
+          port: pages,
+          last: limit,
+          clips,
+          notes: [],
+          images: turn.images,
+          get marks() {
+            return writing.current.marks
+          },
+          shared: (mark) => turn.sources.push(...markSources(mark)),
+          record: (entry) => turn.lookups.push(entry),
         }
+        notes = savedNotes(turn.notes, context)
       }
-      turn.readableNoteIds = notes?.map((m) => m.id)
       const request: Ask = {
         notes,
         id: turn.id,
@@ -726,7 +742,7 @@ export function useChat(
       setChat(next)
       setChats((old) => [next, ...old.filter((c) => c.id !== next.id)])
       if (!retry) setMessages((old) => [...old, saved])
-      onSent()
+      onSent(saved.id, references)
       setWorking({ answer: '', status: 'Thinking…' })
       turn.sent = true
       await window.rillo.ask(request)

@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { WritingSession, noteRequest } from '../src/main/writing'
 import type { Storage } from '../src/main/storage'
 import { Codex } from '../src/main/codex'
-import type { Ask, Book, ChatEvent } from '../src/shared/model'
+import type { Ask, Book, ChatEvent, Mark } from '../src/shared/model'
 
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }))
 
@@ -77,25 +77,27 @@ function transport() {
         },
       }) + '\n',
     )
-  return { child, kill, hanging, methods, finish }
+  return { child, kill, hanging, methods, finish, stdout }
 }
 
 describe('Codex process recovery', () => {
   let cwd: string
   let codex: Codex
   let events: ChatEvent[]
+  let calls: string[]
   let server: ReturnType<typeof transport>
   beforeEach(() => {
     cwd = mkdtempSync(join(tmpdir(), 'rillo-codex-'))
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     vi.stubEnv('RILLO_CODEX', process.execPath)
     events = []
+    calls = []
     server = transport()
     vi.mocked(spawn).mockReset().mockReturnValue(server.child)
     codex = new Codex(
       cwd,
       (event) => events.push(event),
-      () => {},
+      (request) => calls.push(request.callId),
       async () => ({ height: 200, warnings: [] }),
     )
   })
@@ -140,6 +142,76 @@ describe('Codex process recovery', () => {
     expect(vi.mocked(spawn).mock.calls[1][1]).toContain('features.shell_tool=false')
     replacement.finish(1, 'Limited')
     await expect(codex.ask({ ...ask, fullAccess }, book)).rejects.toThrow('Full access is off')
+  })
+
+  it('requires the latest successful search at commit unless the reader chose the note', async () => {
+    const storage = { chats: () => [{ id: 'chat' }] } as unknown as Storage
+    const fullAccess = codex.enableWriting(
+      new WritingSession(storage, ask.bookId, 'chat', join(cwd, 'draft')),
+    )
+    const note = { page: 1, quote: '', note: 'Lecture 3' }
+    await codex.ask({ ...ask, fullAccess, notes: [note, { ...note, selected: true }] }, book)
+    let sequence = 0
+    const request = (tool: string, args: object) => {
+      const params = { threadId: 'thread-1', tool, arguments: args }
+      const index = calls.length
+      server.stdout.write(
+        JSON.stringify({ id: 500 + ++sequence, method: 'item/tool/call', params }) + '\n',
+      )
+      return calls[index]
+    }
+    const edit = (number = 1) => {
+      const id = request('update_note', { note: number, append: 'Solved' })
+      return () => codex.claimNote({ id }, { bookId: ask.bookId } as Mark)
+    }
+    const pending = edit()
+    codex.answer(request('list_notes', { page: 1 }), { text: 'Two matches' })
+    expect(pending).toThrow('list_notes')
+    expect(request('list_notes', { query: 'x'.repeat(257), exact: true })).toBeUndefined()
+    expect(edit()).toThrow('list_notes')
+    expect(edit(2)).not.toThrow()
+    const listing = request('list_notes', { query: 'Lecture' })
+    const premature = edit()
+    codex.answer(listing, { text: 'One match' })
+    expect(premature).toThrow('list_notes')
+    const current = edit()
+    expect(current).not.toThrow()
+    expect(current).toThrow('no longer active')
+
+    while (sequence < 22) request('read_note', { note: 1 })
+    const chosen = edit(2)
+    const last = edit()
+    expect(request('list_notes', {})).toBeUndefined()
+    expect(last).toThrow('list_notes')
+    expect(chosen).not.toThrow()
+  })
+
+  it('rejects a pending note write if an in-place book edit commits during a tablet gesture', async () => {
+    const storage = {
+      chats: () => [{ id: 'chat' }],
+      commitBookEdit: vi.fn(),
+    } as unknown as Storage
+    const session = new WritingSession(storage, ask.bookId, 'chat', join(cwd, 'draft'))
+    const fullAccess = codex.enableWriting(session)
+    vi.spyOn(session, 'stage').mockResolvedValue({
+      name: 'save_book_in_place',
+      accessId: fullAccess.id,
+      info: { id: 'shorter', name: 'Coast.pdf', format: 'pdf', extension: 'pdf', size: 100 },
+    })
+    const note = { page: 1, quote: '', note: 'Lecture 3', selected: true }
+    await codex.ask({ ...ask, fullAccess, notes: [note] }, book)
+    const request = (id: number, tool: string, args: object) => {
+      const params = { threadId: 'thread-1', tool, arguments: args }
+      server.stdout.write(JSON.stringify({ id, method: 'item/tool/call', params }) + '\n')
+    }
+    request(501, 'update_note', { note: 1, page: 3 })
+    request(502, 'save_book_in_place', {})
+    await vi.advanceTimersByTimeAsync(0)
+    expect(calls).toHaveLength(2)
+    codex.commitBookEdit(calls[1])
+    expect(storage.commitBookEdit).toHaveBeenCalledWith(ask.bookId, 'shorter')
+    const target = { bookId: ask.bookId, page: 3 } as Mark
+    expect(() => codex.claimNote({ id: calls[0] }, target)).toThrow('book changed')
   })
 
   it.each(['revoke', 'close'])(
@@ -277,7 +349,7 @@ describe('anchored Rillo notes', () => {
   const signed: Ask = {
     ...ask,
     fullAccess: { full: true, id: 'access', chatId: 'chat' },
-    notes: [{ id: 'one', page: 1, quote: '', note: 'Keep me' }],
+    notes: [{ page: 1, quote: '', note: 'Keep me' }],
     clips: [
       {
         kind: 'text',
@@ -297,7 +369,7 @@ describe('anchored Rillo notes', () => {
     expect(noteRequest({ note: 1, page: 2, area }, signed, 2, true)).toEqual({
       ...anchor,
       page: 2,
-      moveId: 'one',
+      note: 1,
     })
   })
   it('never falls back to another anchor for invalid, ambiguous or inaccessible page areas', () => {
@@ -337,7 +409,7 @@ describe('anchored Rillo notes', () => {
       accessId: 'access',
       reference: 1,
       page: 3,
-      moveId: 'one',
+      note: 1,
     })
     expect(() => noteRequest({ text: 'New', page: 3, quote: 'Heading' }, signed, 2)).toThrow()
     expect(() =>
@@ -359,16 +431,27 @@ describe('anchored Rillo notes', () => {
       noteRequest({ canvas: [{ type: 'image', reference: 1, x: 0, y: 0 }] }, signed, 2),
     ).toThrow()
     expect(noteRequest({ note: 1, canvas }, signed, 2, true)).toMatchObject({
-      moveId: 'one',
+      note: 1,
       keepAnchor: true,
       canvas,
     })
-    expect(() => noteRequest({ note: 2, canvas }, signed, 2, true)).toThrow()
+    expect(() => noteRequest({ note: -1, canvas }, signed, 2, true)).toThrow()
   })
   it('checks note numbers, target kinds, colors and disambiguation before a write', () => {
     for (const args of [
+      { text: 'missing target' },
       { note: 0, text: 'bad' },
-      { note: 2, reference: 1 },
+      { note: 1.5, reference: 1 },
+      { note: 'one', text: 'bad' },
+      { note: 1, append: ' ' },
+      { note: 1, append: 'more', text: 'replacement' },
+      { note: 1, find: 'wrong', append: 'more' },
+      { note: 1, find: ' ', text: 'replacement' },
+      { note: 1, find: 1, text: 'replacement' },
+      { note: 1, canvas: [{ type: 'style', color: 'blue' }] },
+      { note: 1, canvas: [{ type: 'style', item: 1, size: 0 }] },
+      { note: 1, canvas: [{ type: 'style', item: 1, color: 'unknown' }] },
+      { note: 1, canvas: [{ type: 'style', item: 1, color: 'blue', points: [1, 2] }] },
       { note: 1 },
       { note: 1, occurrence: 2 },
       { note: 1, color: 'orange' },
@@ -378,6 +461,15 @@ describe('anchored Rillo notes', () => {
     ]) {
       expect(() => noteRequest(args, signed, 3, true)).toThrow()
     }
+    expect(() => noteRequest({ note: 1, append: 'more' }, ask, 3, true)).toThrow()
+    expect(() => noteRequest({ append: 'more' }, signed, 3)).toThrow()
+    expect(() => noteRequest({ find: 'old', text: 'new' }, signed, 3)).toThrow()
+    expect(noteRequest({ note: 1, find: 'old', text: 'new' }, signed, 3, true)).toMatchObject({
+      note: 1,
+      find: 'old',
+      text: 'new',
+      keepAnchor: true,
+    })
     expect(() =>
       noteRequest(
         { text: 'New', reference: 1 },
@@ -387,11 +479,11 @@ describe('anchored Rillo notes', () => {
     ).toThrow()
     expect(noteRequest({ note: 1, color: 'purple' }, signed, 2, true)).toMatchObject({
       keepAnchor: true,
-      moveId: 'one',
+      note: 1,
       color: 'purple',
     })
     expect(
       noteRequest({ note: 1, page: 1, quote: 'Heading', occurrence: 2 }, signed, 2, true),
-    ).toMatchObject({ moveId: 'one', quote: 'Heading', occurrence: 2 })
+    ).toMatchObject({ note: 1, quote: 'Heading', occurrence: 2 })
   })
 })

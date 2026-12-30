@@ -1,4 +1,11 @@
-import type { CanvasNote, CanvasEdit, Ink, ToolWidths } from './canvas'
+import {
+  canvasLabel,
+  inks,
+  type CanvasNote,
+  type CanvasEdit,
+  type Ink,
+  type ToolWidths,
+} from './canvas'
 
 export type PageMode = 'single' | 'spread' | 'scroll'
 export type Paper = 'paper' | 'cream' | 'white' | 'mist' | 'dusk' | 'night'
@@ -182,6 +189,8 @@ export interface Clip extends Location {
   markId?: string
   document?: { kind: 'pdf' | 'text'; pages: number; hash?: string; bytes?: Uint8Array }
   pinned?: boolean
+  /** Composer only. Unpinning a sent reference keeps its place for a clarification. */
+  sentWith?: { id: string; index: number }
   endOffset?: number
   query?: string
   match?: TextSpan
@@ -387,6 +396,7 @@ export type Message = {
   revisionId?: string
   bookEditId?: string
   noteIds?: string[]
+  noteChoices?: Record<string, string>
   time: number
   model?: string
   interrupted?: boolean
@@ -413,18 +423,64 @@ export interface Ask {
   allowBookSearch: boolean
   folder?: Pick<ReferenceFolder, 'id' | 'chatId'>
   fullAccess?: FullAccess
-  notes?: Array<
-    Pick<Mark, 'id' | 'page' | 'quote' | 'note'> & { canvas?: string; canvasKey?: string }
-  >
+  notes?: Array<Pick<Mark, 'page' | 'quote' | 'note'> & { canvas?: string; selected?: boolean }>
 }
 export type BookTool =
   | { name: 'read_pages'; first: number; last?: number }
   | { name: 'search_book'; query: string }
   | { name: 'view_page'; page: number; area?: Box }
   | { name: 'book_contents' }
+export type NoteFilter = { page?: number; query?: string; exact?: boolean; color?: HighlightColor }
 export type NoteLookup =
-  | { name: 'list_notes'; accessId: string; page?: number; query?: string; offset: number }
-  | { name: 'read_note'; accessId: string; note: number; offset: number }
+  | ({ name: 'list_notes'; accessId: string; offset: number } & NoteFilter)
+  | {
+      name: 'read_note'
+      accessId: string
+      note: number
+      offset: number
+      item?: number
+      clipping?: boolean
+    }
+// Desktop-only context for a Codex save. Reflowed pages use the turn's frozen offsets.
+export type NoteCall = {
+  id: string
+  canvasKey?: string
+  filter?: NoteFilter & {
+    start?: number
+    end?: number
+    last: number
+    pages: number
+    boundary?: number
+    after?: number
+  }
+}
+
+// A concurrent save must use the same test as list_notes. Read the native
+// items only if the stored summary is too short to rule out another match.
+export function noteMatch(
+  mark: Mark,
+  filter: NoteFilter,
+  page: number,
+  items = mark.canvas?.items,
+) {
+  if (mark.type === 'bookmark' || (!mark.note && !mark.canvas)) return
+  if (filter.page && filter.page !== page) return
+  if (filter.color && filter.color !== mark.color) return
+  const query = filter.query?.toLowerCase()
+  if (!query) return true
+  if (filter.exact) return mark.note.trim().toLowerCase() === query
+  const matches = (s?: string) => s?.toLowerCase().includes(query)
+  const { canvas } = mark
+  if ([mark.note, mark.quote, mark.chapter, mark.question, canvas?.label].some(matches)) return true
+  if (!canvas) return
+  const ink = filter.page && inks.find((c) => c === query)
+  if (ink && canvas.description.includes('] ' + ink)) return true
+  if (canvas.label.length < 2000 && (!ink || canvas.description.length < 12000)) return
+  if (!items) return 'expand'
+  if (ink && items.some((item) => 'color' in item && item.color === ink)) return true
+  return matches(items.map(canvasLabel).filter(Boolean).join(' · '))
+}
+
 export type WritingTool =
   | {
       name: 'add_note'
@@ -432,14 +488,16 @@ export type WritingTool =
       page: number
       text?: string
       reference?: number
+      referenceImage?: string
       quote?: string
       area?: Box
       occurrence?: number
       color?: HighlightColor
-      moveId?: string
+      note?: number
+      append?: string
+      find?: string
       keepAnchor?: boolean
       canvas?: CanvasEdit[]
-      canvasKey?: string
     }
   | { name: 'save_book_revision'; accessId: string; info: FileInfo }
   | { name: 'save_book_in_place'; accessId: string; info: FileInfo }

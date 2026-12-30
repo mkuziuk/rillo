@@ -132,7 +132,7 @@ With Full access, Codex can find and read saved notes in the open book without y
 
 Rillo checks the sources of a note’s text and drawings as well as its page. For example, adding a picture from page 5 to a page 1 note keeps the note out of spoiler-limited lookups until you reach page 5 or remove the picture. For older notes, Rillo uses the source information still available.
 
-To edit a note, attach it or ask Codex to edit one it saved in this chat. Try “Move this note to the selected heading.”
+Ask Codex to edit any saved note in the open book, including one you wrote by hand or saved in another chat. Try “Add both solutions to my Lecture 3 note on page 25” or “Move the arrow in my diagram on page 44.” Codex can update the Markdown and individual canvas items in place. If several notes match, describe which one you mean. When Codex offers numbered choices, reply with the label it shows, such as `@note2`.
 
 For **Select area**, enable **Search the open book** and choose a model with image support. Codex can find an equation block, figure or diagram and save a clipping with the note. On [page 367 of *Notes on Diffy Qs*](https://www.jirka.org/diffyqs/diffyqs.pdf#page=367), try “Use Select area to pin a Markdown note to both plots in Figure 8.8. Explain why the period increases.” To move the same note, ask “Reattach it to the last two equations on page 366 and keep the Markdown.”
 

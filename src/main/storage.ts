@@ -6,7 +6,7 @@ import { copyFile, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/p
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { checkCanvas, rasterImage, validWidths, type CanvasItem } from '../shared/canvas'
-import { readTools } from '../shared/tablet'
+import { readTools, sameNote } from '../shared/tablet'
 import { answerContext, snapshotSources } from '../shared/noteSources'
 import { sourceLimits } from '../shared/bookContext'
 import {
@@ -112,6 +112,7 @@ export class Storage {
   private pending = new Map<string, FileInfo>()
   private edits = new Map<string, { bookId: string; expected?: string }>()
   readonly sync: SyncStore
+  onMarkSaved?: (mark: Mark) => void
   private editingCover = 0
   library: Library
 
@@ -806,7 +807,13 @@ export class Storage {
       ? { ...mark, image: this.readImage(mark.image, mark.bookId) }
       : mark
   }
-  putMark(mark: Mark, expectedCanvas?: string | null) {
+  private checkOriginal(bookId: string, id: string, original: Mark) {
+    const stored = this.mark(bookId, id)
+    if (!stored || !sameNote(stored, this.resolveMarkImage(original)))
+      throw new Error('This note changed or was removed. Reopen it to continue.')
+    return stored
+  }
+  putMark(mark: Mark, expectedCanvas?: string | null, original?: Mark) {
     this.sync.invalidateRecords()
     this.book(mark.bookId)
     mark = this.resolveMarkImage(mark)
@@ -836,6 +843,9 @@ export class Storage {
     }
     this.db.exec('BEGIN IMMEDIATE')
     try {
+      // The editor and Codex can be working from the same saved note.
+      // Check inside the transaction even if the renderer still shows the old text.
+      if (original) this.checkOriginal(mark.bookId, mark.id, original)
       const current =
         this.db.prepare('SELECT revision FROM canvases WHERE mark=?').get(mark.id)?.revision ?? null
       if (
@@ -860,9 +870,15 @@ export class Storage {
       this.db.exec('ROLLBACK')
       throw error
     }
+    this.onMarkSaved?.(mark)
   }
-  removeMark(id: string) {
+  removeMark(id: string, original?: Mark) {
     this.sync.invalidateRecords()
+    if (original) {
+      const stored = this.checkOriginal(original.bookId, id, original)
+      if (stored.canvas?.key !== original.canvas?.key)
+        throw new Error('This canvas has changed. Reopen the note before removing it.')
+    }
     this.db.prepare('DELETE FROM marks WHERE id=?').run(id)
   }
   // New chats inherit preferences from the selected conversation in this

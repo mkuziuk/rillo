@@ -510,6 +510,7 @@ export default function ChatPane(props: ChatProps) {
         !currentClips.current.some(
           (c) =>
             c.kind === clip.kind &&
+            c.markId === clip.markId &&
             c.reply?.id === clip.reply?.id &&
             c.reply?.start === clip.reply?.start &&
             c.document?.hash === clip.document?.hash &&
@@ -599,9 +600,15 @@ export default function ChatPane(props: ChatProps) {
   const submit = (text: string) => {
     if (pendingReference) return
     const draft = value
-    void ask(text, clips, sharePage, () => {
+    void ask(text, clips, sharePage, (id, references) => {
       clear(draft)
-      setClips((old) => old.filter((c) => c.pinned || !clips.includes(c)))
+      setClips((old) =>
+        old.flatMap((clip) => {
+          const index = references.indexOf(clip)
+          if (index < 0) return [clip]
+          return clip.pinned ? [{ ...clip, sentWith: { id, index } }] : []
+        }),
+      )
       bottom()
       input.current?.focus()
     })

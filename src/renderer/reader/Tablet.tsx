@@ -8,6 +8,7 @@ import {
   type CanvasList as Choices,
 } from '../../shared/tablet'
 import { CanvasList } from '../canvas/CanvasList'
+import type { PutNote } from '../chat/writing'
 import { Busy, Modal, Pop, useCurrent } from '../components/UI'
 import { useApp } from '../state'
 import { prepareTablet, SharedNote, type BookCanvases } from './tabletSession'
@@ -68,7 +69,7 @@ function SwitchCanvas({ session, compact = false }: { session: SharedNote; compa
 export function useTablet(
   book: BookCanvases & {
     readText: (mark: Mark) => void
-    put: (mark: Mark, expected?: string | null) => Promise<boolean>
+    put: PutNote
   },
 ) {
   const { alert, error, opened, update } = useApp()
@@ -185,13 +186,15 @@ export function useTablet(
         .catch(error)
     } else setMirror(true)
   }
-  async function save(mark: Mark, expected?: string | null, original?: Mark) {
+  const save: PutNote = async (mark, expected, original, call) => {
     const current = live.current
-    if (!current || current.mark.id !== mark.id) return callbacks.current.book.put(mark, expected)
+    if (!current || current.mark.id !== mark.id)
+      return callbacks.current.book.put(mark, expected, original, call)
     try {
-      await current.revise(mark, expected ?? null, original)
+      await current.revise(mark, expected ?? null, original, call)
       return true
     } catch (e) {
+      if (call) throw e
       callbacks.current.error(e)
       return false
     }
@@ -201,7 +204,8 @@ export function useTablet(
     const active = target.mark.id === session.mark.id
     if (active) {
       if (target.save) {
-        await session.revise(target.mark, target.original?.revision ?? null, target.original)
+        const { mark, original } = target
+        await session.revise(mark, original?.revision ?? null, original && { ...mark, ...original })
       }
     } else await session.handoff(target)
     if (live.current !== session) return false

@@ -1,4 +1,5 @@
 import {
+  canvasLabel,
   canvasSource,
   checkCanvas,
   cropPicture,
@@ -202,17 +203,24 @@ export async function canvasNote(
     for (const [source, image] of pictures) cache.set(source, image)
   }
   const preview = previewOf(items, pictures)
+  const { labels, description } = describeCanvas(items)
+  return {
+    key: crypto.randomUUID(),
+    items,
+    origins: canvasOrigins(items, fallback),
+    preview,
+    label: labels.join(' · ').slice(0, 2000) || (pictures.size ? 'Image' : 'Drawing'),
+    description: description.slice(0, 12000),
+  }
+}
+
+export function describeCanvas(items: CanvasItem[]) {
   const labels: string[] = []
   const parts: string[] = []
   for (const [i, item] of items.entries()) {
     const { x, y, width, height } = boxFor(item)
     const box = [x, y, width, height].map(Math.round).join(',')
-    const title =
-      item.type === 'text'
-        ? item.text
-        : item.type === 'plot'
-          ? 'y = ' + item.expression.replace(/^\s*y\s*=\s*/i, '')
-          : ''
+    const title = canvasLabel(item)
     if (title) labels.push(title)
     parts.push(
       '#' +
@@ -230,14 +238,7 @@ export async function canvasNote(
         (item.type === 'plot' ? ' for x in [' + item.from + ',' + item.to + ']' : ''),
     )
   }
-  return {
-    key: crypto.randomUUID(),
-    items,
-    origins: canvasOrigins(items, fallback),
-    preview,
-    label: labels.join(' · ').slice(0, 2000) || (pictures.size ? 'Image' : 'Drawing'),
-    description: ('Canvas items [x,y,width,height]\n' + parts.join('\n')).slice(0, 12000),
-  }
+  return { labels, parts, description: 'Canvas items [x,y,width,height]\n' + parts.join('\n') }
 }
 
 /** All targets refer to the layout as it was sent, so a deletion never shifts
@@ -265,7 +266,14 @@ export async function applyCanvas(
       const transformed = transformItems(initial, indices, { ...change, origin })
       for (const i of indices) next.set(i, transformed[i])
     } else if (change.type === 'remove') next.set(index, undefined)
-    else if (change.type === 'move') {
+    else if (change.type === 'style') {
+      if (!original || !('points' in original)) throw new Error('Choose an existing stroke.')
+      next.set(index, {
+        ...original,
+        color: change.color ?? original.color,
+        size: change.size ?? original.size,
+      })
+    } else if (change.type === 'move') {
       const box = boxFor(original)
       next.set(index, moveBy(original, change.x - box.x, change.y - box.y))
     } else if (change.type === 'crop') {

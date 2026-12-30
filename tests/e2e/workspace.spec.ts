@@ -158,7 +158,7 @@ test('moves only the attached manual note and keeps it editable after a restart'
   await r.page.locator('.attach-marks button').filter({ hasText: 'Правило перехода' }).click()
   await r.ask('Move it to my selection')
   expect((await r.audit()).find((e) => e.type === 'question').savedNotes).toEqual([
-    { number: 1, page: 1, quote: '', text: note },
+    { number: 1, page: 1, quote: '', text: note, selected: true },
   ])
   await r.restart()
   await r.open(book.title)
@@ -181,6 +181,153 @@ test('moves only the attached manual note and keeps it editable after a restart'
     color: target.color,
   })
   expect(after.find((m) => m.id !== target.id)).toEqual(original.find((m) => m.id !== target.id))
+})
+
+test('asks which note to edit, then updates only the chosen Markdown note from another chat', async ({
+  reader: r,
+}) => {
+  await r.pdf()
+  const book = (await r.shelf()).books.find((b) => b.title === 'Harbor Almanac')!
+  await r.button('Ask Codex').click()
+  await allow(r)
+  await r.ask('Note on first heading')
+  await r.button('New chat').click()
+  await r.ask('Save a page note')
+  const before = await r.marks(book.id)
+  expect(before).toHaveLength(2)
+  await r.ask('Recolor my note')
+  expect((await r.audit()).at(-1).success).toBe(false)
+  expect(await r.marks(book.id)).toEqual(before)
+  await r.button('New chat').click()
+  await r.ask('Add both solutions to my note')
+  const audit = await r.audit()
+  expect(audit.at(-5).asksWhichNote).toBe(true)
+  expect(audit.at(-4).savedNotes).toEqual([])
+  expect(audit.at(-1).success).toBe(false)
+  await expect(r.page.locator('.chat-answer').last()).toContainText('Which note should I edit?')
+  expect(await r.marks(book.id)).toEqual(before)
+  await r.restart()
+  await r.open(book.title)
+  await r.ask('@note2')
+  const note = before[1].note + '\n\n1. $x=2$\n2. $y=3$'
+  const expected = [
+    before[0],
+    { ...before[1], note, textSources: [{ start: 0, end: note.length, sources: [{ page: 1 }] }] },
+  ]
+  expect(await r.marks(book.id)).toEqual(expected)
+  await r.button('Full access').click()
+  await r.ask('Recolor my note')
+  expect((await r.audit()).at(-1)).toMatchObject({ success: false })
+  await r.restart()
+  await r.open(book.title)
+  expect(await r.marks(book.id)).toEqual(expected)
+  await r.button('Note saved · p. 1').click()
+  await expect(r.page.locator('.note-reading .katex')).toHaveCount(2)
+})
+
+async function twoNotesOnFirstPage(r: ReaderApp) {
+  await r.pdf()
+  const book = (await r.shelf()).books.find((b) => b.title === 'Harbor Almanac')!
+  await r.button('Ask Codex').click()
+  await allow(r)
+  await r.ask('Note on first heading')
+  await r.button('New chat').click()
+  await r.ask('Save a page note')
+  const before = await r.marks(book.id)
+  await r.button('New chat').click()
+  await r.go(5)
+  return { book, before }
+}
+
+async function selectLastSentence(r: ReaderApp) {
+  await r
+    .sheet(5)
+    .locator('.textLayer span')
+    .filter({ hasText: 'seventh day' })
+    .first()
+    .click({ button: 'right' })
+  await r.page.locator('.selection-menu .ask-selection').click()
+}
+
+test('a clarification keeps the original PDF selection and rechecks its page after restart', async ({
+  reader: r,
+}) => {
+  const { book, before } = await twoNotesOnFirstPage(r)
+  await selectLastSentence(r)
+  await r.ask('Move my note to this selection')
+  await expect(r.page.locator('.chat-answer').last()).toContainText('Which note should I edit?')
+  await r.restart()
+  await r.open(book.title)
+  await r.go(1)
+  await r.label('Question for Codex').fill('@note1')
+  await r.button('Send question').click()
+  await expect(r.page.locator('.toast')).toContainText('selection')
+  expect(await r.marks(book.id)).toEqual(before)
+  await r.go(5)
+  await r.ask('@note1')
+  const [moved, untouched] = await r.marks(book.id)
+  expect(untouched).toEqual(before[1])
+  expect(moved).toMatchObject({
+    id: before[0].id,
+    note: before[0].note,
+    page: 5,
+    quote: expect.stringContaining('seventh day'),
+    boxes: expect.arrayContaining([expect.objectContaining({ page: 5 })]),
+  })
+})
+
+test('a pinned page cannot replace the original selection when choosing a note', async ({
+  reader: r,
+}) => {
+  const { book, before } = await twoNotesOnFirstPage(r)
+  await selectLastSentence(r)
+  await r.attachPageImage()
+  const page = r.page.locator('.composer .ref-button').filter({ hasText: 'Page 5' })
+  await page.click()
+  await r.button('Keep for follow-ups').click()
+  await expect(page.locator('.pin-symbol')).toBeVisible()
+  const choose = r.page.waitForEvent('filechooser')
+  await r.button('Add a reference').click()
+  await r.button('Attach files…').click()
+  await (
+    await choose
+  ).setFiles([{ name: 'extra.txt', mimeType: 'text/plain', buffer: Buffer.from('A hint.') }])
+  await expect(r.page.locator('.composer .ref-button')).toHaveCount(3)
+  await r.ask('Move my note to this selection')
+  await expect(r.page.locator('.composer .ref-button')).toHaveCount(1)
+  await page.click()
+  await r.button('Unpin after next question').click()
+  await expect(page.locator('.pin-symbol')).toHaveCount(0)
+  await r.ask('@note1')
+  const questions = (await r.audit()).filter((e) => e.type === 'question')
+  expect(questions.at(-1).references).toMatchObject([
+    { kind: 'text', page: 5, text: expect.stringContaining('seventh day') },
+    { kind: 'page', page: 5 },
+  ])
+  const [moved, untouched] = await r.marks(book.id)
+  expect(moved).toMatchObject({
+    id: before[0].id,
+    page: 5,
+    quote: expect.stringContaining('seventh day'),
+  })
+  expect(untouched).toEqual(before[1])
+})
+
+test('a note label alone cannot authorize an edit when its question is outside the page limit', async ({
+  reader: r,
+}) => {
+  const { book, before } = await twoNotesOnFirstPage(r)
+  await r.button('Remove current page').click()
+  await r.ask('Add both solutions to my note')
+  await expect(r.page.locator('.chat-answer').last()).toContainText('Which note should I edit?')
+  await r.go(1)
+  const questions = () => r.audit().then((events) => events.filter((e) => e.type === 'question'))
+  const sent = await questions()
+  await r.label('Question for Codex').fill('@note2')
+  await r.button('Send question').click()
+  await expect(r.page.locator('.toast')).toContainText('page limit')
+  expect(await questions()).toEqual(sent)
+  expect(await r.marks(book.id)).toEqual(before)
 })
 
 test('locates real PDF text on visible and unmounted pages, then highlights a selection', async ({

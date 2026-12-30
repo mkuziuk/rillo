@@ -1036,7 +1036,7 @@ test('draws on a selected PDF area, retaining the original clipping and its anch
   await expect(r.page.locator('.note-editor > img')).toHaveAttribute('src', mark.image!)
 })
 
-test('Full access finds an existing handwritten solution and reads its image without an attachment', async ({
+test('Full access reads and edits an existing handwritten solution without an attachment', async ({
   reader: r,
 }) => {
   const book = await startNote(r)
@@ -1080,12 +1080,122 @@ test('Full access finds an existing handwritten solution and reads its image wit
   expect(await r.marks(book.id)).toEqual([original])
   await expect(r.button('Note saved · p. 2')).toHaveCount(0)
 
+  const ink = await art(r, original)
+  // Reading it in the previous question did not pin the note or grant a lasting number.
+  await r.ask('Recolor my note')
+  expect((await r.audit()).at(-1).success).toBe(false)
+  await r.ask('Add both solutions to my handwritten note')
+  expect((await r.audit()).slice(-4)).toMatchObject([
+    { type: 'question', savedNotes: [], openPage: 1 },
+    { success: true, text: expect.stringContaining('Drawing') },
+    { success: true, hasImage: true },
+    { success: true, text: expect.stringContaining('Updated the same note') },
+  ])
+  await r.restart()
+  await r.open(book.title)
+  const marks = await r.marks(book.id)
+  const note = '1. $x=2$\n2. $y=3$'
+  // The earlier conversation includes the outline through page five.
+  expect(marks).toEqual([
+    { ...original, note, textSources: [{ start: 0, end: note.length, sources: [{ page: 5 }] }] },
+  ])
+  expect(await art(r, marks[0])).toEqual(ink)
+  await r.button('Note saved · p. 2').click()
+  await expect(r.page.locator('.note-reading .katex')).toHaveCount(2)
+  await r.button('Done').click()
+
+  await r.button('New chat').click()
+  await r.ask('Make my violet stroke blue')
+  await r.restart()
+  await r.open(book.title)
+  const [changed] = await r.marks(book.id)
+  expect(changed).toMatchObject({ id: original.id, page: 2, note: marks[0].note })
+  expect(await art(r, changed)).toEqual([ink[0], { ...ink[1], color: 'blue' }])
+
   await r.button('Full access').click()
   await r.ask('Review my handwritten solution')
   const off = await r.audit()
   expect(off.at(-3).methods).not.toContain('list_notes')
   expect(off.at(-3).methods).not.toContain('read_note')
   expect(off.at(-1)).toMatchObject({ success: false, hasImage: false })
+})
+
+test('edits a mixed note on a rotated, trimmed PDF without moving the clipping or changing ink', async ({
+  reader: r,
+}) => {
+  await r.pdf()
+  const book = (await r.shelf()).books.find((b) => b.title === 'Harbor Almanac')!
+  const trim = async () => {
+    await r.button('Page zoom').click()
+    await r.page.getByRole('menuitemcheckbox', { name: 'Trim margins' }).click()
+  }
+  await trim()
+  await r.button('Page zoom').click()
+  await r.menu('Rotate page right').click()
+  await expect(r.sheet(1)).toHaveAttribute('data-rotation', '90')
+  // Same disk as pdf-margins.spec. Measure on the full rotated page, including margins.
+  const full = (await r.sheet(1).locator('canvas').boundingBox())!
+  expect(full.width).toBeGreaterThan((await r.sheet(1).boundingBox())!.width * 1.1)
+  await r.button('Select area').click()
+  await r.page.mouse.move(full.x + full.width * 0.26, full.y + full.height * 0.65)
+  await r.page.mouse.down()
+  await r.page.mouse.move(full.x + full.width * 0.35, full.y + full.height * 0.78, { steps: 5 })
+  await r.page.mouse.up()
+  await r.button('Add note').click()
+  await r.label('Note').fill('Lecture 3 — keep $a^2$.')
+  await r.button('Canvas').click()
+  await board(r).hover({ position: { x: 120, y: 115 } })
+  await drag(r, 120, 115, 270, 165)
+  await board(r).press('t')
+  await board(r).click({ position: { x: 120, y: 215 } })
+  await r.label('Canvas text').fill('Draft')
+  await r.button('Save').click()
+  await expect(board(r)).toHaveCount(0)
+  const [before] = await r.marks(book.id)
+  expect(before.boxes).toEqual([
+    {
+      page: 1,
+      x: expect.closeTo(0.65),
+      y: expect.closeTo(0.65),
+      w: expect.closeTo(0.13),
+      h: expect.closeTo(0.09),
+    },
+  ])
+  const items = await art(r, before)
+  expect(items).toMatchObject([{ type: 'pen' }, { type: 'text', text: 'Draft' }])
+  await r.button('Ask Codex').click()
+  await r.button('Full access').click()
+  await r.button('Book access').click()
+  await r.page.getByRole('switch', { name: 'Search the open book' }).click()
+  await r.page.keyboard.press('Escape')
+  await r.button('Remove current page').click()
+  await r.ask('Label the disk and add both solutions')
+  const audit = await r.audit()
+  expect(audit.at(-3).imageHash).toBe(
+    createHash('sha256').update(before.canvas!.preview).digest('hex'),
+  )
+  expect(audit.at(-2).imageHash).toBe(createHash('sha256').update(before.image!).digest('hex'))
+  expect(audit.at(-1)).toMatchObject({ success: true, hasImage: true })
+  await trim()
+  await r.restart()
+  await r.open(book.title)
+  const sheet = r.sheet(1)
+  expect(await sheet.locator('canvas').boundingBox()).toEqual(await sheet.boundingBox())
+  const marks = await r.marks(book.id)
+  const note = before.note + '\n\n1. $x=2$\n2. $y=3$'
+  expect(marks).toEqual([
+    {
+      ...before,
+      note,
+      textSources: [{ start: 0, end: note.length, sources: [{ page: 1 }] }],
+      canvas: expect.objectContaining({ origins: [{ sources: [{ page: 1 }] }] }),
+    },
+  ])
+  expect(await art(r, marks[0])).toMatchObject([items[0], { type: 'text', text: 'Disk' }])
+  await r.button('Note saved · p. 1').last().click()
+  await expect(r.page.locator('.note-reading .katex')).toHaveCount(3)
+  await r.button('Go to note source').click()
+  await expect(sheet.locator('.found-quote')).toBeVisible()
 })
 
 test('Codex can revise a reader drawing after it is attached and preserves the written note', async ({

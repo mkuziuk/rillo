@@ -91,6 +91,7 @@ function Attach({ props, onAdded }: { props: Props; onAdded: () => void }) {
           (p) =>
             port.pageFor(p) === c.page &&
             p.kind === c.kind &&
+            p.markId === c.markId &&
             c.text === p.text &&
             p.image === c.image,
         ),

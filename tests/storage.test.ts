@@ -228,17 +228,33 @@ describe('library storage', () => {
     expect(listed.canvas?.preview).toBe(mark.canvas?.preview)
     expect(listed.canvas?.items).toBeUndefined()
     db.putMark({ ...listed, color: 'purple' })
+    // A Codex save and an editor draft can share a canvas revision and differ in text.
+    const [active] = db.marks(bookId)
+    const saved = { ...active, note: 'Lecture 3' }
+    db.putMark(saved, 'version1', active)
+    expect(() => db.putMark(mark, 'version1', active)).toThrow('changed')
+    expect(() => db.removeMark(mark.id, active)).toThrow('changed')
+    expect(db.marks(bookId)).toEqual([saved])
+    const pasted = {
+      ...saved,
+      textSources: [{ start: 0, end: saved.note.length, sources: [{ page: 5 }] }],
+    }
+    db.putMark(pasted, 'version1', saved)
+    expect(() => db.putMark(saved, 'version1', saved)).toThrow('changed')
+    expect(db.mark(bookId, saved.id)).toEqual(pasted)
     expect(db.canvas(bookId, mark.id, 'version1')).toEqual(mark.canvas?.items)
     expect(() => db.canvas(bookId, mark.id, 'other')).toThrow()
     expect(() => db.putMark({ ...mark, canvas: undefined }, null)).toThrow('changed')
     expect(() => db.putMark({ ...mark, canvas: undefined })).toThrow('changed')
     expect(() => db.putMark(mark)).toThrow('changed')
-    db.putMark({ ...mark, canvas: { ...mark.canvas!, key: 'version2' } }, 'version1')
+    db.putMark({ ...saved, canvas: { ...mark.canvas!, key: 'version2' } }, 'version1')
     expect(() => db.putMark(mark, 'version1')).toThrow('changed')
     expect(() => db.putMark(listed)).toThrow('changed')
     expect(() => db.putMark({ ...mark, canvas: { ...mark.canvas!, items: [] } })).toThrow()
     expect(db.canvas(bookId, mark.id, 'version2')).toEqual(mark.canvas?.items)
+    expect(() => db.removeMark(mark.id, saved)).toThrow('changed')
     db.removeMark(mark.id)
+    expect(() => db.putMark(saved, null, saved)).toThrow('removed')
     expect(() => db.canvas(bookId, mark.id, 'version2')).toThrow()
     db.putMark(mark, null)
     db.putMark({ ...listed, canvas: undefined }, 'version1')
