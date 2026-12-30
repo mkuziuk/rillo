@@ -277,9 +277,24 @@ describe('library storage', () => {
   })
   it('persists book navigation separately and rejects ephemeral or invalid panel settings', async () => {
     const { id } = await add()
-    const navigation = { tab: 'bookmarks' as const, open: true }
+    const navigation = {
+      tab: 'bookmarks',
+      open: true,
+      width: 420,
+      active: 'chat',
+      layout: 'shared',
+      sharedWidth: 'full',
+    } as const
     db.update({ type: 'edit', ids: [id], changes: { navigation } })
-    for (const invalid of [null, { tab: 'search', open: false }, { tab: 'notes', open: 'no' }])
+    for (const invalid of [
+      null,
+      { tab: 'search', open: false },
+      { tab: 'notes', open: 'no' },
+      { ...navigation, active: 'search' },
+      { ...navigation, layout: 'bottom' },
+      ...[0, -1, 0.1, 'wide', Infinity, NaN].map((sharedWidth) => ({ ...navigation, sharedWidth })),
+      ...[0, -1, 0.1, '420', Infinity, NaN].map((width) => ({ ...navigation, width })),
+    ])
       expect(() =>
         db.update({ type: 'edit', ids: [id], changes: { navigation: invalid as never } }),
       ).toThrow('navigation')

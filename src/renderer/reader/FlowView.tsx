@@ -33,6 +33,7 @@ import './flow.css'
 
 type Props = ViewProps & {
   source: FlowSource
+  sidebarWidth: number
   enlarge: (clip: Clip, illustration: HTMLImageElement, view: Box) => void
 }
 type Frames = { host: HTMLDivElement; clip: HTMLDivElement; track: HTMLDivElement }
@@ -916,7 +917,9 @@ export function FlowView(props: Props) {
       layout.dispose()
     }
   }, [port, source, current])
-  useLayoutEffect(() => view.current?.layout(), [settings])
+  // Resolve page numbers before a newly docked sidebar paints its notes.
+  // ResizeObserver alone would show numbers from the old text width first.
+  useLayoutEffect(() => view.current?.layout(), [settings, props.sidebarWidth])
   useLayoutEffect(() => view.current?.setMarks(marks), [marks, source])
   return (
     <div ref={host} className="flow-host" data-book-content="" aria-label="Book text">

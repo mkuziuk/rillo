@@ -200,6 +200,13 @@ export function Appearance({
           </button>
         ))}
       </div>
+      <Row label="Match book" description="Tint the controls and side panels.">
+        <Toggle
+          label="Match book"
+          checked={r.matchBook}
+          onChange={(matchBook) => set({ matchBook })}
+        />
+      </Row>
       {fixed && (
         <Row label="Tint document pages">
           <Toggle

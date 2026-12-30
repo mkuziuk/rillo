@@ -8,10 +8,11 @@ import type {
   Mark,
   Position,
   ReaderSettings,
+  SidebarLayout,
   TextSpan,
 } from '../../shared/model'
 import type { Chapter } from '../books/types'
-import { clamp } from '../../shared/model'
+import { clamp, defaultPanelWidth } from '../../shared/model'
 import { zoomImage } from '../../shared/geometry'
 
 // The restored chat and its loading placeholder must occupy the same space.
@@ -19,8 +20,32 @@ import { zoomImage } from '../../shared/geometry'
 export const minimumChatWidth = 318
 export function chatPanelWidth(preferred: number | 'full', viewport = window.innerWidth) {
   if (preferred === 'full') return viewport
-  const width = Number.isFinite(preferred) ? Math.round(preferred) : 370
+  const width = Number.isFinite(preferred) ? Math.round(preferred) : defaultPanelWidth
   return Math.min(viewport, Math.max(minimumChatWidth, width))
+}
+
+export const minimumNavigationWidth = 280
+const minimumPageWidth = 480
+
+// Fit two equal default panels and a readable page. Use a stable breakpoint
+// so dragging a divider never changes the layout being adjusted.
+export function sharedSidebar(layout: SidebarLayout = 'automatic', viewport: number) {
+  if (layout !== 'automatic') return layout === 'shared'
+  return viewport < 2 * defaultPanelWidth + minimumPageWidth
+}
+
+export function navigationLayout(
+  preferred = defaultPanelWidth,
+  viewport: number,
+  chatWidth: number,
+) {
+  const available = viewport - chatWidth
+  const docked = viewport >= 960 && available >= minimumNavigationWidth + minimumPageWidth
+  // Keep the two dividers distinct when separate sidebars are explicitly
+  // requested in a compact window. Leave room to dismiss the overlay.
+  const max = available - (docked ? minimumPageWidth : Math.min(96, Math.floor(available / 8)))
+  const width = Number.isFinite(preferred) ? Math.round(preferred) : defaultPanelWidth
+  return { docked, max, width: clamp(width, minimumNavigationWidth, max) }
 }
 
 export const zoomLimits = { min: 50, max: 400 }

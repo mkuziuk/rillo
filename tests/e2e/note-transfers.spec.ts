@@ -1,7 +1,5 @@
 import type { Locator } from '@playwright/test'
-import { test, expect, type ReaderApp } from './app'
-
-const redo = process.platform === 'darwin' ? 'Meta+Shift+z' : 'Control+y'
+import { test, expect, redoShortcut, type ReaderApp } from './app'
 
 // Keep both clipboard and drag data inside this offscreen document.
 function transfer(note: Locator, action: 'copy' | 'cut' | 'drag') {
@@ -73,7 +71,7 @@ async function pasteAndRedo(field: Locator) {
   await field.page().keyboard.insertText('seventh day')
   await field.press('ControlOrMeta+z')
   await expect(field).toHaveValue('')
-  await field.press(redo)
+  await field.press(redoShortcut)
   await expect(field).toHaveValue('seventh day')
 }
 
@@ -225,7 +223,7 @@ for (const action of ['cut and paste', 'drag and drop']) {
     }
     await note.press('ControlOrMeta+z')
     await expect(note.locator('.cm-line').first()).toHaveText('Elsewhere.')
-    await note.press(redo)
+    await note.press(redoShortcut)
     await r.button('Save').click()
     await expect(r.button('Read note on page 1')).toBeVisible()
     const [mixed] = await r.marks(book.id)
@@ -251,7 +249,7 @@ for (const action of ['cut and paste', 'drag and drop']) {
     await expect(note.locator('.cm-line').nth(1)).toHaveText('Elsewhere.')
     await note.press('ControlOrMeta+z')
     await expect(note.locator('.cm-line').nth(1)).toHaveText(late.trim())
-    await note.press(redo)
+    await note.press(redoShortcut)
     await r.button('Save').click()
     await expect(note).toHaveCount(0)
     const [clean] = await r.marks(book.id)

@@ -4,9 +4,19 @@ Open the in-app guide with **⌘/**. On Windows and Linux, read **⌘** as **Ctr
 
 1. **Add books.** Drop files or folders onto the [shelf](library.png), choose **Add books** or use **Open With → Rillo**. Rillo keeps a local copy. **Stop** keeps completed imports. For ten complete classics, choose **Settings → Starter books → Add**.
 2. **Arrange the shelf.** [Drag covers onto folders](library.webp), **Favorites** or **New folder**. Drop on **All books** to remove a folder assignment. Hold **⌘** or **Shift** to select several. **Sort books → Manual order** restores your arrangement. Right-click a cover to edit details, save a copy or mark it finished.
-3. **Open a book.** Click a cover. Turn pages with the arrows or outer margins. Click the [chapter title or page count](reading-footer.png) to [preview a destination](#preview-a-page). In a [narrow pane](reading-footer-codex.png), Rillo shortens long titles to keep the page count visible. **Contents**, **Bookmarks** and **Notes** open over the page. Rillo remembers the panel and your place in each book.
+3. **Open a book.** Click a cover. Turn pages with the arrows or outer margins. Click the [chapter title or page count](reading-footer.png) to [preview a destination](#preview-a-page). In a [narrow pane](reading-footer-codex.png), Rillo shortens long titles to keep the page count visible. Press **⇧⌘T** for [Contents, Bookmarks and Notes](#arrange-the-sidebars).
 4. **Adjust the view.** **Settings → App scale** changes the whole interface from 80% to 150% on this computer. Open [**Aa**](settings.png) for page layout, paper, brightness and typography. Enable **Customize for this book** first to keep its settings separate. Turn off **Show chapter title** for page numbers alone.
 5. **Find a passage.** Press **⌘F** or **/**. Select words or right-click a paragraph to highlight, annotate or ask Codex. Click a highlight to edit it. Use the return arrow after following a link, search result or citation.
+
+## Arrange the sidebars
+
+With **Automatic**, Navigation and Codex open [on opposite sides of the page](reader-panels.png). Narrow the window and they [share a sidebar on the right](reader-sidebar.png). Switch between **Navigation** and **Codex** at the top without moving the page or losing your draft.
+
+To keep a layout for this book, open **Sidebar layout** at the top of Navigation and choose **One sidebar** or **Two sidebars**. Choose **Automatic** to follow the window again. If there’s too little room for two sidebars, Navigation opens over the page.
+
+[Drag either divider](reader-panels.webp) to resize. Double-click to reset. With a divider focused, use **←** and **→** to resize or **Home** and **End** to choose the smallest and largest widths. The right sidebar can fill the window. Rillo remembers the navigation and shared widths for each book. The separate Codex width applies across books.
+
+**Aa → Match book** is on by default. It tints the frame and both panels to match the paper. Turn it off to use **Settings → App appearance** for the panels and chat graphs, for example [a light chat with Night paper](chat-appearance.png). **Tint document pages** controls the PDF pages and thumbnails separately. [Textbook and license](credits.md#readme-demos)
 
 ## Preview a page
 
@@ -84,9 +94,7 @@ Press **⌘J** to open Codex. To start a new chat from the book or the question 
 
 Choose a model, reasoning effort and speed below your question. Faster tiers may use more of your allowance. If disconnected, run `codex login status` or `codex login`, then choose **Reconnect**. See [Codex CLI](https://developers.openai.com/codex/cli/).
 
-Drag the divider left to widen chat, up to the whole window. Double-click it to restore the usual width. With the divider focused, use **←** and **→** to resize, **End** to fill the window or **Home** to narrow it. **Settings → Reading companion → Chat font size** changes chat text across books.
-
-Chat and its graphs follow **Settings → App appearance**. Choose **System** to follow your computer’s theme, or pair [a light chat with Night paper](chat-appearance.png) by choosing **Light** in Settings and **Night** in **Aa**. [Textbook and license](credits.md#readme-demos)
+[Resize the sidebar](#arrange-the-sidebars) to give Codex more space. **Settings → Reading companion → Chat font size** changes chat text across books.
 
 - **Choose context.** Click the page chip to preview, pin it across turns or remove it with **×**. Select a passage and choose **Ask Codex**, use **+ → Add pages…** for ranges like `12–14`, or press **⇧⌘X** to [select a diagram](select-area.webp). Use an image-capable model for figures.
 - **Compare sources.** Paste screenshots, drop files or choose **+ → Connect folder…** for course material. Attach a sketch or note with **+ → Notes & bookmarks**.

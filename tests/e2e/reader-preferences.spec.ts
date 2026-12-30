@@ -1,11 +1,19 @@
 import { test, expect, type ReaderApp } from './app'
 
+async function separateSidebars(r: ReaderApp) {
+  await r.button('Table of contents').click()
+  await r.button('Sidebar layout').click()
+  await r.page.getByRole('menuitemradio', { name: 'Two sidebars' }).click()
+  await r.button('Close navigation').click()
+}
+
 test('overlays a zoomed PDF without resizing, repainting or turning its pages', async ({
   reader: r,
 }) => {
   const p = r.page
   await r.size(920, 660)
   await r.pdf()
+  await separateSidebars(r)
   await r.go(2)
   await r.button('Zoom in').click()
   await expect(r.button('Page zoom')).toHaveText('125%')
@@ -28,7 +36,10 @@ test('overlays a zoomed PDF without resizing, repainting or turning its pages', 
       const style = getComputedStyle(el)
       return {
         flush: nav.left === 0 && nav.top === bar.bottom && nav.bottom === innerHeight,
-        opaque: style.backgroundColor.startsWith('rgb(') && style.backdropFilter === 'none',
+        // CSS color-mix serializes as color(srgb …) in Chromium.
+        opaque:
+          /^(rgb\(|color\(srgb [^/]+\)$)/.test(style.backgroundColor) &&
+          style.backdropFilter === 'none',
         pageUnderneath: document.querySelector('.reader-stage')!.getBoundingClientRect().left === 0,
       }
     }),
@@ -61,13 +72,13 @@ test('overlays a zoomed PDF without resizing, repainting or turning its pages', 
   await expect(p.locator('.chat-top')).toBeVisible()
   await open.click()
   await expect(panel).toBeVisible()
-  expect(
-    await panel.evaluate(
-      (el) =>
-        el.getBoundingClientRect().right ===
-        document.querySelector('.chat-pane')!.getBoundingClientRect().left,
-    ),
-  ).toBe(true)
+  const left = p.getByRole('separator', { name: 'Resize navigation' })
+  const right = p.getByRole('separator', { name: 'Resize chat' })
+  await expect(left).toBeInViewport()
+  await expect(right).toBeInViewport()
+  expect((await left.boundingBox())!.x + 8).toBeLessThan((await right.boundingBox())!.x)
+  await left.press('Home')
+  await expect(panel).toHaveCSS('width', '280px')
   await p.keyboard.press('Escape')
   await expect(panel).toBeHidden()
   await expect(r.button('Page zoom')).toHaveText('125%')
@@ -77,8 +88,10 @@ test('overlays a zoomed PDF without resizing, repainting or turning its pages', 
 test('keeps the EPUB text, line breaks and pagination fixed under book navigation', async ({
   reader: r,
 }) => {
-  await r.size(840, 650)
   await r.open('Moby Dick')
+  await separateSidebars(r)
+  await r.size(840, 650)
+  await r.page.locator('.flow-host[data-ready=true]:not([data-paginating=true])').waitFor()
   const p = r.page
   const paragraph = p.locator('.flow-book p').filter({ hasText: 'Call me Ishmael.' }).first()
   await expect(paragraph).toBeInViewport()
@@ -158,14 +171,16 @@ test('remembers the last tab and open state per book without saving searches', a
   await expect(r.button('Notes')).toHaveAttribute('aria-pressed', 'true')
 })
 
-test('follows app appearance in Codex without changing the open book’s paper or ink', async ({
-  reader: r,
-}) => {
+test('follows app appearance in both panels when Match book is off', async ({ reader: r }) => {
   const p = r.page
   await r.open('The Great Gatsby')
   await r.button('Ask Codex').click()
   await expect(r.label('Question for Codex')).toBeFocused()
   const chat = p.locator('.chat-pane')
+  await r.button('Table of contents').click()
+  await r.button('Reading settings').click()
+  await p.getByRole('switch', { name: 'Match book' }).click()
+  await p.keyboard.press('Escape')
   for (const paper of ['Night', 'Dusk', 'Paper', 'Sepia']) {
     await r.button('Reading settings').click()
     const swatch = r.button(paper)
@@ -182,7 +197,9 @@ test('follows app appearance in Codex without changing the open book’s paper o
       await expect(chat).toHaveCSS('color', dark ? 'rgb(244, 243, 239)' : 'rgb(39, 38, 34)')
       await expect(chat).toHaveCSS('background-color', surface)
       await expect(p.locator('.composer')).toHaveCSS('background-color', surface)
-      await expect(p.locator('.reading-pane')).toHaveCSS('background-color', background)
+      await expect(p.locator('.book-panel')).toHaveCSS('background-color', surface)
+      await expect(p.locator('.reading-pane')).toHaveCSS('background-color', surface)
+      await expect(p.locator('.reader-stage')).toHaveCSS('background-color', background)
       await expect(p.locator('.flow-book')).toHaveCSS('color', ink)
     }
     await p.emulateMedia({ colorScheme: 'light' })
@@ -203,7 +220,7 @@ test('follows app appearance in Codex without changing the open book’s paper o
   }
 })
 
-test('keeps reader and canvas panels dark on Night paper while chat menus stay light', async ({
+test('matches reader, canvas and chat menus to Night paper while app settings stay light', async ({
   reader: r,
 }) => {
   const p = r.page
@@ -219,7 +236,7 @@ test('keeps reader and canvas panels dark on Night paper while chat menus stay l
   await expect(p.locator('.preferences')).toHaveCSS('color-scheme', 'light')
   await r.button('Close').click()
   await r.button('Chat history').click()
-  await expect(p.locator('.chat-history')).toHaveCSS('color-scheme', 'light')
+  await expect(p.locator('.chat-history')).toHaveCSS('color-scheme', 'dark')
   await p.keyboard.press('Escape')
   await r.button('Close chat').click()
   await r.button('Table of contents').click()
@@ -276,7 +293,7 @@ test('keeps global settings reachable with a wide chat and large type in a small
   await r.size(760, 540)
   await r.pdf()
   await r.button('Ask Codex').click()
-  const divider = r.page.getByRole('separator', { name: 'Resize chat' })
+  const divider = r.page.getByRole('separator', { name: 'Resize sidebar' })
   await divider.press('ArrowLeft')
   await expect(r.button('Settings')).toBeInViewport()
   await r.button('Settings').click()
@@ -291,7 +308,7 @@ test('keeps global settings reachable with a wide chat and large type in a small
     await r.page.locator('.chat-answer').evaluate((node) => node.scrollWidth - node.clientWidth),
   ).toBeLessThan(2)
   await expect(r.button('Settings')).toBeInViewport()
-  await expect(r.button('Close chat')).toBeInViewport()
+  await expect(r.button('Close sidebar')).toBeInViewport()
   await expect(r.button('Send question')).toBeInViewport()
   await r.button('Settings').click()
   await r.button('Reset chat font size').click()
@@ -314,7 +331,7 @@ test('keeps page numbers on one line beside long, nested chapter titles', async 
   await r.finder(await r.newDocument(text, 'chapter-labels.md'))
   await r.page.locator('.flow-host[data-ready=true]').first().waitFor()
   await r.button('Ask Codex').click()
-  await r.button('Table of contents').click()
+  await r.button('Navigation').click()
   const rows = r.page.locator('.chapter-row')
   await expect(rows).toHaveCount(3)
   await expect(rows.nth(1).locator('span')).toHaveText(/^\d{2,}$/)
@@ -403,16 +420,17 @@ test('expands chat past 700 pixels to the whole window and restores the page fro
   await expect(divider).toHaveAttribute('aria-valuenow', '1280')
   await expect(r.button('Close chat')).toBeInViewport()
   await r.size(900, 600)
-  await expect(divider).toHaveAttribute('aria-valuenow', '900')
+  const shared = r.page.getByRole('separator', { name: 'Resize sidebar' })
+  await expect(shared).toHaveAttribute('aria-valuenow', '900')
   await r.button('Go to cited page 2').click()
   await expect(r.page.locator('.chat-pane')).toBeHidden()
   await expect(r.sheet(2)).toBeVisible()
   await r.button('Ask Codex').click()
-  await expect(divider).toHaveAttribute('aria-valuenow', '900')
-  await divider.press('ArrowRight')
-  await expect(divider).toHaveAttribute('aria-valuenow', '880')
-  await divider.dblclick()
-  await expect(divider).toHaveAttribute('aria-valuenow', '370')
+  await expect(shared).toHaveAttribute('aria-valuenow', '900')
+  await shared.press('ArrowRight')
+  await expect(shared).toHaveAttribute('aria-valuenow', '880')
+  await shared.dblclick()
+  await expect(shared).toHaveAttribute('aria-valuenow', '370')
   await expect(r.sheet(2)).toBeVisible()
 })
 

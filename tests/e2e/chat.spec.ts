@@ -216,7 +216,7 @@ test('fits a compact window and keeps chat and reading controls reachable', asyn
     'Back to library',
     'Reading settings',
     'Select area',
-    'Close chat',
+    'Close sidebar',
     'New chat',
     'Next page',
     'Book access',
@@ -225,12 +225,16 @@ test('fits a compact window and keeps chat and reading controls reachable', asyn
   ]) {
     await expect(r.label(name)).toBeInViewport()
   }
-  const divider = r.page.getByRole('separator', { name: 'Resize chat' })
+  const divider = r.page.getByRole('separator', { name: 'Resize sidebar' })
   await divider.press('ArrowRight')
-  expect((await r.shelf()).settings.chatWidth).toBe(350)
+  const shelf = await r.shelf()
+  expect(
+    shelf.books.find((book) => book.title === 'The Great Gatsby')?.navigation?.sharedWidth,
+  ).toBe(350)
+  expect(shelf.settings.chatWidth).toBe(370)
   await r.ask('A small window')
   await expect(r.page.locator('.chat-answer')).toBeInViewport()
-  await r.button('Close chat').click()
+  await r.button('Close sidebar').click()
   await expect(r.button('Ask Codex')).toBeVisible()
   await r.button('Next page').click()
   await r.button('Ask Codex').click()

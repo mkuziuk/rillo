@@ -48,8 +48,10 @@ export function VisualFrame({
     updateAppearance()
     const theme = new MutationObserver(updateAppearance)
     theme.observe(document.documentElement, { attributeFilter: ['data-dark'] })
+    const reader = frame.current?.closest('.reader')
+    if (reader) theme.observe(reader, { attributeFilter: ['style'] })
     return () => theme.disconnect()
-  }, [url, updateAppearance])
+  }, [url, updateAppearance, frame])
 
   useLayoutEffect(() => {
     if (!url) return

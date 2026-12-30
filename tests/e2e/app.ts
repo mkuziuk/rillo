@@ -8,6 +8,8 @@ import { makePdf } from '../fixtures/books'
 import { testExecutable } from '../fixtures/runtime'
 import type {} from '../../src/shared/api'
 
+export const redoShortcut = process.platform === 'darwin' ? 'Meta+Shift+z' : 'Control+y'
+
 export class ReaderApp {
   app!: ElectronApplication
   page!: Page

@@ -140,8 +140,12 @@ async function copyClip(book: string, clip: Clip, mark?: Mark) {
       blob ? resolve(blob) : reject(new Error('Couldn’t copy this image.')),
     ),
   )
+  canvas.width = 0
+  // Software rendering can downscale a canvas and its PNG differently.
+  // Match the exact clipboard image through the same decoder used on paste.
+  const copied = await loadImage(data)
   await navigator.clipboard.write([new ClipboardItem({ 'image/png': data })])
-  rememberCopy(book, canvas, clip.imageSources ?? clipSources(clip))
+  rememberCopy(book, copied, clip.imageSources ?? clipSources(clip))
 }
 
 export function SelectionMenu({
@@ -178,11 +182,12 @@ export function SelectionMenu({
     const { offsetWidth: w, offsetHeight: h } = node
     const below = rect.top < h + 66 && innerHeight - rect.bottom > rect.top
     const top = clamp(below ? rect.bottom + 10 : rect.top - h - 10, 9, innerHeight - h - 9)
-    const paneWidth = node.closest('.reading-pane')?.clientWidth ?? innerWidth
+    const pane = node.closest('.reading-pane')?.getBoundingClientRect()
+    const minLeft = Math.min(pane?.left ?? 0, innerWidth - w - 20) + 10
     const left = clamp(
       rect.left + rect.width / 2 - w / 2,
-      10,
-      Math.min(innerWidth, Math.max(w + 20, paneWidth)) - w - 10,
+      minLeft,
+      Math.max(minLeft, (pane?.right ?? innerWidth) - w - 10),
     )
     setPlacement({ top, left, below })
   }, [rect, mark, !!tablet, addToCanvas?.label, !!recolorShared])
