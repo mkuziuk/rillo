@@ -19,9 +19,11 @@ Open **Settings → Software Update** or click the arrow beside Settings. Rillo 
 
 Use an Apple silicon Mac with macOS 13.5 or later. If needed, run `xcode-select --install` in Terminal and finish installing Apple’s Command Line Tools.
 
+Use the version number from the [latest published release](https://github.com/mkuziuk/rillo/releases/latest) in both commands. This example builds 1.14.1.
+
 ```sh
-git clone --depth 1 --branch v1.14.0 https://github.com/mkuziuk/rillo.git Rillo-1.14.0
-./Rillo-1.14.0/scripts/install-mac.sh
+git clone --depth 1 --branch v1.14.1 https://github.com/mkuziuk/rillo.git Rillo-1.14.1
+./Rillo-1.14.1/scripts/install-mac.sh
 ```
 
 Open Rillo in **Applications** or `~/Applications`. The [installer](../scripts/install-mac.sh) verifies a temporary Node.js download and removes its build files. You can delete the clone. Developers can also [build from source](distribution.md#build-from-source).
@@ -79,10 +81,10 @@ In your download folder, substitute the filename and compare the result with [SH
 | Windows PowerShell | `Get-FileHash .\Rillo-Windows-x64-Setup.exe -Algorithm SHA256` |
 | Linux | `sha256sum Rillo-Linux-x64.deb` |
 
-[GitHub CLI](https://cli.github.com/) can verify the build’s origin too.
+[GitHub CLI](https://cli.github.com/) can verify the build’s origin too. Match the tag to the version you downloaded.
 
 ```sh
-gh attestation verify Rillo-macOS-arm64.dmg --repo mkuziuk/rillo --signer-workflow mkuziuk/rillo/.github/workflows/release.yml --source-ref refs/tags/v1.14.0
+gh attestation verify Rillo-macOS-arm64.dmg --repo mkuziuk/rillo --signer-workflow mkuziuk/rillo/.github/workflows/release.yml --source-ref refs/tags/v1.14.1
 ```
 
 ## Keep your books and notes
