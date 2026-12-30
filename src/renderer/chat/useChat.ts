@@ -539,7 +539,7 @@ export function useChat(
     input: string,
     attachments: Clip[],
     usePage: boolean,
-    onSent: () => void,
+    onSent: (id: string, references: Clip[]) => void,
     retry?: Message,
   ) {
     const question = input.trim()
@@ -628,16 +628,22 @@ export function useChat(
           throw new Error(
             'The original question or selection is outside the current page limit. Open its page or describe the edit again.',
           )
-        // A pin can be just the second of several references. Restore the
-        // original book selections in order, never an unpinned external file.
-        const original = request.clips?.filter(isBookClip)
-        if (original?.length && attachments.every((clip) => clip.pinned || !isBookClip(clip))) {
-          references = [...original, ...attachments.filter((clip) => !isBookClip(clip))]
+        // A retry already has its saved references. Otherwise restore book
+        // selections in order, retaining files only while still attached.
+        if (!retry) {
+          references = (request.clips ?? []).flatMap((clip, index) => {
+            const kept = attachments.find(
+              (c) => c.sentWith?.id === request.id && c.sentWith.index === index,
+            )
+            if (kept) return [kept]
+            return isBookClip(clip) ? [clip] : []
+          })
+          references.push(...attachments.filter((clip) => clip.sentWith?.id !== request.id))
           if (references.length > maxClips)
             throw new Error('Too many references. Remove a pin or describe the edit again.')
         }
       }
-      const clips = references.map(({ pinned, ...clip }) => previous.resolveClip(clip))
+      const clips = references.map(({ pinned, sentWith, ...clip }) => previous.resolveClip(clip))
       if (choice && clips.some((clip) => !withinLimit(clip, pages, limit)))
         throw new Error(
           'The original selection is outside the current page limit. Open its page or describe the edit again.',
@@ -736,7 +742,7 @@ export function useChat(
       setChat(next)
       setChats((old) => [next, ...old.filter((c) => c.id !== next.id)])
       if (!retry) setMessages((old) => [...old, saved])
-      onSent()
+      onSent(saved.id, references)
       setWorking({ answer: '', status: 'Thinking…' })
       turn.sent = true
       await window.rillo.ask(request)

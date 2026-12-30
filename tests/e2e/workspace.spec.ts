@@ -295,6 +295,9 @@ test('a pinned page cannot replace the original selection when choosing a note',
   await expect(r.page.locator('.composer .ref-button')).toHaveCount(3)
   await r.ask('Move my note to this selection')
   await expect(r.page.locator('.composer .ref-button')).toHaveCount(1)
+  await page.click()
+  await r.button('Unpin after next question').click()
+  await expect(page.locator('.pin-symbol')).toHaveCount(0)
   await r.ask('@note1')
   const questions = (await r.audit()).filter((e) => e.type === 'question')
   expect(questions.at(-1).references).toMatchObject([

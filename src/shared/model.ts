@@ -189,6 +189,8 @@ export interface Clip extends Location {
   markId?: string
   document?: { kind: 'pdf' | 'text'; pages: number; hash?: string; bytes?: Uint8Array }
   pinned?: boolean
+  /** Composer only. Unpinning a sent reference keeps its place for a clarification. */
+  sentWith?: { id: string; index: number }
   endOffset?: number
   query?: string
   match?: TextSpan
