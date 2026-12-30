@@ -81,7 +81,10 @@ test('keeps an independent interactive copy with the drawing after the chat is d
   const revealed = await measured()
   expect(revealed).toBeGreaterThan(before + 95)
   await expect.poll(height).toBe(revealed)
-  await slider.press('Escape')
+  // Escape removes the frame, so finish the keypress through the page.
+  await slider.focus()
+  await expect(slider).toBeFocused()
+  await r.page.keyboard.press('Escape')
   await expect(board).toBeFocused()
   await expect(r.page.locator('.canvas-live')).toHaveCount(0)
   await board.press('Shift+ArrowRight')
