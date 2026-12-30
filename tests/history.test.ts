@@ -1,13 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { BookLookup, Citation, Clip, Message } from '../src/shared/model'
-import { maxPromptContents, maxToolText } from '../src/shared/model'
-import {
-  accessiblePage,
-  consultBook,
-  contentsFor,
-  sourceLimits,
-  withinLimit,
-} from '../src/renderer/chat/context'
+import { maxPromptContents, maxToolText, sourceLimits } from '../src/shared/bookContext'
+import { accessiblePage, consultBook, contentsFor, withinLimit } from '../src/renderer/chat/context'
 import { priorTurns } from '../src/renderer/chat/history'
 import { findInText } from '../src/renderer/reader/text'
 import type { BookPages, ReadingState } from '../src/renderer/reader/viewer'

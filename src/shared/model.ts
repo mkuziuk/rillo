@@ -398,8 +398,6 @@ export interface Ask {
     Pick<Mark, 'id' | 'page' | 'quote' | 'note'> & { canvas?: string; canvasKey?: string }
   >
 }
-export const maxPromptContents = 5500
-export const maxToolText = 26000
 export type BookTool =
   | { name: 'read_pages'; first: number; last?: number }
   | { name: 'search_book'; query: string }

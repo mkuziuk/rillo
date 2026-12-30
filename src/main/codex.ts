@@ -2,6 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { mkdirSync } from 'node:fs'
 import { noteRequest, pageArea, type WritingSession } from './writing'
+import { maxPromptContents, maxToolText } from '../shared/bookContext'
 import { inks, strokeTypes } from '../shared/canvas'
 import { codexCommand } from './platform'
 import { TurnVisuals, visualInstructions, type PreviewVisual } from './visuals'
@@ -20,13 +21,7 @@ import type {
   ToolRequest,
   ToolResult,
 } from '../shared/model'
-import {
-  errorMessage,
-  isBookClip,
-  isSelectedText,
-  maxPromptContents,
-  maxToolText,
-} from '../shared/model'
+import { errorMessage, isBookClip, isSelectedText } from '../shared/model'
 
 const disabled = [
   'apps',

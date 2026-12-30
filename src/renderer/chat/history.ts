@@ -1,6 +1,7 @@
 import type { Ask, Citation, Clip, Message } from '../../shared/model'
 import type { BookPages } from '../reader/viewer'
-import { accessiblePage, clipSources, sourceLimits, withinLimit } from './context'
+import { clipSources, sourceLimits } from '../../shared/bookContext'
+import { accessiblePage, withinLimit } from './context'
 
 type HistoryAccess = { currentEdit?: string; allowUnavailable?: boolean }
 

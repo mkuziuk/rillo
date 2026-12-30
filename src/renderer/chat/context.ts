@@ -8,7 +8,14 @@ import type {
   Model,
   ToolResult,
 } from '../../shared/model'
-import { clean, isBookClip, maxPromptContents, maxToolText } from '../../shared/model'
+import { clean, isBookClip } from '../../shared/model'
+import {
+  clipSources,
+  maxPromptContents,
+  maxToolText,
+  sourceEnd,
+  sourceLimits,
+} from '../../shared/bookContext'
 import { labelMap, labelRange } from '../../shared/pageLabels'
 import type { ReadingState, BookPages } from '../reader/viewer'
 
@@ -81,47 +88,25 @@ export function contentsFor(reading: ReadingState, last: number, port: BookPages
   }
 }
 
-function sourceEnd(loc: Citation) {
-  return Math.max((loc.offset ?? -1) + 1, loc.endOffset ?? 0, loc.span?.end ?? 0)
+// A pinned page can become several pages after a change of type size. A
+// PDF selection can also span two pages. Check its far end as well as its start.
+export function withinLimit(clip: Clip, port: BookPages, last: number) {
+  return clipSources(clip).every((loc) => accessiblePage(loc, port, last) !== undefined)
 }
 
-// The accessible part of the book is a prefix. A follow-up can depend on
-// many previous turns, but it needs only the furthest fixed page and the
-// furthest reflowable character. Never copy text, queries or images here.
-export function sourceLimits(locations: Citation[]) {
-  let page = 0
-  let flow: Citation | undefined
-  for (const loc of locations) {
-    for (const box of loc.boxes ?? []) page = Math.max(page, box.page ?? loc.page)
-    if (loc.offset === undefined) page = Math.max(page, loc.page)
-    const endOffset = sourceEnd(loc)
-    if (endOffset > (flow?.endOffset ?? 0)) flow = { page: loc.page, offset: loc.offset, endOffset }
-  }
-  const limits: Citation[] = page ? [{ page }] : []
-  if (flow) limits.push(flow)
-  return limits
-}
-
-export function clipSources(clip: Clip): Citation[] {
-  return isBookClip(clip) ? [clip, ...(clip.sources ?? [])] : (clip.sources ?? [])
-}
-
-// Navigation can clamp a deleted fixed page to the last page. For access
-// checks keep the original number, and remap only text with a stable offset.
 export function accessiblePage(clip: Clip | Mark | Citation, port: BookPages, last: number) {
-  const valid = (n: number) => Number.isSafeInteger(n) && n >= 1 && n <= last
-  if (clip.boxes?.some((box) => !valid(box.page ?? clip.page))) return
+  const page = port.pageFor(clip)
+  if (!Number.isSafeInteger(page) || page < 1 || page > last) return
+  // Navigation can clamp a deleted fixed page to the last page. Remap
+  // only text with a stable offset when deciding what can be shared.
+  if (clip.offset === undefined && page !== clip.page) return
+  if (clip.boxes?.some((box) => (box.page ?? clip.page) > last)) return
   const end = sourceEnd(clip)
   if (end) {
     const boundary = port.locationFor(last + 1).offset
     if (boundary !== undefined && end > boundary) return
   }
-  const page = clip.offset === undefined ? clip.page : port.pageFor(clip)
-  if (valid(page)) return page
-}
-
-export function withinLimit(clip: Clip, port: BookPages, last: number) {
-  return clipSources(clip).every((loc) => accessiblePage(loc, port, last) !== undefined)
+  return page
 }
 
 // Bind only bracketed page references. The page prefix distinguishes a

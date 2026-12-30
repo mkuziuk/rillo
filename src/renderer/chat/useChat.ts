@@ -15,6 +15,7 @@ import type {
   ReferenceSource,
 } from '../../shared/model'
 import { clean, errorMessage, isBookClip, isSelectedText } from '../../shared/model'
+import { clipSources, sourceLimits } from '../../shared/bookContext'
 import { useApp } from '../state'
 import { useDraft } from './useDraft'
 import { useCurrent } from '../components/UI'
@@ -32,8 +33,6 @@ import {
   consultBook,
   contentsFor,
   resolveOptions,
-  clipSources,
-  sourceLimits,
   withinLimit,
 } from './context'
 import { priorTurns } from './history'
