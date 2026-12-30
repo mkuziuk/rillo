@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { test, expect, type ReaderApp } from './app'
+import { test, expect, redoShortcut, type ReaderApp } from './app'
 import type { Mark } from '../../src/shared/model'
 
 const board = (r: ReaderApp) => r.page.locator('.drawing-board')
@@ -1540,7 +1540,7 @@ test('keeps sources of copied book text and images through editor Undo, Redo and
   await expect(note).toContainText('seventh day')
   await note.press('ControlOrMeta+z')
   await expect(note).not.toContainText('seventh day')
-  await note.press('ControlOrMeta+Shift+z')
+  await note.press(redoShortcut)
   await expect(note).toContainText('seventh day')
   await note.press('End')
   await note.press('Shift+Home')
