@@ -43,6 +43,9 @@ export function priorTurns(
       const clips = message.clips?.map(attachReply) ?? []
       const sources: Citation[] = message.readAt ? [message.readAt] : []
       question = [...sources, ...clips.flatMap(clipSources)]
+      // The next prompt could include this question even if its answer
+      // was interrupted or never arrived.
+      if (!message.interrupted) legacy = sourceLimits([...legacy, ...question])
       if (
         !recent ||
         (!allowUnavailable && message.readAt && !accessiblePage(message.readAt, port, last))

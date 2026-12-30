@@ -155,6 +155,18 @@ describe('reusing book context across turns', () => {
     expect(priorTurns(turns, fixed, 2, { allowUnavailable: true }).history).toHaveLength(4)
   })
 
+  it('carries old questions into later replies even after a missing or interrupted answer', () => {
+    for (const previous of [[], [{ ...answer, id: 'stopped', interrupted: true }]]) {
+      const turns = [{ ...question, clips: [page] }, ...previous, question, answer]
+      const limited = priorTurns(turns, fixed, 2)
+      expect(limited.history.map((m) => m.role)).toEqual(['user', 'user'])
+      expect(withinLimit(limited.attachReply(quote), fixed, 2)).toBe(false)
+      expect(priorTurns(turns, fixed, 2, { allowUnavailable: true }).history.at(-1)?.text).toBe(
+        answer.text,
+      )
+    }
+  })
+
   it('keeps older lookups with missing endpoints and orphaned quotes out of a partial book', () => {
     const old: BookLookup[] = [
       { kind: 'contents', locations: [] },
@@ -273,8 +285,12 @@ describe('sources gathered by the reader', () => {
     expect(ctx.records[0].locations).toMatchObject([
       { page: 1, offset: 0, span: { start: 0, end: 3 }, endOffset: text.length },
     ])
-    expect(priorTurns([{ ...answer, lookups: ctx.records }], flow, 1).history).toEqual([])
-    expect(priorTurns([{ ...answer, lookups: ctx.records }], flow, 2).history).toHaveLength(1)
+    const reply = { ...answer, sources: [], lookups: ctx.records }
+    expect(priorTurns([reply], flow, 1).history).toEqual([])
+    expect(priorTurns([reply], flow, 2).history).toHaveLength(1)
+    const first = access({ ...flow, search: async () => hits.slice(0, 1) })
+    await consultBook({ name: 'search_book', query: 'key' }, first)
+    expect(priorTurns([{ ...reply, lookups: first.records }], flow, 1).history).toHaveLength(1)
   })
 
   it('records the original page end for text, rendered pages and cropped previews', async () => {
@@ -294,7 +310,8 @@ describe('sources gathered by the reader', () => {
     await consultBook({ name: 'view_page', page: 1, area }, ctx)
     for (const lookup of ctx.records) {
       expect(lookup.locations).toMatchObject([{ page: 1, offset: 0, endOffset: 125 }])
-      expect(priorTurns([{ ...answer, lookups: [lookup] }], flow, 1).history).toEqual([])
+      const reply = { ...answer, sources: [], lookups: [lookup] }
+      expect(priorTurns([reply], flow, 1).history).toEqual([])
     }
     expect(ctx.records).toHaveLength(3)
   })

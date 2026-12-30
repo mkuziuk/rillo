@@ -35,6 +35,7 @@ execFileSync(
     'full-access.spec.ts',
     'workspace.spec.ts',
     'new-chat.spec.ts',
+    'history.spec.ts',
     'quotes.spec.ts',
     'visuals.spec.ts',
     'reader-preferences.spec.ts',
