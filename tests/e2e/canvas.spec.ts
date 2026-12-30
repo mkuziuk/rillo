@@ -1567,6 +1567,7 @@ test('keeps sources of copied book text and images through editor Undo, Redo and
   await r.go(5)
   await selectLastPage(r)
   await r.button('Copy image').click()
+  await expect(r.page.locator('body')).toHaveAttribute('data-image', /^blob:/)
   await r.go(1)
   await r.button('Table of contents').click()
   await r.button('Read note on page 1').click()
@@ -1591,6 +1592,13 @@ test('keeps sources of copied book text and images through editor Undo, Redo and
   await r.button('Full access').click()
   await r.ask('Review my handwritten solution')
   expect(JSON.parse((await r.audit()).at(-1).text).notes).toEqual([])
+  await r.go(5)
+  await r.ask('Review my handwritten solution')
+  expect((await r.audit()).at(-1)).toMatchObject({
+    success: true,
+    hasImage: true,
+    text: expect.stringContaining('Keep this.'),
+  })
 })
 
 test('checks the end of a captured page when the note stays on page one after reflow', async ({

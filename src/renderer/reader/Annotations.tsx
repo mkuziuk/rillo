@@ -140,8 +140,12 @@ async function copyClip(book: string, clip: Clip, mark?: Mark) {
       blob ? resolve(blob) : reject(new Error('Couldn’t copy this image.')),
     ),
   )
+  canvas.width = 0
+  // Software rendering can downscale a canvas and its PNG differently.
+  // Match the exact clipboard image through the same decoder used on paste.
+  const copied = await loadImage(data)
   await navigator.clipboard.write([new ClipboardItem({ 'image/png': data })])
-  rememberCopy(book, canvas, clip.imageSources ?? clipSources(clip))
+  rememberCopy(book, copied, clip.imageSources ?? clipSources(clip))
 }
 
 export function SelectionMenu({
