@@ -37,6 +37,11 @@
 .note-preview .note-excerpt > img {
   max-height: 92px;
 }
+/* Reserve the saved image's space without flashing a different paper.
+   On slow machines reveal the original while the figure finishes drawing. */
+:is(.note-excerpt, .read-canvas) > img[aria-busy='true'] {
+  animation: fade-in 0.1s 0.4s backwards;
+}
 :is(.saved-note, .note-preview) > svg {
   flex: none;
   color: var(--muted);

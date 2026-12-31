@@ -12,6 +12,7 @@ const releases = {
   '1.13.1': '9d601b230b7620a06b7feff2596a26263a8f7af6',
   '1.14.0': '79f416106f157d646ca0d1b83467523c1b45ea43',
   '1.15.0': '0f6fa1f955553b50db473b9c2d7135034a6f534f',
+  '1.15.1': 'b85fc8a80fefae8e22ab7a15bcb1f5aac9b07280',
 }
 
 export function upgradeBaseline(target, mode) {

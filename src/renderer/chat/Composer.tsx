@@ -23,6 +23,7 @@ import {
 import type { Clip, Mark } from '../../shared/model'
 import { isBookClip } from '../../shared/model'
 import { markClip } from '../reader/marks'
+import { CanvasPreview } from '../canvas/CanvasPreview'
 import { PageNumbering } from '../reader/PageNumbering'
 import { formatLabelRange } from '../../shared/pageLabels'
 import { Busy, IconButton, Pop, Row, Toggle, cx } from '../components/UI'
@@ -305,8 +306,10 @@ function Attach({ props, onAdded }: { props: Props; onAdded: () => void }) {
               {!marks.length && <p>Save a note, highlight, or bookmark to use it here.</p>}
               {marks.map((mark) => (
                 <button key={mark.id} onClick={() => addMark(mark)} disabled={busy}>
-                  {mark.canvas || mark.image ? (
-                    <img src={mark.canvas?.preview ?? mark.image} alt="" />
+                  {mark.canvas ? (
+                    <CanvasPreview mark={mark} alt="" />
+                  ) : mark.image ? (
+                    <img src={mark.image} alt="" />
                   ) : mark.type === 'bookmark' ? (
                     <BookMarked size={16} />
                   ) : (

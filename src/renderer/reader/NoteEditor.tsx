@@ -26,6 +26,7 @@ import { anchorSources, markSources, sameSources, sameTextSources } from '../../
 import { sourceLimits } from '../../shared/bookContext'
 import type { CanvasItem, CanvasNote } from '../../shared/canvas'
 import type { CanvasHandle } from '../canvas/CanvasEditor'
+import { CanvasPreview } from '../canvas/CanvasPreview'
 import type { VisualInsert } from '../canvas/document'
 import { editingSources } from '../canvas/sourceEdits'
 import { useApp } from '../state'
@@ -99,7 +100,7 @@ export function NotePreview({
     >
       <span className="note-excerpt">
         {mark.note && <MarkdownView preview text={mark.note} />}
-        {mark.canvas && <img alt={mark.canvas.label} src={mark.canvas.preview} loading="lazy" />}
+        {mark.canvas && <CanvasPreview mark={mark} />}
       </span>
       <BookOpen size={15} aria-hidden />
     </button>
@@ -618,11 +619,7 @@ export function NoteEditor({
             aria-label="Edit canvas"
             onClick={() => switchMode('canvas')}
           >
-            {draft ? (
-              <DraftPreview load={renderDraft} />
-            ) : (
-              <img src={initial.canvas!.preview} alt={initial.canvas!.label} />
-            )}
+            {draft ? <DraftPreview load={renderDraft} /> : <CanvasPreview mark={initial} />}
           </button>
         )}
       </div>

@@ -30,6 +30,7 @@ export function CanvasList({
   search,
   selection,
   renderLabel,
+  renderPreview,
   choose,
   load,
 }: {
@@ -37,6 +38,7 @@ export function CanvasList({
   search?: ReactNode
   selection?: { key: string; caption: string }
   renderLabel?: (label: string) => ReactNode
+  renderPreview?: (key: string) => ReactNode
   choose: (key: string) => void
   load: (offset: number) => void
 }) {
@@ -95,7 +97,8 @@ export function CanvasList({
               onClick={() => choose(key)}
             >
               <span className="canvas-thumb">
-                {preview ? <img alt="" src={preview} loading="lazy" /> : <Icon size={17} />}
+                {renderPreview?.(key) ??
+                  (preview ? <img alt="" src={preview} loading="lazy" /> : <Icon size={17} />)}
               </span>
               <span className="canvas-caption">
                 <strong>

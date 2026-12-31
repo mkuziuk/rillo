@@ -1,10 +1,9 @@
-**Rillo 1.15.1** remembers how you left a graph on your canvas. Choose **Interact**, move a slider or drag a point, then choose **Done** or press **Esc**. **Save** keeps those settings with the note, even if you delete the chat. [Watch the pendulum graph reopen at 82°](https://github.com/mkuziuk/rillo/blob/main/docs/canvas-sepia.webp).
+**Rillo 1.15.2** fixes dark previews of older Codex figures on light paper. Open a highlight or a saved note and its figure follows the book’s paper, even if you saved it before 1.15.1 or deleted the original chat. You don’t need to save the note again.
 
-- **Add a graph to a passage.** Choose **Add to canvas** under a Codex reply and [pick a note, highlight or clipping](https://github.com/mkuziuk/rillo/blob/main/docs/canvas-highlight.webp). Selected text comes first. You can search long lists by text or page number. With **Full access**, Codex can also add a figure to a highlight or clipping you attach.
-- **Match the page.** The canvas, interactive figures and new previews follow the book’s paper color, even in a dark app. Reader buttons no longer blink when you switch [**Aa → Match book**](https://github.com/mkuziuk/rillo/blob/main/docs/match-book.webp).
-- **Write longer notes.** A canvas now holds up to **1,500 items**, including strokes, text boxes, images and plots. Long strokes can still reach the 150,000-point limit first. If you use Library Sync, update all your computers before going past 1,000 items.
+- Changing paper keeps saved controls, crops and handwriting in place. Photos and screenshots retain their original colors.
+- Reading a note leaves your library unchanged. If a figure can’t be redrawn, Rillo shows its saved image.
 
-Rillo skips free text, passwords and file inputs when saving figure settings. Animations and randomized examples may restart. [More about interactive figures](https://github.com/mkuziuk/rillo/blob/main/docs/guide.md#add-a-chat-visual-to-a-canvas)
+[Using interactive figures in notes](https://github.com/mkuziuk/rillo/blob/main/docs/guide.md#add-a-chat-visual-to-a-canvas) · [What changed in 1.15.1](https://github.com/mkuziuk/rillo/releases/tag/v1.15.1)
 
 **Upgrading from 1.11.4 or earlier on a Mac with Library Sync?** Save your recovery key from **Settings → Manage Sync → Show Recovery Key** first. After updating, reconnect to the same folder or account with that key or approval from a trusted computer. Choose your preferred schedule again.
 

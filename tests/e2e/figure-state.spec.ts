@@ -193,6 +193,54 @@ test('direct Save and Read remember control choices without copying private text
   })
 })
 
+test('changing the paper replays the saved slider in the preview and the editor', async ({
+  reader: r,
+}) => {
+  const { book, frame } = await addFigure(
+    r,
+    `<input type="range" min="0" max="4" value="1">
+    <div style="width:40%;height:100px;margin:auto;background:red"></div>
+    <script>
+      const input=document.querySelector('input')
+      input.oninput=()=>document.querySelector('div').style.background=input.value==='2'?'blue':'red'
+    </script>`,
+  )
+  await frame.getByRole('slider').press('ArrowRight')
+  const { item } = await saveFigure(r, book.id)
+  await r.button('Close chat').click()
+  await r.button('Table of contents').click()
+  await r.button('Notes').click()
+  const thumbnail = r.button('Read note on page 1')
+  const [before] = await r.marks(book.id)
+  await expect(thumbnail.locator('img')).toHaveAttribute('src', before.canvas!.preview)
+  await r.button('Reading settings').click()
+  await r.button('Night').click()
+  await r.page.keyboard.press('Escape')
+  await expect
+    .poll(() =>
+      thumbnail.locator('img').evaluate(async (el) => {
+        const image = el as HTMLImageElement
+        await image.decode()
+        const ctx = document.createElement('canvas').getContext('2d')!
+        ctx.drawImage(image, 0, 0, 100, 100)
+        const [r, , b] = ctx.getImageData(50, 50, 1, 1).data
+        return ctx.getImageData(20, 50, 1, 1).data[0] < 30 && r < 10 && b > 240
+      }),
+    )
+    .toBe(true)
+  await thumbnail.click()
+  await r.button('Edit canvas').click()
+  await r.button('Interact').click()
+  await expect(frame.getByRole('slider')).toHaveValue('2')
+  await r.button('Done').click()
+  await r.button('Cancel').click()
+  await expect(r.page.locator('.note-editor')).toHaveCount(0)
+  expect(await r.marks(book.id)).toEqual([before])
+  expect(
+    await r.page.evaluate((m) => window.rillo.getCanvas(m.bookId, m.id, m.canvas!.key), before),
+  ).toEqual([item])
+})
+
 test('a failed still never overwrites the last drawing or closes the note on Save', async ({
   reader: r,
 }) => {
