@@ -39,6 +39,7 @@ execFileSync(
     'quotes.spec.ts',
     'visuals.spec.ts',
     'canvas-visuals.spec.ts',
+    'figure-state.spec.ts',
     'reader-panels.spec.ts',
     'reader-preferences.spec.ts',
     'reading-footer.spec.ts',

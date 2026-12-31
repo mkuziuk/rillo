@@ -52,7 +52,7 @@ The same percentages apply in [Edit](note-window.png), [Read](note-read.png) and
 
 ## Canvas notes
 
-Choose **Notes → Add canvas note** or **⌘N → Canvas**. A sketch and Markdown can share a note.
+Choose **Notes → Add canvas note** or **⌘N → Canvas**. A sketch and Markdown can share a note. Each canvas holds up to 1,500 items and 150,000 drawing points. If you use Library Sync, update all your computers to 1.15.1 or later before exceeding 1,000 items.
 
 The canvas follows the book’s paper color, even when the app is dark. [Watch a graph on Sepia paper](canvas-sepia.webp) or [see the interactive view](canvas-sepia.png). **Interact** uses the current paper. Saved images keep their original colors.
 
