@@ -16,7 +16,7 @@ To keep a layout for this book, open **Sidebar layout** at the top of Navigation
 
 [Drag either divider](reader-panels.webp) to resize. Double-click to reset. With a divider focused, use **←** and **→** to resize or **Home** and **End** to choose the smallest and largest widths. The right sidebar can fill the window. Rillo remembers the navigation and shared widths for each book. The separate Codex width applies across books.
 
-**Aa → Match book** is on by default. It tints the frame and both panels to match the paper. Turn it off to use **Settings → App appearance** for the panels and chat graphs, for example [a light chat with Night paper](chat-appearance.png). **Tint document pages** controls the PDF pages and thumbnails separately. [Textbook and license](credits.md#readme-demos)
+[**Aa → Match book**](match-book.webp) is on by default. It tints the frame and both panels to match the paper. Turn it off to use **Settings → App appearance** for the panels and chat graphs, for example [a light chat with Night paper](chat-appearance.png). **Tint document pages** controls the PDF pages and thumbnails separately. [Textbook and license](credits.md#readme-demos)
 
 ## Preview a page
 
