@@ -453,6 +453,7 @@ export function NoteEditor({
         <Segment<NoteMode>
           label="Note mode"
           value={mode}
+          disabled={busy}
           options={[
             { label: 'Read', value: 'read', icon: <BookOpen size={14} /> },
             { label: 'Edit', value: 'edit', icon: <Pencil size={13} /> },

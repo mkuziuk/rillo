@@ -392,6 +392,34 @@ test('keeps an independent interactive copy with the drawing after the chat is d
   await expect(reopened.locator('output')).toHaveText('49')
 })
 
+test('enables note mode changes when the new figure is ready', async ({ reader: r }) => {
+  const book = await openChat(r)
+  await r.ask('Make the square interactive')
+  // Hold the still at the last step of insertion, even on a fast renderer.
+  const release = await r.page.evaluateHandle(() => {
+    const decode = HTMLImageElement.prototype.decode
+    const gate = Promise.withResolvers<void>()
+    HTMLImageElement.prototype.decode = async function () {
+      HTMLImageElement.prototype.decode = decode
+      await decode.call(this)
+      await gate.promise
+    }
+    return gate.resolve
+  })
+  await r.button('Add to canvas').click()
+  await expect(r.button('Edit')).toBeDisabled()
+  await expect(r.button('Read')).toBeDisabled()
+  await release.evaluate((resume) => resume())
+  await expect(r.button('Read')).toBeEnabled()
+  await r.button('Edit').click()
+  await r.label('Note').fill('Compare areas')
+  await r.button('Save').click()
+  await expect(r.page.locator('.note-editor')).toHaveCount(0)
+  expect(await r.marks(book.id)).toMatchObject([
+    { note: 'Compare areas', canvas: { label: 'Area of a square' } },
+  ])
+})
+
 test('places a visual from the enlarged reply beside existing artwork without moving the note', async ({
   reader: r,
 }) => {
@@ -550,6 +578,7 @@ test('leaves the book unchanged if an older visual cannot produce a still', asyn
   await r.button('Add to canvas').last().click()
   await expect(r.page.locator('.canvas-feedback')).toContainText('Empty visual')
   await expect(r.button('Save')).toBeDisabled()
+  await expect(r.button('Edit')).toBeEnabled()
   await r.button('Cancel').click()
   await expect(r.page.locator('.note-editor')).toHaveCount(0)
   const line = r.sheet(1).locator('.textLayer span').filter({ hasText: 'windless' }).first()

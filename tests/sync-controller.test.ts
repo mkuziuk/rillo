@@ -369,7 +369,9 @@ describe('closing the reader without quitting', () => {
   })
 })
 
-describe('device setup', () => {
+// These tests open real library files even when the provider is simulated.
+// Allow for slow Windows disks without changing the controller’s timers.
+describe('device setup', { timeout: 15000 }, () => {
   it('stays disconnected if a temporary download is still in use', async () => {
     const db = database('reader')
     const keys = new Keyring()
@@ -385,8 +387,6 @@ describe('device setup', () => {
     expect(() => controller.recoveryKey()).toThrow('Unlock')
   })
 
-  // Both multi-device cases open two on-disk libraries and transfer a book.
-  // File operations alone can exceed the five-second default on Windows CI.
   it('resumes the same history after disconnecting and editing the library offline', async () => {
     const db = database('reader')
     const { id } = await add(db)
@@ -424,7 +424,7 @@ describe('device setup', () => {
       expect(storage.book(id).title).toBe('My offline edit')
       expect(storage.marks(id)).toEqual([{ ...mark, note: 'Final draft' }])
     }
-  }, 15000)
+  })
 
   it('approves a new computer even when the two computers are never online together', async () => {
     const source = database('source'),
@@ -473,7 +473,7 @@ describe('device setup', () => {
     expect(newcomer.current).toBeUndefined()
     expect(dest.book(book.id).title).toBe('Calculus')
     expect(() => approved.controller.recoveryKey()).toThrow('Unlock')
-  }, 15000)
+  })
 
   it('durably saves the key before publishing a marker and resumes a lost upload acknowledgement', async () => {
     const db = database('source'),
@@ -626,7 +626,7 @@ describe('device setup', () => {
     await vi.advanceTimersByTimeAsync(3600000)
     expect(syncing()).toBe(0)
     expect(b.controller.status()).toMatchObject({ phase: 'ready', interval: 'manual' })
-  }, 15000)
+  })
 
   it('limits the final automatic upload on quit when a provider stops responding', async () => {
     const db = database('a')

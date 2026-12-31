@@ -60,9 +60,9 @@ afterEach(async () => {
   await rm(tmp, { recursive: true, force: true })
 })
 
-describe('encrypted library handoff', () => {
-  // Four sync passes across two fresh libraries can exceed five seconds
-  // on a hosted Windows disk, even with a single book.
+// Each handoff uses real libraries and a folder on disk. Even a small book
+// can take more than five seconds to sync on a hosted Windows runner.
+describe('encrypted library handoff', { timeout: 15000 }, () => {
   it('keeps app scale, book access and drawing preferences on their own computer during sync', async () => {
     const a = device('A'),
       b = device('B')
@@ -96,10 +96,8 @@ describe('encrypted library handoff', () => {
     expect(a.db.library.settings.tabletWriting).toBe(true)
     expect(a.db.library.settings).toMatchObject(sizes)
     expect(await remote.list('changes')).toHaveLength(2)
-  }, 15000)
+  })
 
-  // Closing the source, moving it offline and restoring all attachments can
-  // exceed five seconds on the hosted Windows Arm disk.
   it('restores book bytes, notes, vectors, preferences, chat media and drafts but no local capabilities', async () => {
     const a = device('A')
     const { id } = await add(a.db)
@@ -229,10 +227,8 @@ describe('encrypted library handoff', () => {
     await b.sync()
     expect(await remote.list('changes')).toHaveLength(2)
     expect(await remote.list('objects')).toEqual(files)
-  }, 15000)
+  })
 
-  // Ten sync passes across three on-disk libraries can exceed the five-second
-  // default on Windows runners, particularly when closing and deleting files.
   it('keeps both libraries and merges independent and conflicting edits, even on a late join', async () => {
     const a = device('A'),
       b = device('B')
@@ -294,10 +290,8 @@ describe('encrypted library handoff', () => {
     await expect(readFile(join(tmp, 'B', 'Books', other.id, 'original.txt'))).rejects.toMatchObject(
       { code: 'ENOENT' },
     )
-  }, 15000)
+  })
 
-  // The incomplete download, interrupted restore and retries take five
-  // disk-backed passes, which can exceed five seconds on hosted Windows.
   it('holds back partial restores, detects missing history and never rolls back a local edit during download', async () => {
     const a = device('A'),
       b = device('B')
@@ -323,9 +317,8 @@ describe('encrypted library handoff', () => {
     await rm(join(tmp, 'cloud', 'Rillo', 'changes', (await remote.list('changes'))[0]))
     await expect(b.sync()).rejects.toThrow('missing')
     expect(b.db.book(first.id)).toBeTruthy()
-  }, 15000)
+  })
 
-  // This handoff also writes and reopens the book across three libraries.
   it('keeps unsent first questions reachable when two devices select different conversations offline', async () => {
     const a = device('A'),
       b = device('B')
@@ -354,10 +347,8 @@ describe('encrypted library handoff', () => {
       for (const chat of ['one', 'two'])
         expect(db.chatState(id, chat).draft?.text).toBe('Draft ' + chat)
     }
-  }, 15000)
+  })
 
-  // Both revision merges write book files across three libraries. On hosted
-  // Windows Arm disks each can take longer than the default five seconds.
   it('keeps divergent book edits and their own undo versions after an offline merge', async () => {
     const a = device('A'),
       b = device('B')
@@ -393,7 +384,7 @@ describe('encrypted library handoff', () => {
     await a.sync()
     for (const book of a.db.library.books)
       expect(await readFile(a.db.file(book.id, 'original'), 'utf8')).toBe('Version 1')
-  }, 15000)
+  })
 
   it('keeps only the latest edits when one computer syncs several times before the other reconnects', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
@@ -451,9 +442,8 @@ describe('encrypted library handoff', () => {
       )
       expect(files.sort()).toEqual(['A', 'B'])
     }
-  }, 15000)
+  })
 
-  // This conflict takes seven disk-backed sync passes to resolve.
   it('keeps a reader’s edit to a conflict copy when its original branch advances', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     const a = device('A'),
@@ -482,7 +472,7 @@ describe('encrypted library handoff', () => {
           .sort(),
       ).toEqual(['A', 'B', 'Edited copy'])
     }
-  }, 15000)
+  })
 
   it('keeps the previous page as a bookmark and a concurrently edited book after deletion', async () => {
     const a = device('A'),
