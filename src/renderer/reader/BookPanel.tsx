@@ -266,26 +266,29 @@ function Contents({
     if (!grid || !list.current || source.kind !== 'fixed') return
     const controller = new AbortController()
     const { signal } = controller
+    const show = async (slot: Element) => {
+      const page = Number(slot.getAttribute('data-page'))
+      const src = await fixedImage(source, page, 208, rotations[page], { signal }).catch(() => null)
+      if (!src || signal.aborted) return
+      const image = new Image()
+      image.alt = ''
+      image.src = src
+      slot.replaceChildren(image)
+    }
     const observer = new IntersectionObserver(
       (entries) => {
         for (const { target, isIntersecting } of entries) {
           if (!isIntersecting || signal.aborted) continue
           observer.unobserve(target)
-          const page = Number(target.getAttribute('data-page'))
-          void fixedImage(source, page, 208, rotations[page], { signal })
-            .then((url) => {
-              if (signal.aborted) return
-              const image = new Image()
-              image.alt = ''
-              image.src = url
-              target.replaceChildren(image)
-            })
-            .catch(() => {})
+          void show(target)
         }
       },
       { rootMargin: '60px' },
     )
-    for (const slot of list.current.querySelectorAll('span:empty')) observer.observe(slot)
+    const active = list.current.querySelector('.current span')
+    for (const slot of list.current.querySelectorAll('span:empty'))
+      if (slot === active) void show(slot)
+      else observer.observe(slot)
     return () => {
       controller.abort()
       observer.disconnect()

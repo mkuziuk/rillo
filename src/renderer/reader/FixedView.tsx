@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react'
+import { flushSync } from 'react-dom'
 import { clamp, clean } from '../../shared/model'
 import { labeledPage } from '../../shared/pageLabels'
 import type {
@@ -897,6 +898,10 @@ class FixedLayout implements ViewPort {
     const hits: Hit[] = []
     const last = Math.min(options.lastPage ?? this.count, this.count)
     let reported = 0
+    const report = () => {
+      options.partial?.([...hits])
+      reported = hits.length
+    }
     for (let page = 1; page <= last; page++) {
       options.signal?.throwIfAborted()
       const text = await this.text(page)
@@ -904,13 +909,14 @@ class FixedLayout implements ViewPort {
         hits.push({ ...match, page })
         if (hits.length >= (options.limit ?? 200)) return hits
       }
-      const first = options.partial && !reported && hits.length > 0 && page < last
-      if (first || page % 16 === 0) {
-        if (hits.length !== reported) options.partial?.([...hits])
-        reported = hits.length
-        // A cached scan can otherwise run ahead of React's first results.
-        if (first) await new Promise(requestAnimationFrame)
-        else await scheduler.yield()
+      if (options.partial && !reported && hits.length && page < last) {
+        // A cached scan can outrun React. Commit only the first matches
+        // synchronously and give them a frame to appear before continuing.
+        flushSync(report)
+        await new Promise(requestAnimationFrame)
+      } else if (page % 16 === 0) {
+        if (hits.length !== reported) report()
+        await scheduler.yield()
       }
     }
     return hits
