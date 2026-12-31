@@ -904,10 +904,13 @@ class FixedLayout implements ViewPort {
         hits.push({ ...match, page })
         if (hits.length >= (options.limit ?? 200)) return hits
       }
-      if (page % 16 === 0) {
+      const first = options.partial && !reported && hits.length > 0 && page < last
+      if (first || page % 16 === 0) {
         if (hits.length !== reported) options.partial?.([...hits])
         reported = hits.length
-        await scheduler.yield()
+        // A cached scan can otherwise run ahead of React's first results.
+        if (first) await new Promise(requestAnimationFrame)
+        else await scheduler.yield()
       }
     }
     return hits
