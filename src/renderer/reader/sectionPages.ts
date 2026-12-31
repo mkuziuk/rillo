@@ -12,7 +12,7 @@ type Options = {
   chapters: number
 }
 // A saved layout from disk gets checked again in the background. For
-// the same live document at the same size, visit other sections on demand.
+// the same live document at the same size, visit unlinked sections on demand.
 const verified = new WeakMap<TextIndex, { key: string; spans: number[]; chapters: number[] }>()
 
 // Each EPUB section starts on a new column, or in a distinct flow root
@@ -147,7 +147,12 @@ export class SectionPages {
   }
 
   start(complete: () => void) {
-    if (this.reuse) return
+    if (this.reuse) {
+      // No background pass will reveal distant links for keyboard navigation.
+      for (const i of this.pending)
+        if (this.sections[i].querySelector('a[href]')) this.sections[i].hidden = false
+      return
+    }
     const step = () => {
       const start = performance.now()
       do {

@@ -15,7 +15,7 @@ import type {
 import { noteMatch } from '../../shared/model'
 import { markSources } from '../../shared/noteSources'
 import { markClip } from '../reader/marks'
-import type { BookPages } from '../reader/viewer'
+import { lowerBound, type BookPages } from '../reader/viewer'
 import { accessiblePage } from './context'
 
 // The same numbers identify savedNotes, list_notes results and inspected notes
@@ -233,17 +233,9 @@ export function noteCall(id: string, ctx: NoteAccess, mark?: Mark): NoteCall {
     if (page === 1) return 0
     const before = (offset: number) => port.pageFor({ page, offset }) < page
     const anchor = port.locationFor(page).offset ?? boundary
-    let low = 0,
-      high = boundary + 1
-    if (before(anchor)) low = anchor + 1
-    else if (!anchor || before(anchor - 1)) return anchor
-    else high = anchor
-    while (low < high) {
-      const mid = Math.floor((low + high) / 2)
-      if (before(mid)) low = mid + 1
-      else high = mid
-    }
-    return low
+    if (before(anchor)) return lowerBound(anchor + 1, boundary + 1, before)
+    if (!anchor || before(anchor - 1)) return anchor
+    return lowerBound(0, anchor, before)
   }
   return {
     id,

@@ -65,7 +65,7 @@ export async function plateEdition(
         return image
       },
     })
-    if (index % 60 === 59) await new Promise((r) => setTimeout(r, 0))
+    if (index % 60 === 59) await scheduler.yield()
   }
   const chapters: Chapter[] = []
   function visit(nodes: NavNode[], depth = 0) {

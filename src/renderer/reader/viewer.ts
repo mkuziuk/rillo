@@ -79,6 +79,16 @@ export function pageSwipe() {
   }
 }
 
+// First index in [low, high) that is not before the target, or high.
+export function lowerBound(low: number, high: number, before: (index: number) => boolean) {
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2)
+    if (before(mid)) low = mid + 1
+    else high = mid
+  }
+  return low
+}
+
 export type Hit = Location & {
   before: string
   match: string
