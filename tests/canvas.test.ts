@@ -456,6 +456,13 @@ describe('canvas objects', () => {
     expect(() => checkCanvas(pictures)).toThrow('16 images')
   })
   const path: Stroke = { type: 'pen', points: [-4, 0, 10, 10, 30, 40], color: 'ink', size: 4 }
+  it('allows 1,500 strokes while keeping the 150,000-point limit', () => {
+    const strokes = Array<Stroke>(1500).fill({ ...path, points: Array(200).fill(0) })
+    expect(() => checkCanvas(strokes)).not.toThrow()
+    expect(() => checkCanvas(Array(1501).fill(path))).toThrow('canvas is full')
+    strokes[0] = { ...path, points: Array(202).fill(0) }
+    expect(() => checkCanvas(strokes)).toThrow('drawing is full')
+  })
   it('hits a stroke and a single dot without selecting the space around them', () => {
     expect(hit(path, { x: 20, y: 25 }, 0)).toBe(true)
     expect(hit(path, { x: 0, y: 33 }, 0)).toBe(false)
@@ -511,7 +518,6 @@ describe('canvas objects', () => {
     ])
       expect(() => canvasEdits([invalid], false, [true])).toThrow()
     expect(() => canvasEdits(Array(65).fill(path), false, [])).toThrow()
-    expect(() => checkCanvas(Array(maxItems + 1).fill(path))).toThrow()
     expect(() =>
       checkCanvas([
         { type: 'image', src: 'https://example.org/a.png', height: 25, width: 20, x: 0, y: 0 },
