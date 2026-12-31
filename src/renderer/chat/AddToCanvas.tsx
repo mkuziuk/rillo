@@ -3,6 +3,7 @@ import { ChevronDown, Plus, Search } from 'lucide-react'
 import { clean, type ChatVisual, type Mark } from '../../shared/model'
 import { noteKind, pageSize, sameClipping } from '../../shared/tablet'
 import { CanvasList } from '../canvas/CanvasList'
+import { CanvasPreview } from '../canvas/CanvasPreview'
 import { MarkdownView } from '../components/MarkdownView'
 import { Pop } from '../components/UI'
 import { matchesNote } from '../reader/marks'
@@ -75,23 +76,28 @@ function Destinations({
         />
       </label>
     ) : undefined
+  const visible = choices.slice(offset, offset + pageSize)
   return (
     <CanvasList
       search={search}
       selection={selection}
       renderLabel={noteLabel}
+      renderPreview={(key) => {
+        const mark = visible.find((m) => m.id === key)
+        return mark?.canvas ? <CanvasPreview mark={mark} alt="" /> : undefined
+      }}
       list={{
         blank: { key: '', page },
         offset,
         more: offset + pageSize < choices.length,
-        choices: choices.slice(offset, offset + pageSize).map((mark) => ({
+        choices: visible.map((mark) => ({
           key: mark.id,
           page: pageFor(mark),
           kind: noteKind(mark),
           label: clean(
             (mark.canvas?.label || mark.question || mark.note || mark.quote).slice(0, 120),
           ),
-          preview: mark.canvas?.preview ?? mark.image,
+          preview: mark.image,
           active: false,
         })),
       }}

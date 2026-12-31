@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import type { Locator } from '@playwright/test'
 import { visualHeight, type Mark } from '../../src/shared/model'
 import { test, expect, type ReaderApp } from './app'
 
@@ -249,6 +250,98 @@ test('uses Sepia for the canvas and its visual even when the app is dark', async
     for (const [i, value] of [243, 231, 208, 255].entries())
       expect(Math.abs(pixel[i] - value)).toBeLessThan(5)
   }
+})
+
+async function previewColors(locator: Locator) {
+  return locator.evaluate(async (el) => {
+    const img = el as HTMLImageElement
+    await img.decode()
+    const ctx = document.createElement('canvas').getContext('2d')!
+    ctx.drawImage(img, 0, 0, 100, 100)
+    // Sample the margin, the figure background and its colored center.
+    return [1, 15, 50].map((x) => [...ctx.getImageData(x, 50, 1, 1).data].slice(0, 3))
+  })
+}
+
+test('redraws an older dark figure on the book paper without editing its highlight', async ({
+  reader: r,
+}) => {
+  await r.pdf()
+  const book = (await r.shelf()).books.find((b) => b.title === 'Harbor Almanac')!
+  const passage = () =>
+    r.sheet(1).locator('.textLayer span').filter({ hasText: 'windless' }).first()
+  await passage().click({ button: 'right' })
+  await r.button('Highlight purple').click()
+  await expect.poll(() => r.marks(book.id)).toHaveLength(1)
+  const [highlight] = await r.marks(book.id)
+  // 1.15.0 stored a dark still and a flattened preview, with no paper metadata.
+  await r.page.evaluate(async (mark) => {
+    const ctx = document.createElement('canvas').getContext('2d')!
+    ctx.fillStyle = '#222220'
+    ctx.fillRect(0, 0, 300, 150)
+    const src = ctx.canvas.toDataURL()
+    const html =
+      '<div style="background:var(--background);height:160px"><div style="background:#008000;width:30%;height:100%;margin:auto"></div></div>'
+    await window.rillo.putMark({
+      ...mark,
+      note: 'Area $s^2$',
+      canvas: {
+        key: crypto.randomUUID(),
+        label: 'Area',
+        description:
+          'Canvas items [x,y,width,height]\\n#1 image [0,0,480,168] interactive visual Area',
+        preview: src,
+        items: [
+          {
+            type: 'image',
+            src,
+            x: 0,
+            y: 0,
+            width: 480,
+            height: 168,
+            visual: { title: 'Area', html, height: 168 },
+          },
+          { type: 'pen', color: 'ink', size: 3, points: [50, 24, 110, 30] },
+        ],
+      },
+    })
+  }, highlight)
+  const [original] = await r.marks(book.id)
+  const items = await drawing(r, original)
+  await r.restart()
+  await r.open(book.title)
+  await r.button('Reading settings').click()
+  await r.button('Sepia').click()
+  await r.page.keyboard.press('Escape')
+  await passage().click()
+  const thumbnail = r.page.locator('.note-preview img')
+  const sepia = [243, 231, 208]
+  await expect
+    .poll(async () => {
+      const samples = await previewColors(thumbnail)
+      return samples.every((rgb, i) =>
+        rgb.every((value, c) => Math.abs(value - (i < 2 ? sepia : [0, 128, 0])[c]) < 6),
+      )
+    })
+    .toBe(true)
+  const preview = await thumbnail.getAttribute('src')
+  await thumbnail.click()
+  await expect(r.button('Edit canvas').locator('img')).toHaveAttribute('src', preview!)
+  await expect(r.page.locator('iframe')).toHaveCount(0)
+  await r.button('Edit canvas').click()
+  await expect(r.button('Interact')).toBeVisible()
+  await r.button('Cancel').click()
+  await expect(r.page.locator('.note-editor')).toHaveCount(0)
+  await r.button('Table of contents').click()
+  await r.button('Notes').click()
+  const saved = r.button('Read note on page 1').locator('img')
+  await expect(saved).toHaveAttribute('src', preview!)
+  await r.button('Reading settings').click()
+  await r.button('Night').click()
+  await r.page.keyboard.press('Escape')
+  await expect.poll(async () => (await previewColors(saved))[1][0]).toBeLessThan(30)
+  expect(await r.marks(book.id)).toEqual([original])
+  expect(await drawing(r, original)).toEqual(items)
 })
 
 test('renders media queries in stills using the paper, independent of the OS', async ({

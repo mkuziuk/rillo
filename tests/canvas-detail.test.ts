@@ -1,9 +1,15 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { createPaperDrawings } from '../src/renderer/canvas/CanvasPreview'
 import { canvasOrigins, sourced } from '../src/renderer/canvas/origins'
 import { detailSources, markClip } from '../src/renderer/reader/marks'
 import { withinLimit } from '../src/renderer/chat/context'
 import type { BookPages } from '../src/renderer/reader/viewer'
-import { cropPicture, type CanvasItem, type Picture } from '../src/shared/canvas'
+import {
+  cropPicture,
+  maxCanvasDescription,
+  type CanvasItem,
+  type Picture,
+} from '../src/shared/canvas'
 import type { Mark } from '../src/shared/model'
 
 afterEach(() => {
@@ -45,6 +51,40 @@ function scene(later: CanvasItem) {
   vi.stubGlobal('window', { rillo: { getMarks, getCanvas } })
   return { mark, getMarks, getCanvas, clip: markClip(mark, 1) }
 }
+
+it('shares a paper refresh without changing a cropped figure, its ink or their sources', async () => {
+  const visual = { title: 'Graph', html: '<div>Graph</div>', height: 100 }
+  const { mark, getCanvas } = scene({ ...cut, visual })
+  // The figure may be beyond the end of a long saved description.
+  mark.canvas!.description = 'x'.repeat(maxCanvasDescription)
+  const original = structuredClone(mark)
+  const image = 'data:image/png;base64,Qg=='
+  const canvasVisual = vi.fn(async () => ({ image, height: 120 }))
+  vi.stubGlobal('window', { rillo: { getCanvas, canvasVisual } })
+  const view = createPaperDrawings('cream')
+  const [a, b] = await Promise.all([view.read(mark), view.read(mark)])
+  expect(a).toBe(b)
+  expect(getCanvas).toHaveBeenCalledOnce()
+  expect(canvasVisual).toHaveBeenCalledExactlyOnceWith(visual.html, 'cream', undefined)
+  expect(a).toMatchObject([ink, { ...cut, src: image, visual: { ...visual, paper: 'cream' } }])
+  expect(canvasOrigins(a, [])).toEqual(mark.canvas!.origins)
+  expect(mark).toEqual(original)
+})
+
+it('keeps the original still if a figure fails and leaves other images alone', async () => {
+  const visual = { title: 'Plot', html: '<div hidden>Plot</div>', height: 120 }
+  const { mark } = scene(picture)
+  const original = [
+    { ...cut, visual },
+    picture,
+    { ...picture, visual: { ...visual, paper: 'cream' as const } },
+  ]
+  mark.canvas!.figurePaper = 'mixed'
+  const canvasVisual = vi.fn().mockRejectedValue(new Error('Empty visual'))
+  vi.stubGlobal('window', { rillo: { getCanvas: async () => original, canvasVisual } })
+  expect(await createPaperDrawings('cream').read(mark)).toMatchObject(original)
+  expect(canvasVisual).toHaveBeenCalledOnce()
+})
 
 it('uses the displayed crop and keeps the original bounds for a reversible image', async () => {
   const { clip, getMarks, getCanvas } = scene(cut)

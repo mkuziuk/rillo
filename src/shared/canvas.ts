@@ -50,7 +50,7 @@ export type Crop = { left: number; top: number; right: number; bottom: number }
 export const fullImage: Crop = { left: 0, top: 0, right: 1, bottom: 1 }
 // A visual's still is ordinary artwork for ink, previews and exports. Keep
 // the source in the editable drawing only, independent of the original chat.
-export type CanvasFigure = ChatVisual & { state?: FigureAction[] }
+export type CanvasFigure = ChatVisual & { state?: FigureAction[]; paper?: Paper }
 export type Picture = Rect & { type: 'image'; src: string; crop?: Crop; visual?: CanvasFigure }
 export const canvasVisualLayout = (paper: Paper) => ({
   width: 480,
@@ -77,11 +77,13 @@ export type Segment = Stroke & { type: 'line' | 'arrow' }
 export const isSegment = (item: CanvasItem | undefined): item is Segment =>
   item?.type === 'line' || item?.type === 'arrow'
 
-/** Marks carry a small rendered copy. Load editable objects only when editing.
+/** Marks carry a small rendered copy. Load objects only when editing or redrawing a visible figure.
  * items is present on a write or undo, never on a shelf or reader listing. */
 export type CanvasNote = {
   key: string
   preview: string
+  /** null for drawings without figures. Older notes have no paper metadata. */
+  figurePaper?: Paper | 'mixed' | null
   label: string
   description: string
   /** Private, zero-based item groups for this revision. Omitted indices mean all items. */
@@ -93,6 +95,7 @@ export const maxItems = 1500
 export const maxImages = 16
 export const maxStroke = 8192
 export const maxImageLength = 3_000_000
+export const maxCanvasDescription = 12_000
 export const maxText = 2000
 export const maxCoordinate = 100_000
 export const maxObjectSize = 8192

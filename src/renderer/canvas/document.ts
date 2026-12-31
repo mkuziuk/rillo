@@ -5,6 +5,7 @@ import {
   checkCanvas,
   cropPicture,
   isSegment,
+  maxCanvasDescription,
   maxImageLength,
   maxImages,
   maxObjectSize,
@@ -18,7 +19,7 @@ import {
 } from '../../shared/canvas'
 import type { FigureAction } from '../../shared/figure'
 import { scaleRange, transformItems } from '../../shared/canvasTransform'
-import type { Box, ChatVisual, Citation, Clip, Mark } from '../../shared/model'
+import type { Box, ChatVisual, Citation, Clip, Mark, Paper } from '../../shared/model'
 import { papers } from '../../shared/paper'
 import { clipSources } from '../../shared/bookContext'
 import { loadImage } from '../books/media'
@@ -137,15 +138,14 @@ export async function pictureFrom(
 
 export type VisualInsert = { visual: ChatVisual; sources: Citation[] }
 
-async function renderFigure(visual: ChatVisual, state?: FigureAction[]) {
-  const paper = canvasPaper()
+async function renderFigure(visual: ChatVisual, state?: FigureAction[], paper = canvasPaper()) {
   const { width } = canvasVisualLayout(paper)
   const { image, height } = await window.rillo.canvasVisual(visual.html, paper, state)
   // Keep the original text and line art lossless when it fits the image budget.
   const picture: Picture = rasterImage(image)
     ? { type: 'image', src: image, width, height, ...center }
     : await pictureFrom(image, center, width)
-  return { ...picture, visual: { ...visual, height, state } }
+  return { ...picture, visual: { ...visual, height, state, paper } }
 }
 
 export async function pictureForVisual({ visual, sources }: VisualInsert): Promise<Picture> {
@@ -160,6 +160,31 @@ export async function updateFigure(
   // Preserve the scale, crop, origin and top edge under any existing ink.
   const height = rounded((item.height * visual.height) / item.visual.height)
   return { ...item, src, visual, height: Math.max(16, Math.min(height, maxObjectSize)) }
+}
+
+// Only change the bitmap in the working copy. This keeps crops aligned with
+// ink and avoids writing to Library Sync just because someone read the note.
+export async function drawingOnPaper(mark: Mark, paper: Paper) {
+  const items = await readCanvas(mark)
+  let copy: CanvasItem[] | undefined
+  for (const [i, item] of items.entries()) {
+    if (item.type !== 'image' || !item.visual || item.visual.paper === paper) continue
+    try {
+      const { src } = await renderFigure(item.visual, item.visual.state, paper)
+      copy ??= items.slice()
+      copy[i] = { ...item, src, visual: { ...item.visual, paper } }
+    } catch {
+      // Old HTML can fail to render. Keep its saved still and the other items.
+    }
+  }
+  if (!copy) return items
+  try {
+    checkCanvas(copy)
+    return copy
+  } catch {
+    // A replacement may take the drawing over its combined image budget.
+    return items
+  }
 }
 
 function previewLayout(items: CanvasItem[]) {
@@ -234,15 +259,26 @@ export async function canvasNote(
     cache.clear()
     for (const [source, image] of pictures) cache.set(source, image)
   }
-  const preview = previewOf(items, pictures)
+  const paper = canvasPaper()
+  const preview = previewOf(items, pictures, paper)
+  let figurePaper: CanvasNote['figurePaper'] = null
+  for (const item of items) {
+    if (item.type !== 'image' || !item.visual) continue
+    if (item.visual.paper !== paper) {
+      figurePaper = 'mixed'
+      break
+    }
+    figurePaper = paper
+  }
   const { labels, description } = describeCanvas(items)
   return {
     key: crypto.randomUUID(),
     items,
     origins: canvasOrigins(items, fallback),
     preview,
+    figurePaper,
     label: labels.join(' · ').slice(0, 2000) || (pictures.size ? 'Image' : 'Drawing'),
-    description: description.slice(0, 12000),
+    description: description.slice(0, maxCanvasDescription),
   }
 }
 

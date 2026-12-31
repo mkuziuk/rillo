@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentProps, type Ref } from 'react'
+import { useContext, useEffect, useState, type ComponentProps, type Ref } from 'react'
 import {
   ChartSpline,
   Check,
@@ -15,7 +15,8 @@ import { errorMessage, type Citation, type Mark } from '../../shared/model'
 import { Busy, cx, IconButton, Pop, Tip } from '../components/UI'
 import { useApp } from '../state'
 import { desktopSources } from './sourceEdits'
-import { pictureForVisual, picturesFor, readCanvas, type VisualInsert } from './document'
+import { pictureForVisual, picturesFor, type VisualInsert } from './document'
+import { PaperDrawings } from './CanvasPreview'
 import { inkColor, type Pictures } from './paint'
 import { Thickness, ThicknessIcon } from './Thickness'
 import { CanvasVisual } from './CanvasVisual'
@@ -39,6 +40,7 @@ type CanvasProps = {
 }
 
 export default function CanvasEditor(props: CanvasProps) {
+  const drawings = useContext(PaperDrawings)
   const [loaded, setLoaded] = useState<{ items: CanvasItem[]; pictures: Pictures } | undefined>(
     () => (props.initial.canvas ? undefined : { items: [], pictures: new Map() }),
   )
@@ -46,7 +48,8 @@ export default function CanvasEditor(props: CanvasProps) {
   useEffect(() => {
     if (!props.initial.canvas) return
     let live = true
-    void readCanvas(props.initial)
+    void drawings
+      .read(props.initial)
       .then(async (items) => {
         const pictures = await picturesFor(items)
         if (live) setLoaded({ items, pictures })
@@ -60,7 +63,7 @@ export default function CanvasEditor(props: CanvasProps) {
     return () => {
       live = false
     }
-  }, [props.initial])
+  }, [props.initial, drawings])
   if (!loaded)
     return (
       <div hidden={!props.visible} className="canvas-loading" role="status">

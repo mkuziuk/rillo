@@ -76,6 +76,7 @@ import {
 import { AreaPicker, SelectionMenu, useMarks } from './Annotations'
 import { rememberCopy } from './copied'
 import { editingSources } from '../canvas/sourceEdits'
+import { PaperDrawings, createPaperDrawings } from '../canvas/CanvasPreview'
 import type { VisualInsert } from '../canvas/document'
 import { NoteEditor, type NoteMode } from './NoteEditor'
 import { useTablet, type WriteOnTablet } from './Tablet'
@@ -92,6 +93,7 @@ function ReaderFrame({
   children,
 }: ComponentProps<'main'> & { settings: ReaderSettings }) {
   const paper = papers[settings.theme]
+  const drawings = useMemo(() => createPaperDrawings(settings.theme), [settings.theme])
   const match = settings.matchBook
   const style = useMemo(
     () =>
@@ -125,7 +127,7 @@ function ReaderFrame({
         data-paper-dark={!!paper.dark}
         data-tint={settings.pdfTint}
       >
-        {children}
+        <PaperDrawings.Provider value={drawings}>{children}</PaperDrawings.Provider>
       </main>
     </PanelThemeContext.Provider>
   )

@@ -5,7 +5,13 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, rmSy
 import { copyFile, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { checkCanvas, rasterImage, validWidths, type CanvasItem } from '../shared/canvas'
+import {
+  checkCanvas,
+  maxCanvasDescription,
+  rasterImage,
+  validWidths,
+  type CanvasItem,
+} from '../shared/canvas'
 import { readTools, sameNote } from '../shared/tablet'
 import { answerContext, snapshotSources } from '../shared/noteSources'
 import { sourceLimits } from '../shared/bookContext'
@@ -840,7 +846,7 @@ export class Storage {
         !canvas.label ||
         canvas.label.length > 2000 ||
         typeof canvas.description !== 'string' ||
-        canvas.description.length > 12000
+        canvas.description.length > maxCanvasDescription
       )
         throw new Error('Invalid canvas preview.')
       if (objects) {
