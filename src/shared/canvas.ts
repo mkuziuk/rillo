@@ -89,7 +89,7 @@ export type CanvasNote = {
   items?: CanvasItem[]
 }
 
-export const maxItems = 1000
+export const maxItems = 1500
 export const maxImages = 16
 export const maxStroke = 8192
 export const maxImageLength = 3_000_000
