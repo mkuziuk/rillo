@@ -54,7 +54,7 @@ The same percentages apply in [Edit](note-window.png), [Read](note-read.png) and
 
 Choose **Notes → Add canvas note** or **⌘N → Canvas**. A sketch and Markdown can share a note. Each canvas holds up to 1,500 items and 150,000 drawing points. If you use Library Sync, update all your computers to 1.15.1 or later before exceeding 1,000 items.
 
-The canvas follows the book’s paper color, even when the app is dark. [Watch a graph on Sepia paper](canvas-sepia.webp) or [see the interactive view](canvas-sepia.png). **Interact** uses the current paper. Saved images keep their original colors.
+The canvas follows the book’s paper color, even when the app is dark. [Watch a graph on Sepia paper](canvas-sepia.webp) or [see the interactive view](canvas-sepia.png). When you open a highlight or note, Rillo redraws older Codex figures on the current paper. You don’t need to save the note again. Photos and screenshots keep their original colors.
 
 ![A canvas note with a hand-annotated sine graph from Active Calculus and a plot of the gap between sine and its tangent](canvas-notes.png)
 
@@ -124,7 +124,7 @@ Choose **New canvas** to start on the current page. With no notes, highlights or
 
 Choose **Interact** to move a slider or select a point on a diagram. **Done** or **Esc** updates the still on the canvas. Choose **Save** to keep your settings with the note, even if you delete the chat. [Watch the graph reopen at 82°](canvas-sepia.webp).
 
-Rillo remembers sliders, number and color settings, checkboxes, radio buttons, menu choices and button presses. It can also restore points you click or drag on a plot. Rillo skips free text, passwords and file inputs. Animations and randomized examples can restart. Note previews, exports and paired tablets show the updated still.
+Rillo remembers sliders, number and color settings, checkboxes, radio buttons, menu choices and button presses. It can also restore points you click or drag on a plot. Rillo skips free text, passwords and file inputs. Animations and randomized examples can restart. Rillo draws visible previews locally in isolation. If a figure can’t be redrawn, you’ll see its saved image. Exports and paired tablets use the image from the last save.
 
 With **Full access** on, you can also ask Codex to save a visual from the current reply or recent conversation. Attach a highlight or clipping to add the first figure to it. If two visuals share a title, Codex uses the latest one.
 
