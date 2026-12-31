@@ -14,6 +14,7 @@ import type {
   Meta,
   NoteCall,
   OCRLine,
+  Paper,
   ReferenceFolder,
   ToolRequest,
   ToolResult,
@@ -116,7 +117,7 @@ export interface Rillo {
   saveChat(chat: Chat): Promise<void>
   history(chatId: string): Promise<Message[]>
   visualURL(html: string, layout: VisualLayout): Promise<string>
-  canvasVisual(html: string, dark: boolean): Promise<{ image: string; height: number }>
+  canvasVisual(html: string, paper: Paper): Promise<{ image: string; height: number }>
   saveMessage(message: Message, conversation?: Chat): Promise<Message>
   deleteChat(chatId: string): Promise<void>
   openChatState(

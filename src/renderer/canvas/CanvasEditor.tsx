@@ -152,7 +152,7 @@ function DesktopControls({
 }: CanvasControls) {
   return (
     <>
-      {visuals && <CanvasVisual {...visuals} dark={dark} />}
+      {visuals && <CanvasVisual {...visuals} />}
       <div
         className="canvas-strip canvas-tools"
         role="group"

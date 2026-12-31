@@ -5,7 +5,6 @@
   color: var(--muted);
 }
 .canvas-workspace {
-  --paper: #fdfcf9;
   --dot: #40321821;
   position: relative;
   min-height: 0;
@@ -17,8 +16,7 @@
   border: 1px solid var(--line);
   container-type: inline-size;
 }
-:root:is([data-dark='true'], [data-paper='night'], [data-paper='dusk']) .canvas-workspace {
-  --paper: #222220;
+.canvas-workspace[data-dark='true'] {
   --dot: #ffffff19;
 }
 .canvas-workspace.dragging {
@@ -77,6 +75,7 @@
   overflow-wrap: anywhere;
 }
 .canvas-live {
+  color-scheme: light;
   --w: min(max(320px, var(--figure-width)), 100% - 32px);
   --h: min(var(--figure-height), 100% - 135px);
   position: absolute;
@@ -91,6 +90,9 @@
     0 0 0 5px var(--paper),
     0 0 0 6px var(--accent),
     var(--shadow);
+}
+.canvas-workspace[data-dark='true'] .canvas-live {
+  color-scheme: dark;
 }
 .canvas-live iframe {
   width: 100%;

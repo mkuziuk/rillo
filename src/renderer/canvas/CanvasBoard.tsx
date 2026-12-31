@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type ClipboardEvent,
+  type CSSProperties,
   type KeyboardEvent,
   type Ref,
   type ComponentType,
@@ -37,7 +38,8 @@ import {
   type ToolWidths,
 } from '../../shared/canvas'
 import { transformItems, translation, type CanvasTransform } from '../../shared/canvasTransform'
-import { errorMessage, type ChatVisual, type TabletTools } from '../../shared/model'
+import { errorMessage, type ChatVisual, type Paper, type TabletTools } from '../../shared/model'
+import { papers } from '../../shared/paper'
 import type { TabletDrawing, DrawingEdit, Scene } from '../../shared/tablet'
 import { cx, isTyping, useCurrent } from '../components/interactions'
 import type { desktopSources, LabelPaste } from './sourceEdits'
@@ -58,7 +60,7 @@ import {
   zoomAt,
   type View,
 } from './geometry'
-import { darkPaper, inkColor, paintBoard, paperInk, type Pictures } from './paint'
+import { canvasPaper, inkColor, paintBoard, paperInk, type Pictures } from './paint'
 import type { ThicknessControl } from './Thickness'
 import { PlotForm } from './PlotForm'
 import { isSelector, localPoint, useGestures, type Instrument } from './useGestures'
@@ -76,6 +78,7 @@ function isFigure(item: CanvasItem | undefined): item is Figure {
 
 export type VisualControls = {
   choices: Figure[]
+  paper: Paper
   playing?: Figure
   view: View
   play: (item?: Figure) => void
@@ -249,7 +252,8 @@ export function CanvasBoard({
   const [error, setError] = useState('')
   const [dragging, setDragging] = useState(false)
   const [importing, setImporting] = useState(false)
-  const [dark, setDark] = useState(darkPaper)
+  const [paper, setPaper] = useState(canvasPaper)
+  const dark = !!papers[paper].dark
   const [playing, setPlaying] = useState<Figure>()
   const active = items[selected]
   const selectedStroke = active && 'points' in active ? active : undefined
@@ -546,8 +550,8 @@ export function CanvasBoard({
     resize()
     const observer = new ResizeObserver(resize)
     observer.observe(node)
-    const theme = new MutationObserver(() => setDark(darkPaper()))
-    setDark(darkPaper())
+    const theme = new MutationObserver(() => setPaper(canvasPaper()))
+    setPaper(canvasPaper())
     theme.observe(document.documentElement, { attributeFilter: ['data-dark', 'data-paper'] })
     function wheel(event: WheelEvent) {
       event.preventDefault()
@@ -799,6 +803,8 @@ export function CanvasBoard({
   return (
     <div
       className={cx('canvas-workspace', dragging && 'dragging')}
+      style={live?.tablet ? undefined : ({ '--paper': papers[paper].bg } as CSSProperties)}
+      data-dark={dark}
       hidden={!visible}
       inert={!!live?.paused && !interacting}
       onKeyDown={keys}
@@ -976,6 +982,7 @@ export function CanvasBoard({
           visuals: figures.length
             ? {
                 choices: figures,
+                paper,
                 playing,
                 view,
                 play,

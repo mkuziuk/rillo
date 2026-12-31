@@ -387,7 +387,7 @@ export type ReferenceTool = {
   action: ReferenceAction
 }
 export type ChatVisual = { title: string; html: string; height: number }
-export type VisualLayout = { width: number; fontSize: number; dark: boolean }
+export type VisualLayout = { width: number; fontSize: number; dark: boolean; paper?: Paper }
 export const maxVisualTitle = 160
 export const maxVisualHeight = 1600
 export const visualHeight = (height: number) => clamp(height, 40, maxVisualHeight)

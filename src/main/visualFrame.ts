@@ -6,8 +6,10 @@ import {
   maxVisualHeight,
   visualHeight,
   visualSource,
+  type Paper,
   type VisualLayout,
 } from '../shared/model'
+import { papers } from '../shared/paper'
 import { canvasVisualLayout } from '../shared/canvas'
 import header from './visual.html?raw'
 
@@ -17,11 +19,23 @@ import header from './visual.html?raw'
 const documents = new Map<string, { html: string; timer: NodeJS.Timeout }>()
 export const visualScheme = 'rillo-visual'
 
+// Only known book colors enter the frame's stylesheet, never CSS from IPC.
+function visualPaper({ paper }: VisualLayout) {
+  return paper && Object.hasOwn(papers, paper) ? papers[paper] : undefined
+}
+
 export function visualURL(source: string, layout: VisualLayout) {
   const html = visualSource(source)
   const url = visualScheme + '://frame/' + randomUUID()
   const size = clamp(layout.fontSize, chatFontRange.min, chatFontRange.max)
-  const style = `<style>:root{color-scheme:${layout.dark ? 'dark' : 'light'};font-size:${size}px}</style>`
+  const paper = visualPaper(layout)
+  const colors = paper
+    ? `--background:${paper.bg};--foreground:${paper.ink};--accent:${paper.accent};
+       --muted-foreground:color-mix(in srgb,var(--foreground) 75%,var(--background));
+       --muted:color-mix(in srgb,var(--foreground) 7%,var(--background));
+       --border:color-mix(in srgb,var(--foreground) 17%,var(--background));`
+    : ''
+  const style = `<style>:root{color-scheme:${layout.dark ? 'dark' : 'light'};font-size:${size}px;${colors}}</style>`
   const timer = setTimeout(() => documents.delete(url), 30000).unref()
   documents.set(url, { html: header + style + html, timer })
   return url
@@ -100,7 +114,7 @@ export async function previewVisual(
     frame: false,
     width: layout.width * scale,
     height: screenshot === 'canvas' ? maxVisualHeight * scale : screenshot ? 1200 : 640,
-    backgroundColor: layout.dark ? '#292927' : '#ffffff',
+    backgroundColor: visualPaper(layout)?.bg ?? (layout.dark ? '#292927' : '#ffffff'),
     webPreferences: {
       session: previewSession(screenshot === 'canvas'),
       zoomFactor: scale,
@@ -123,6 +137,15 @@ export async function previewVisual(
     if (level === 'warning' && warnings.length < 5) warnings.push(message.slice(0, 300))
   })
   const draw = async () => {
+    if (screenshot === 'canvas') {
+      // Unlike an embedded figure, this top-level document would inherit
+      // the OS media query. Override it only in the disposable renderer.
+      await preview.loadURL('about:blank')
+      contents.debugger.attach()
+      await contents.debugger.sendCommand('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-color-scheme', value: layout.dark ? 'dark' : 'light' }],
+      })
+    }
     await preview.loadURL(visualURL(html, layout))
     const measure = (): Promise<{ height: number; width: number; viewport: number }> =>
       contents.executeJavaScriptInIsolatedWorld(1001, [{ code: measureDocument }])
@@ -175,10 +198,10 @@ export async function previewVisual(
 
 // Re-render just the source, including for a figure scrolled out of view.
 // Never copy pixels or private input values from the reader window.
-export async function canvasVisual(html: string, dark: boolean) {
+export async function canvasVisual(html: string, paper: Paper) {
   const { image, height } = await previewVisual(
     visualSource(html),
-    canvasVisualLayout(dark),
+    canvasVisualLayout(paper),
     new AbortController().signal,
     'canvas',
   )

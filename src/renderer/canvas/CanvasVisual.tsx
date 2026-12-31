@@ -12,14 +12,13 @@ function LiveFigure({
   view,
   play,
   fail,
-  dark,
-}: Pick<VisualControls, 'view' | 'play' | 'fail'> & {
+  paper,
+}: Pick<VisualControls, 'view' | 'play' | 'fail' | 'paper'> & {
   item: VisualControls['choices'][number]
-  dark: boolean
 }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const [height, setHeight] = useState(item.visual.height)
-  const layout = useCallback(() => canvasVisualLayout(dark), [dark])
+  const layout = useCallback(() => canvasVisualLayout(paper), [paper])
   const style = {
     '--figure-x': Math.round(view.x + (item.x + item.width / 2) * view.zoom) + 'px',
     '--figure-y': Math.round(view.y + (item.y + item.height / 2) * view.zoom) + 'px',
@@ -41,7 +40,7 @@ function LiveFigure({
   )
 }
 
-export function CanvasVisual(props: VisualControls & { dark: boolean }) {
+export function CanvasVisual(props: VisualControls) {
   const { choices, playing, play } = props
   if (playing)
     return (

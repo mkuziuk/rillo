@@ -466,7 +466,7 @@ function Board({ drawing }: { drawing: TabletDrawing }) {
   async function download() {
     try {
       const file = document.createElement('a')
-      file.href = previewOf(drawing.items, await picturesFor(drawing.items), false)
+      file.href = previewOf(drawing.items, await picturesFor(drawing.items), 'paper')
       file.download =
         'Rillo ' + connection.label + (file.href.startsWith('data:image/webp') ? '.webp' : '.png')
       file.click()

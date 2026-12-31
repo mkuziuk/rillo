@@ -16,10 +16,11 @@ import {
 } from '../../shared/canvas'
 import { scaleRange, transformItems } from '../../shared/canvasTransform'
 import type { Box, ChatVisual, Citation, Clip, Mark } from '../../shared/model'
+import { papers } from '../../shared/paper'
 import { clipSources } from '../../shared/bookContext'
 import { loadImage } from '../books/media'
 import { boxFor, center, extent, moveBy, overlaps, rounded } from './geometry'
-import { darkPaper, paint, type Pictures } from './paint'
+import { canvasPaper, paint, type Pictures } from './paint'
 import { canvasOrigins, restoreOrigins, sourced } from './origins'
 import { editLabel } from './sourceEdits'
 
@@ -134,9 +135,9 @@ export async function pictureFrom(
 export type VisualInsert = { visual: ChatVisual; sources: Citation[] }
 
 export async function pictureForVisual({ visual, sources }: VisualInsert): Promise<Picture> {
-  const dark = darkPaper()
-  const { width } = canvasVisualLayout(dark)
-  const { image, height } = await window.rillo.canvasVisual(visual.html, dark)
+  const paper = canvasPaper()
+  const { width } = canvasVisualLayout(paper)
+  const { image, height } = await window.rillo.canvasVisual(visual.html, paper)
   // Keep the original text and line art lossless when it fits the image budget.
   const picture: Picture = rasterImage(image)
     ? { type: 'image', src: image, width, height, ...center }
@@ -160,17 +161,17 @@ function previewLayout(items: CanvasItem[]) {
 }
 
 // Fit just the artwork. Toolbar, handles, screen zoom and the dot grid are editor-only.
-export function previewOf(items: CanvasItem[], pictures: Pictures, dark = darkPaper()): string {
+export function previewOf(items: CanvasItem[], pictures: Pictures, paper = canvasPaper()): string {
   const { x, y, width, height, ratio } = previewLayout(items)
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height
   const ctx = canvas.getContext('2d', { alpha: false })!
-  ctx.fillStyle = dark ? '#222220' : '#fdfcf9'
+  ctx.fillStyle = papers[paper].bg
   ctx.fillRect(0, 0, canvas.width, canvas.height)
   ctx.scale(ratio, ratio)
   ctx.translate(-x, -y)
-  paint(ctx, items, pictures, dark)
+  paint(ctx, items, pictures, !!papers[paper].dark)
   const preview = artworkUrl(canvas, 0.94)
   canvas.width = 0
   if (!rasterImage(preview)) throw new Error('The rendered canvas is too large.')
