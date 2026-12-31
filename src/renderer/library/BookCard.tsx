@@ -251,17 +251,18 @@ export const BookCard = memo(function BookCard({
 
 export function SelectionBar({
   selected,
+  favorite,
   clear,
   move,
   onDialog,
 }: {
   selected: string[]
+  favorite: boolean
   clear: () => void
   move: (id: string | null) => void
   onDialog: (d: ShelfDialog) => void
 }) {
-  const { update, library } = useApp()
-  const favorite = library.books.filter((b) => selected.includes(b.id)).every((b) => b.favorite)
+  const { update } = useApp()
   return (
     <div className="panel selection-bar">
       <span>{selected.length} selected</span>
