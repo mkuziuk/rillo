@@ -12,6 +12,8 @@ The [Codex notes demo](codex-notes.webp), [source screenshot](codex-notes.png), 
 
 The [wide reader](reader-panels.png), [shared sidebar](reader-sidebar.png), [panel recording](reader-panels.webp) and [chat appearance example](chat-appearance.png) use page 367 and nearby thumbnails from *Notes on Diffy Qs*, v6.12, © 2008–2026 Jiří Lebl. The pages are scaled and tinted. The recording adds a pointer. These adaptations are licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
+The [Sepia canvas](canvas-sepia.png) and [paper color recording](canvas-sepia.webp) use page 367 of *Notes on Diffy Qs*, v6.12, © 2008–2026 Jiří Lebl, scaled and tinted. The example uses a scripted reply and adds a pointer to the recording. These adaptations are licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
 The [pairing recording](tablet-writing.webp) adds a frame and pen pointer. The full screen demo uses a simulated tablet viewport. Codex replies are scripted. The [comparison](compare-sources.png) measures the period increase over the small-angle prediction. At 60°, Lebl’s integral gives 7.32% and the first correction gives 6.85%.
 
 ## Page previews
