@@ -157,6 +157,39 @@ test('matches both panels to each paper by default without altering PDF pixels',
   await expect(r.sheet(1).locator('canvas')).toHaveCSS('mix-blend-mode', 'screen')
 })
 
+test('updates button colors on the first frame when toggling Match book', async ({ reader: r }) => {
+  const p = r.page
+  await p.emulateMedia({ colorScheme: 'light', reducedMotion: 'no-preference' })
+  await r.pdf()
+  await r.button('Ask Codex').click()
+  await r.button('Table of contents').click()
+  await r.button('Reading settings').click()
+  await r.button('Night').click()
+  const toggle = p.getByRole('switch', { name: 'Match book' })
+  await toggle.hover()
+  for (const scheme of ['light', 'dark']) {
+    const { first, settled, colorScheme } = await toggle.evaluate(async (toggle: HTMLElement) => {
+      const buttons = [...document.querySelectorAll('.reader button, .reading-settings button')]
+      const colors = () =>
+        buttons.map((button) => {
+          const { color, backgroundColor, boxShadow } = getComputedStyle(button)
+          return [color, backgroundColor, boxShadow]
+        })
+      const settle = () =>
+        Promise.all(buttons.flatMap((button) => button.getAnimations().map((a) => a.finished)))
+      await settle()
+      toggle.click()
+      await new Promise(requestAnimationFrame)
+      const { colorScheme } = getComputedStyle(toggle)
+      const first = colors()
+      await settle()
+      return { first, settled: colors(), colorScheme }
+    })
+    expect(colorScheme).toBe(scheme)
+    expect(first).toEqual(settled)
+  }
+})
+
 test('remembers Match book globally and honors a book’s own choice after restart', async ({
   reader: r,
 }) => {

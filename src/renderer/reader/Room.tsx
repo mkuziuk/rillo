@@ -103,6 +103,20 @@ function ReaderFrame({
       }) as CSSProperties,
     [paper, match],
   )
+  const previousStyle = useRef(style)
+  useLayoutEffect(() => {
+    if (previousStyle.current === style) return
+    previousStyle.current = style
+    // Buttons normally fade on hover. Apply the new palette in one paint,
+    // including the Reading settings portal, while the switch thumb slides.
+    for (const root of document.querySelectorAll('.reader, .reading-settings')) {
+      for (const animation of root.getAnimations({ subtree: true })) {
+        if (!(animation instanceof CSSTransition)) continue
+        const property = animation.transitionProperty
+        if (property.endsWith('color') || property === 'box-shadow') animation.finish()
+      }
+    }
+  }, [style])
   return (
     <PanelThemeContext.Provider value={match ? style : undefined}>
       <main
