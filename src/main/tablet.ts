@@ -63,6 +63,17 @@ function tabletItem(item: CanvasItem): CanvasItem {
   return picture
 }
 
+function tabletEdit(edit: DrawingEdit): DrawingEdit {
+  if (!('item' in edit)) return edit
+  const item = tabletItem(edit.item)
+  if (edit.type === 'replace' && edit.fields?.includes('visual')) {
+    // Keep Undo aligned even when a new setting produces identical pixels.
+    const fields = edit.fields.filter((key) => key !== 'visual')
+    return { ...edit, item, fields: fields.length ? fields : ['src'] }
+  }
+  return { ...edit, item }
+}
+
 export class TabletSession {
   readonly id = randomUUID()
   private readonly invite = newKey()
@@ -440,9 +451,7 @@ export class TabletSession {
         type: 'patch',
         revision: ++this.revision,
         seq: this.saved,
-        actions: edit.actions.map((action) =>
-          'item' in action ? { ...action, item: tabletItem(action.item) } : action,
-        ),
+        actions: edit.actions.map(tabletEdit),
       }
       this.pending.push(patch)
       if (this.pending.length > 60) this.pending.shift()

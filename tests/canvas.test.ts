@@ -12,6 +12,7 @@ import {
 import { scaleRange, transformItems, translation } from '../src/shared/canvasTransform'
 import { enclosed, rectangle } from '../src/renderer/canvas/selection'
 import { compilePlot, samplePlot } from '../src/shared/plot'
+import { maxFigureActions, recordFigureAction, type FigureAction } from '../src/shared/figure'
 import { paperInk, inkColor } from '../src/renderer/canvas/paint'
 import { trimPictures } from '../src/renderer/canvas/document'
 import {
@@ -185,8 +186,12 @@ describe('canvas images', () => {
     width: 400,
     height: 200,
   }
-  it('keeps bounded visual source with the cropped and moved still', () => {
-    const visual = { title: 'Graph', height: 200, html: '<input type="range">' }
+  it('keeps bounded visual source and settings with the cropped and moved still', () => {
+    const state: FigureAction[] = [
+      ['range', [0], 42],
+      ['click', [1, 0], 0.6, 0.25],
+    ]
+    const visual = { title: 'Graph', height: 200, html: '<input type="range">', state }
     const item = { ...picture, visual }
     const cropped = cropPicture(item, { ...fullImage, left: 0.1 })
     const moved = transformItems([cropped], [0], translation(5, 12))
@@ -201,6 +206,19 @@ describe('canvas images', () => {
       { ...visual, height: 0 },
       { ...visual, height: 120.5 },
       { ...visual, height: 1601 },
+      { ...visual, state: null },
+      { ...visual, state: new Array(1) },
+      { ...visual, state: Array(maxFigureActions + 1).fill(state[0]) },
+      { ...visual, state: [['number', [2], Infinity]] },
+      { ...visual, state: [['click', [-1], 0.1, 0.2]] },
+      { ...visual, state: [['click', [0], 0.2, 1.1]] },
+      { ...visual, state: [['drag', [1], 0.1, 0.2, NaN, 0.8]] },
+      { ...visual, state: [['drag', [1], 0.1, 0.2]] },
+      { ...visual, state: [['click', [1, 2], 0.5, '<script>']] },
+      { ...visual, state: [['checkbox', [0], 2]] },
+      { ...visual, state: [['range', Array(33).fill(1), 2]] },
+      { ...visual, state: [['select', [0], 'private text']] },
+      { ...visual, state: [['password', [0], 1]] },
     ])
       expect(() => checkCanvas([{ ...item, visual: invalid } as Picture])).toThrow()
     expect(() => checkCanvas(Array(17).fill(item))).toThrow('16 images')
@@ -208,6 +226,22 @@ describe('canvas images', () => {
     expect(canvasEdits([edit], false, [])).toMatchObject([edit])
     for (const invalid of [{ html: visual.html }, { title: '' }, { width: -1 }])
       expect(() => canvasEdits([{ ...edit, ...invalid }], false, [])).toThrow()
+  })
+  it('compacts continuous input and keeps control changes in order around button presses', () => {
+    const state: FigureAction[] = []
+    for (let i = 0; i < 1000; i++) recordFigureAction(state, ['range', [0, 1], i])
+    recordFigureAction(state, ['click', [2], 0.25, 0.75])
+    recordFigureAction(state, ['range', [0, 1], 10])
+    recordFigureAction(state, ['range', [0, 2], 20])
+    expect(state).toEqual([
+      ['range', [0, 1], 999],
+      ['click', [2], 0.25, 0.75],
+      ['range', [0, 1], 10],
+      ['range', [0, 2], 20],
+    ])
+    while (state.length < maxFigureActions) recordFigureAction(state, ['click', [2], 0, 0])
+    expect(recordFigureAction(state, ['click', [3], 0, 0])).toBe(false)
+    expect(state).toHaveLength(maxFigureActions)
   })
   it('trims all four edges in place and leaves only visible pixels selectable', () => {
     const left = cropEdge(picture, 'left', 100)

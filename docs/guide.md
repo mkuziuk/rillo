@@ -120,7 +120,9 @@ Move the slider and choose **Enlarge visual**. Press **Esc** to return at the sa
 
 Choose **Add to canvas** under the graph or in its enlarged view. Your first canvas opens on the current page. If the book already has drawings, choose one of the thumbnails or **New canvas**. Move the graph into place, draw on it and choose **Save**.
 
-Choose **Interact** to try the controls. **Done** returns to drawing. The note keeps its own copy even if you delete the chat. Each session starts with the original values. Note previews, exports and paired tablets show a still image.
+Choose **Interact** to move a slider or select a point on a diagram. **Done** or **Esc** updates the still on the canvas. Choose **Save** to keep your settings with the note, even if you delete the chat. [Watch the graph reopen at 82°](canvas-sepia.webp).
+
+Rillo remembers sliders, number and color settings, checkboxes, radio buttons, menu choices and button presses. It can also restore points you click or drag on a plot. Rillo skips free text, passwords and file inputs. Animations and randomized examples can restart. Note previews, exports and paired tablets show the updated still.
 
 With **Full access** on, you can also ask Codex to save a visual from the current reply or recent conversation. If two visuals share a title, Codex uses the latest one.
 

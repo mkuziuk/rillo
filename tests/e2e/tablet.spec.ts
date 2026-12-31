@@ -2234,3 +2234,47 @@ test('paired label edits and new strokes retain the reading page through Undo an
   })
   expect(await itemsFor(r, id)).toEqual([expect.objectContaining({ type: 'text', text: 'Trip' })])
 })
+
+test('finishes a live figure before sharing or leaving the desktop canvas', async ({
+  reader: r,
+}) => {
+  await enableWriting(r)
+  await r.pdf()
+  const book = (await r.shelf()).books.find((b) => b.title === 'Harbor Almanac')!
+  await r.button('Ask Codex').click()
+  await r.allowSpoilers()
+  await r.ask('Make the square interactive')
+  await r.button('Add to canvas').click()
+  await r.button('Edit').click()
+  await r.label('Note').fill('Compare areas')
+  await r.button('Canvas').click()
+  const pad = await tablet(r)
+  const frame = r.page.frameLocator('.canvas-live iframe')
+  await r.button('Interact').click()
+  await frame.getByRole('slider').press('ArrowRight')
+  await expect(frame.locator('output')).toHaveText('16')
+  await pair(r, pad, true)
+  await expect(tool(pad, 'Interact')).toHaveCount(0)
+  await r.button('Show tablet canvas').click()
+  await r.button('Interact').click()
+  await expect(frame.locator('output')).toHaveText('16')
+  await frame.getByRole('slider').press('ArrowRight')
+  await draw(pad, 160)
+  await saved(pad)
+  await r.button('Read note text').click()
+  await expect(r.page.locator('.note-reading')).toContainText('Compare areas')
+  expect(await itemsFor(r, book.id)).toMatchObject([
+    { type: 'image', visual: { state: [['range', expect.any(Array), 5]] } },
+    { type: 'pen' },
+  ])
+  await r.button('Canvas').click()
+  await r.button('Interact').click()
+  await expect(frame.locator('output')).toHaveText('25')
+  await frame.getByRole('slider').press('ArrowRight')
+  await r.button('Back to book').click()
+  await expect(r.page.locator('.tablet-mirror')).toBeHidden()
+  expect(await itemsFor(r, book.id)).toMatchObject([
+    { type: 'image', visual: { state: [['range', expect.any(Array), 6]] } },
+    { type: 'pen' },
+  ])
+})

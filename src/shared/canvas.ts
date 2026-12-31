@@ -1,4 +1,5 @@
 import { samplePlot } from './plot'
+import { checkFigureState, type FigureAction } from './figure'
 import { papers } from './paper'
 import {
   maxVisualTitle,
@@ -49,7 +50,8 @@ export type Crop = { left: number; top: number; right: number; bottom: number }
 export const fullImage: Crop = { left: 0, top: 0, right: 1, bottom: 1 }
 // A visual's still is ordinary artwork for ink, previews and exports. Keep
 // the source in the editable drawing only, independent of the original chat.
-export type Picture = Rect & { type: 'image'; src: string; crop?: Crop; visual?: ChatVisual }
+export type CanvasFigure = ChatVisual & { state?: FigureAction[] }
+export type Picture = Rect & { type: 'image'; src: string; crop?: Crop; visual?: CanvasFigure }
 export const canvasVisualLayout = (paper: Paper) => ({
   width: 480,
   fontSize: 16,
@@ -202,7 +204,7 @@ export function checkCanvas(items: CanvasItem[]) {
       if (item.crop !== undefined && !validCrop(item.crop))
         throw new Error('Choose a crop inside the original image.')
       if (item.visual !== undefined) {
-        const { title, html, height } = item.visual ?? {}
+        const { title, html, height, state } = item.visual ?? {}
         if (
           typeof title !== 'string' ||
           !title.trim() ||
@@ -213,6 +215,10 @@ export function checkCanvas(items: CanvasItem[]) {
           throw new Error('Invalid canvas visual.')
         visualSource(html)
         bytes += html.length
+        if (state !== undefined) {
+          checkFigureState(state)
+          bytes += JSON.stringify(state).length
+        }
       }
       if (++images > maxImages) throw new Error('Use up to 16 images on one canvas.')
       bytes += item.src.length

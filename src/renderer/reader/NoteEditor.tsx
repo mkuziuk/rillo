@@ -268,14 +268,16 @@ export function NoteEditor({
   const scroll = useRef({ edit: 0, read: 0 })
 
   function switchMode(next: NoteMode) {
-    if (busy) return
+    if (busy || next === mode) return
     if (next === 'canvas' && sharedId && !insert && (sharing || initial.canvas)) {
       void sendToTablet(true)
       return
     }
     const current = editing ? view.current?.scrollDOM : preview.current
     if (current && mode !== 'canvas') scroll.current[mode] = current.scrollTop
-    setMode(next)
+    const finishing = board.current?.visual?.finish()
+    if (finishing) void finishing.then((items) => items && setMode(next))
+    else setMode(next)
   }
   const input = useCallback(
     (container: HTMLDivElement | null) => {
@@ -314,17 +316,26 @@ export function NoteEditor({
   function close() {
     if (saving || busy || sending) return
     // Cancelling the unedited copy leaves the original in chat.
-    if (noteChanged || (draft && draft !== inserted.current)) setConfirm(true)
+    if (noteChanged || (draft && draft !== inserted.current) || board.current?.visual?.changed())
+      setConfirm(true)
     else onClose()
   }
   function go(location: Citation) {
     onClose()
     onGo(location)
   }
-  async function currentMark(): Promise<Mark> {
+  async function currentMark(): Promise<Mark | undefined> {
     // Keep Markdown indentation and hard line breaks exactly as written.
     const text = note.trim() ? note : ''
-    const canvas = draft === undefined ? initial.canvas : await renderDraft()
+    // Saving directly from the live figure must use the finished drawing,
+    // even though this callback still holds the draft from before Done.
+    const finished = await board.current?.visual?.finish()
+    if (finished === null) return
+    const canvas = finished
+      ? await import('../canvas/document').then((m) => m.canvasNote(finished, undefined, sources))
+      : draft === undefined
+        ? initial.canvas
+        : await renderDraft()
     const next: Mark = {
       ...initial,
       ...location,
@@ -349,8 +360,10 @@ export function NoteEditor({
     if (!canSave) return
     setSaving(true)
     try {
+      const mark = await currentMark()
+      if (!mark) return setSaving(false)
       const success = await onSave(
-        await currentMark(),
+        mark,
         initial.canvas?.key ?? null,
         openedExisting ? initial : undefined,
       )
@@ -365,12 +378,14 @@ export function NoteEditor({
     if (!writeOnTablet || !canShare) return
     setSending(true)
     try {
+      const mark = await currentMark()
+      if (!mark) return
       const target = tabletNote(
-        await currentMark(),
+        mark,
         page,
         !!reading.pageLabels,
         openedExisting ? initial : undefined,
-        changed && canSave,
+        (changed || mark.canvas?.key !== initial.canvas?.key) && canSave,
       )
       if (await writeOnTablet(target, mirror)) onClose()
     } catch (e) {
@@ -558,7 +573,7 @@ export function NoteEditor({
           sources={writtenAt.current}
           visible={drawing}
           onChange={(items) => {
-            if (insert && busy) inserted.current = items
+            if (insert && busy && !inserted.current) inserted.current = items
             setDraft(items)
           }}
           onBusy={setBusy}

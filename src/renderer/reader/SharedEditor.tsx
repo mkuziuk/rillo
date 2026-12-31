@@ -18,6 +18,22 @@ export default function SharedEditor({
 }) {
   const { error } = useApp()
   const ref = useRef<CanvasHandle>(null)
+  function leave(action: () => void) {
+    const visual = ref.current?.visual
+    if (session.writing && !visual) return
+    const finishing = visual?.finish()
+    if (!finishing) return action()
+    // A shared note autosaves. Wait for the new still to reach storage before
+    // opening the text editor with its copy of the mark.
+    void finishing
+      .then((items) => {
+        if (items) return session.transition(async () => action())
+      })
+      .catch(error)
+  }
+  async function end() {
+    if ((await ref.current?.visual?.finish()) !== null) await session.end()
+  }
   return (
     <Modal
       title="Shared canvas"
@@ -27,9 +43,7 @@ export default function SharedEditor({
       onEscapeKeyDown={(e) => {
         if (ref.current?.escape()) e.preventDefault()
       }}
-      onClose={() => {
-        if (!session.writing) close()
-      }}
+      onClose={() => leave(close)}
       headingActions={
         <>
           {children}
@@ -37,7 +51,7 @@ export default function SharedEditor({
             <IconButton
               label="Read note text"
               disabled={session.changing || session.pending}
-              onClick={readText}
+              onClick={() => leave(readText)}
             >
               <BookOpen size={17} />
             </IconButton>
@@ -59,16 +73,11 @@ export default function SharedEditor({
           <button
             className="text-btn"
             disabled={session.changing}
-            onClick={() => void session.end().catch(error)}
+            onClick={() => void end().catch(error)}
           >
             End session
           </button>
-          <button
-            className="btn toned"
-            onClick={() => {
-              if (!session.writing) close()
-            }}
-          >
+          <button className="btn toned" onClick={() => leave(close)}>
             Back to book
           </button>
         </>

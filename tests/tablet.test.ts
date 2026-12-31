@@ -3,7 +3,13 @@ import type { NetworkInterfaceInfo } from 'node:os'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebSocket } from 'ws'
 import { tabletAddresses, TabletSession } from '../src/main/tablet'
-import { cropPicture, defaultWidths, fullImage, maxStroke } from '../src/shared/canvas'
+import {
+  cropPicture,
+  defaultWidths,
+  fullImage,
+  maxStroke,
+  type Picture,
+} from '../src/shared/canvas'
 import { transformItems, translation } from '../src/shared/canvasTransform'
 import { readEdits, readTools, TabletDrawing, type TabletEvent } from '../src/shared/tablet'
 import { keyString, newKey, readKey, seal, unseal } from '../src/shared/tabletWire'
@@ -23,8 +29,8 @@ const picture = {
 const page = { page: 522, pdf: true, items: [picture], keepInk: false }
 const figure = {
   ...picture,
-  visual: { title: 'Graph', height: 64, html: '<input type="range">' },
-}
+  visual: { title: 'Graph', height: 64, html: '<input type="range">', state: [['range', [0], 42]] },
+} satisfies Picture
 
 describe('tablet ink', () => {
   it('keeps visual source on the desktop through tablet edits', () => {
@@ -524,6 +530,19 @@ describe('local tablet host', () => {
       revision: 1,
       seq: 0,
       actions: [{ type: 'add', id: 2, item: picture }],
+    })
+    const updated = reply(ws)
+    session.commit(
+      'note',
+      { items: [figure, figure], ids: [1, 2] },
+      { actions: [{ type: 'replace', id: 3, target: 2, item: figure, fields: ['visual'] }] },
+      () => {},
+    )
+    expect(await updated).toEqual({
+      type: 'patch',
+      revision: 2,
+      seq: 0,
+      actions: [{ type: 'replace', id: 3, target: 2, item: picture, fields: ['src'] }],
     })
   })
 

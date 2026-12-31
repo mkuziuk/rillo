@@ -7,13 +7,16 @@ import {
   isSegment,
   maxImageLength,
   maxImages,
+  maxObjectSize,
   rasterImage,
   type CanvasEdit,
+  type CanvasFigure,
   type CanvasItem,
   type CanvasNote,
   type Picture,
   type Point,
 } from '../../shared/canvas'
+import type { FigureAction } from '../../shared/figure'
 import { scaleRange, transformItems } from '../../shared/canvasTransform'
 import type { Box, ChatVisual, Citation, Clip, Mark } from '../../shared/model'
 import { papers } from '../../shared/paper'
@@ -134,15 +137,29 @@ export async function pictureFrom(
 
 export type VisualInsert = { visual: ChatVisual; sources: Citation[] }
 
-export async function pictureForVisual({ visual, sources }: VisualInsert): Promise<Picture> {
+async function renderFigure(visual: ChatVisual, state?: FigureAction[]) {
   const paper = canvasPaper()
   const { width } = canvasVisualLayout(paper)
-  const { image, height } = await window.rillo.canvasVisual(visual.html, paper)
+  const { image, height } = await window.rillo.canvasVisual(visual.html, paper, state)
   // Keep the original text and line art lossless when it fits the image budget.
   const picture: Picture = rasterImage(image)
     ? { type: 'image', src: image, width, height, ...center }
     : await pictureFrom(image, center, width)
-  return sourced({ ...picture, visual: { ...visual, height } }, sources)
+  return { ...picture, visual: { ...visual, height, state } }
+}
+
+export async function pictureForVisual({ visual, sources }: VisualInsert): Promise<Picture> {
+  return sourced(await renderFigure(visual), sources)
+}
+
+export async function updateFigure(
+  item: Picture & { visual: CanvasFigure },
+  state: FigureAction[],
+) {
+  const { src, visual } = await renderFigure(item.visual, state)
+  // Preserve the scale, crop, origin and top edge under any existing ink.
+  const height = rounded((item.height * visual.height) / item.visual.height)
+  return { ...item, src, visual, height: Math.max(16, Math.min(height, maxObjectSize)) }
 }
 
 function previewLayout(items: CanvasItem[]) {

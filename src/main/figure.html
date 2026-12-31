@@ -1,0 +1,170 @@
+<script data-state="">
+  // Only canvas copies get this script. Recreate the figure from its original
+  // source and let its own handlers update the drawing and private variables.
+  ;(() => {
+    const saved = JSON.parse(decodeURIComponent(document.currentScript.dataset.state))
+    document.currentScript.remove()
+    let restoring = saved.length > 0
+    // Never save keys, free text, links or clicks inside text editors.
+    const excluded = 'a, label, input:not([type=button]), select, textarea, [contenteditable]'
+    const fraction = (n) => Math.round(Math.max(0, Math.min(1, n)) * 10000) / 10000
+    const point = (event, box) => [
+      box.width ? fraction((event.clientX - box.x) / box.width) : 0.5,
+      box.height ? fraction((event.clientY - box.y) / box.height) : 0.5,
+    ]
+    const pathFor = (node) => {
+      const path = []
+      while (node && node !== document.body && path.length < 32) {
+        const parent = node.parentElement
+        if (!parent) return
+        path.unshift(Array.prototype.indexOf.call(parent.children, node))
+        node = parent
+      }
+      if (node === document.body && path.length) return path
+    }
+
+    if (parent !== window) {
+      // Establish the channel before the generated script runs. A normal
+      // postMessage from the figure must never edit the reader's canvas.
+      const { port1, port2 } = new MessageChannel()
+      parent.postMessage({ type: 'figure-controls' }, 'rillo://app', [port2])
+      const post = port1.postMessage.bind(port1)
+      // Remember the endpoints of a dragged handle relative to its plot.
+      // The handle itself may move, or be replaced, during the gesture.
+      let start, dragged
+      addEventListener(
+        'pointerdown',
+        (event) => {
+          if (restoring || !event.isTrusted || !event.isPrimary) return
+          start = dragged = undefined
+          const node = event.target
+          const plot = node.closest('svg, canvas')
+          if (!plot || event.button || node.closest(excluded)) return
+          const path = pathFor(node)
+          if (path) start = { event, path, box: plot.getBoundingClientRect() }
+        },
+        true,
+      )
+      addEventListener(
+        'pointerup',
+        (event) => {
+          if (!start || !event.isTrusted || start.event.pointerId !== event.pointerId) return
+          const { event: down, path, box } = start
+          start = undefined
+          if (Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) < 3) return
+          dragged = event.pointerId
+          post(['drag', path, ...point(down, box), ...point(event, box)])
+        },
+        true,
+      )
+      const record = (event) => {
+        if (restoring || !event.isTrusted) return
+        const node = event.target
+        const path = pathFor(node)
+        if (!path) return
+        const send = (kind, ...values) => post([kind, path, ...values])
+        // A scripted checkbox.click() can produce a trusted input event.
+        // Only the activating click itself distinguishes a real user choice.
+        if (
+          node instanceof HTMLInputElement &&
+          (node.type === 'checkbox' || node.type === 'radio')
+        ) {
+          if (event.type === 'click') send(node.type, Number(node.checked))
+          return
+        }
+        if (event.type === 'input') {
+          if (node instanceof HTMLSelectElement && !node.multiple)
+            send('select', node.selectedIndex)
+          if (!(node instanceof HTMLInputElement)) return
+          const type = node.type
+          if (type === 'range' || type === 'number') send(type, node.valueAsNumber)
+          if (type === 'color') send(type, parseInt(node.value.slice(1), 16))
+          return
+        }
+        if (node.closest(excluded) || (event.detail && dragged === event.pointerId)) return
+        if (
+          !node.closest(
+            'button, input[type=button], summary, svg, canvas, [role=button], [onclick]',
+          ) &&
+          getComputedStyle(node).cursor !== 'pointer'
+        )
+          return
+        send('click', ...(event.detail ? point(event, node.getBoundingClientRect()) : [0.5, 0.5]))
+      }
+      addEventListener('input', record, true)
+      addEventListener('click', record, true)
+    }
+
+    function restore([kind, path, value, y, endX, endY]) {
+      let node = document.body
+      for (const index of path) {
+        node = node.children[index]
+        if (!node) return
+      }
+      if (kind === 'click' || kind === 'drag') {
+        if (node.closest(excluded)) return
+        const plot = kind === 'drag' ? node.closest('svg, canvas') : node
+        if (!plot) return
+        const box = plot.getBoundingClientRect()
+        const options = {
+          bubbles: true,
+          cancelable: true,
+          pointerType: 'mouse',
+          pointerId: 1,
+          isPrimary: true,
+          buttons: 1,
+          clientX: box.x + box.width * value,
+          clientY: box.y + box.height * y,
+        }
+        const emit = (type) => {
+          const target = node.isConnected ? node : plot
+          target.dispatchEvent(new PointerEvent('pointer' + type, options))
+          target.dispatchEvent(new MouseEvent('mouse' + type, options))
+        }
+        emit('down')
+        if (kind === 'drag') {
+          options.clientX = box.x + box.width * endX
+          options.clientY = box.y + box.height * endY
+          emit('move')
+        }
+        options.buttons = 0
+        emit('up')
+        node.dispatchEvent(new PointerEvent('click', { ...options, detail: 1 }))
+        return
+      }
+      if (kind === 'select') {
+        if (!(node instanceof HTMLSelectElement) || value >= node.options.length) return
+        node.selectedIndex = value
+      } else {
+        if (!(node instanceof HTMLInputElement) || node.type !== kind) return
+        if (kind === 'checkbox' || kind === 'radio') {
+          if (node.checked !== !!value) node.click()
+          return
+        }
+        if (kind === 'color') node.value = '#' + value.toString(16).padStart(6, '0')
+        else node.valueAsNumber = value
+      }
+      node.dispatchEvent(new Event('input', { bubbles: true }))
+      node.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+    function resume() {
+      // A new cross-process frame can load at 0 × 0 before its first layout.
+      // Wait for real geometry before restoring a point on a responsive plot.
+      if (!innerWidth || !innerHeight) {
+        addEventListener('resize', () => requestAnimationFrame(resume), { once: true })
+        return
+      }
+      try {
+        for (const action of saved) restore(action)
+      } finally {
+        restoring = false
+      }
+      // An expanded explanation should be visible in the still, even if its
+      // opening transition normally takes longer than the offscreen capture.
+      for (const a of document.getAnimations()) {
+        if (Number.isFinite(a.effect?.getComputedTiming().endTime) && a.playbackRate) a.finish()
+      }
+    }
+    if (saved.length) addEventListener('load', () => requestAnimationFrame(resume), { once: true })
+  })()
+</script>

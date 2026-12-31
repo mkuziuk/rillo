@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { visualHeight, type ChatVisual, type VisualLayout } from '../../shared/model'
+import { validFigureAction, type FigureAction } from '../../shared/figure'
 import { useCurrent } from './interactions'
 
 // Chat and canvas use the same single-use, opaque-origin document. Only
@@ -8,12 +9,15 @@ export function VisualFrame({
   visual,
   frame,
   layout,
+  state,
   autoFocus,
   ...events
 }: {
   visual: ChatVisual
   frame: RefObject<HTMLIFrameElement | null>
   layout: () => VisualLayout
+  state?: FigureAction[]
+  onAction?: (action: FigureAction) => void
   autoFocus?: boolean
   onEscape: () => void
   onError: () => void
@@ -26,7 +30,7 @@ export function VisualFrame({
   const loaded = useRef('')
   useEffect(() => {
     let live = true
-    void window.rillo.visualURL(visual.html, appearance.current()).then(
+    void window.rillo.visualURL(visual.html, appearance.current(), state).then(
       (src) => {
         if (live) setURL(src)
       },
@@ -37,7 +41,7 @@ export function VisualFrame({
     return () => {
       live = false
     }
-  }, [visual.html, appearance, handlers])
+  }, [visual.html, state, appearance, handlers])
 
   const updateAppearance = useCallback(() => {
     const { dark, fontSize } = layout()
@@ -56,12 +60,19 @@ export function VisualFrame({
   useLayoutEffect(() => {
     if (!url) return
     let update = 0
+    let controls: MessagePort | undefined
     const timeout = window.setTimeout(() => handlers.current.onError(), 8000)
     const receive = (event: MessageEvent) => {
       if (!frame.current || event.source !== frame.current.contentWindow || event.origin !== 'null')
         return
       const { type, height } = event.data ?? {}
       if (type === 'interaction') handlers.current.onInteract?.()
+      if (type === 'figure-controls' && handlers.current.onAction && !controls && event.ports[0]) {
+        controls = event.ports[0]
+        controls.onmessage = ({ data }) => {
+          if (validFigureAction(data)) handlers.current.onAction?.(data)
+        }
+      }
       if (type === 'escape') {
         cancelAnimationFrame(update)
         handlers.current.onEscape()
@@ -78,6 +89,7 @@ export function VisualFrame({
     }
     window.addEventListener('message', receive)
     return () => {
+      controls?.close()
       window.clearTimeout(timeout)
       cancelAnimationFrame(update)
       window.removeEventListener('message', receive)

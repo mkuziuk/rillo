@@ -29,6 +29,7 @@ import {
   isSegment,
   maxText,
   validWidths,
+  type CanvasFigure,
   type CanvasItem,
   type Ink,
   type Label,
@@ -38,13 +39,14 @@ import {
   type ToolWidths,
 } from '../../shared/canvas'
 import { transformItems, translation, type CanvasTransform } from '../../shared/canvasTransform'
-import { errorMessage, type ChatVisual, type Paper, type TabletTools } from '../../shared/model'
+import { errorMessage, type Paper, type TabletTools } from '../../shared/model'
+import { recordFigureAction, type FigureAction } from '../../shared/figure'
 import { papers } from '../../shared/paper'
 import type { TabletDrawing, DrawingEdit, Scene } from '../../shared/tablet'
 import { cx, isTyping, useCurrent } from '../components/interactions'
 import type { desktopSources, LabelPaste } from './sourceEdits'
 import { InputHistory } from '../reader/inputHistory'
-import { pictureFrom, picturesFor, trimPictures } from './document'
+import { pictureFrom, picturesFor, trimPictures, updateFigure } from './document'
 import {
   fitView,
   font,
@@ -69,9 +71,13 @@ import './canvas.css'
 export type CanvasHandle = {
   escape: () => boolean
   focus: () => void
+  visual?: {
+    finish: () => Promise<CanvasItem[] | null> | undefined
+    changed: () => boolean
+  }
 }
 
-type Figure = Picture & { visual: ChatVisual }
+type Figure = Picture & { visual: CanvasFigure }
 function isFigure(item: CanvasItem | undefined): item is Figure {
   return item?.type === 'image' && !!item.visual
 }
@@ -82,6 +88,7 @@ export type VisualControls = {
   playing?: Figure
   view: View
   play: (item?: Figure) => void
+  record: (action: FigureAction) => void
   fail: () => void
 }
 
@@ -255,6 +262,9 @@ export function CanvasBoard({
   const [paper, setPaper] = useState(canvasPaper)
   const dark = !!papers[paper].dark
   const [playing, setPlaying] = useState<Figure>()
+  const actions = useRef<FigureAction[] | undefined>(undefined)
+  const pendingFigure = useRef<Promise<CanvasItem[] | null> | undefined>(undefined)
+  const [updating, setUpdating] = useState(false)
   const active = items[selected]
   const selectedStroke = active && 'points' in active ? active : undefined
   const previewSize = selectedStroke ? previewWidth : undefined
@@ -286,7 +296,12 @@ export function CanvasBoard({
   const editingPlot = plot === undefined ? undefined : items[plot]
   const focus = () => canvas.current?.focus({ preventScroll: true })
   function play(item?: Figure) {
-    if (item) select(items.indexOf(item))
+    if (!item) {
+      void finishVisual()
+      return
+    }
+    select(items.indexOf(item))
+    actions.current = undefined
     setPlaying(item)
     setError('')
     focus()
@@ -338,12 +353,64 @@ export function CanvasBoard({
     change(next)
     return true
   }
+  function record(action: FigureAction) {
+    if (!playing || pendingFigure.current) return
+    const state = (actions.current ??= playing.visual.state?.slice() ?? [])
+    if (!recordFigureAction(state, action)) {
+      actions.current = undefined
+      setPlaying(undefined)
+      setError('Too many steps to save this interaction. The previous figure is unchanged.')
+    }
+  }
+  function visualChanged() {
+    return (
+      !!actions.current && JSON.stringify(actions.current) !== JSON.stringify(playing?.visual.state)
+    )
+  }
+  // Finish the whole interaction as a single drawing edit. The live document
+  // stays visible while its replacement still is rendered offscreen.
+  function finishVisual() {
+    if (pendingFigure.current) return pendingFigure.current
+    if (!playing) return
+    const state = actions.current
+    if (!state || !visualChanged()) {
+      actions.current = undefined
+      setPlaying(undefined)
+      return
+    }
+    const item = playing
+    setUpdating(true)
+    onBusy?.(true)
+    pendingFigure.current = updateFigure(item, state)
+      .then(async (picture) => {
+        const images = await picturesFor([picture], pictures.current)
+        const current = now.current.items
+        const index = current.indexOf(item)
+        if (!canvas.current || index < 0) return null
+        const next = replaceAt(current, index, picture)
+        if (!commit(next)) return null
+        for (const [src, img] of images) pictures.current.set(src, img)
+        return next
+      })
+      .catch(() => {
+        setError('Couldn’t update the figure. The previous version is unchanged.')
+        return null
+      })
+      .finally(() => {
+        actions.current = undefined
+        pendingFigure.current = undefined
+        setUpdating(false)
+        setPlaying(undefined)
+        onBusy?.(false)
+      })
+    return pendingFigure.current
+  }
   function removeSelected() {
     const removing = new Set(selection)
     if (removing.size && commit(items.filter((_, i) => !removing.has(i)))) select(-1)
   }
   function history(forward: boolean) {
-    if (previewWidth !== undefined) return
+    if (playing || previewWidth !== undefined) return
     if (popup) closePopup()
     if (live) {
       const edit = live.drawing.history(forward)
@@ -431,17 +498,21 @@ export function CanvasBoard({
   const interacting =
     pointer.active || !!typing || importing || plot !== undefined || previewWidth !== undefined
   useLayoutEffect(() => {
+    if (!playing && visible && !interacting) focus()
+  }, [playing])
+  useLayoutEffect(() => {
     if (playing && (!visible || active !== playing || tool !== 'select' || interacting))
-      setPlaying(undefined)
+      void finishVisual()
   }, [visible, active, playing, tool, interacting])
   const figures =
     visible && !live?.tablet && tool === 'select' && !interacting
       ? (selection.length ? [active] : items).filter(isFigure)
       : []
+  const liveFigure = figures.length ? playing : undefined
   const channel = useCurrent(live)
   useLayoutEffect(() => {
-    channel.current?.writing(interacting)
-  }, [interacting])
+    channel.current?.writing(interacting || !!playing)
+  }, [interacting, playing])
   useLayoutEffect(() => () => channel.current?.writing(false), [])
 
   // A move, a text box or a plot editor owns its starting frame until it
@@ -449,7 +520,7 @@ export function CanvasBoard({
   // the board without stealing the current selection or resetting the camera.
   const incoming = live?.drawing.scene
   useLayoutEffect(() => {
-    if (!incoming || interacting || base.current === incoming) return
+    if (!incoming || interacting || playing || base.current === incoming) return
     const previous = base.current
     const before = previous?.items
     base.current = incoming
@@ -467,7 +538,7 @@ export function CanvasBoard({
         (!viewLocked || objectOverflow(i, view, node.clientWidth, node.clientHeight)),
     )
     if (needsFit) setView(fitView(incoming.items, node.clientWidth, node.clientHeight))
-  }, [incoming, interacting])
+  }, [incoming, interacting, playing])
   useEffect(() => {
     if (!live || (!pictures.current.size && !items.some((i) => i.type === 'image'))) return
     const sources = items.filter((i) => i.type === 'image')
@@ -493,6 +564,7 @@ export function CanvasBoard({
 
   useImperativeHandle(ref, () => ({
     focus,
+    visual: playing && { finish: finishVisual, changed: visualChanged },
     escape() {
       if (playing) {
         play()
@@ -602,8 +674,8 @@ export function CanvasBoard({
     }
     // The live frame replaces the still while interacting, just as a text
     // input replaces its label. Neither overlay belongs in a saved preview.
-    const current = playing
-      ? scene.filter((item) => item !== playing)
+    const current = liveFigure
+      ? scene.filter((item) => item !== liveFigure)
       : typing && typing.index >= 0
         ? scene.filter((_, i) => i !== typing.index)
         : scene
@@ -613,7 +685,7 @@ export function CanvasBoard({
       current,
       pictures.current,
       dark,
-      selecting || playing ? [] : selection,
+      selecting || liveFigure ? [] : selection,
       scene.length > items.length ? items : undefined,
     )
   }, [
@@ -625,7 +697,7 @@ export function CanvasBoard({
     pointer.preview,
     previewSize,
     typing,
-    playing,
+    liveFigure,
     dark,
     imagesReady,
   ])
@@ -806,7 +878,8 @@ export function CanvasBoard({
       style={live?.tablet ? undefined : ({ '--paper': papers[paper].bg } as CSSProperties)}
       data-dark={dark}
       hidden={!visible}
-      inert={!!live?.paused && !interacting}
+      inert={updating || (!!live?.paused && !interacting && !playing)}
+      aria-busy={updating}
       onKeyDown={keys}
       onKeyUp={(e) => {
         if (e.key === ' ') setSpace(false)
@@ -870,7 +943,7 @@ export function CanvasBoard({
         {...pointer.handlers}
         onContextMenu={live?.tablet ? (e) => e.preventDefault() : undefined}
         onPointerDown={(e) => {
-          if (playing) play()
+          if (playing && finishVisual()) return
           if (previewWidth !== undefined) return
           if (popup) closePopup()
           if (typing) {
@@ -986,8 +1059,10 @@ export function CanvasBoard({
                 playing,
                 view,
                 play,
+                record,
                 fail: () => {
-                  play()
+                  actions.current = undefined
+                  setPlaying(undefined)
                   setError('Couldn’t open this visual. Select Interact to try again.')
                 },
               }
@@ -1043,8 +1118,8 @@ export function CanvasBoard({
           insertClip: () => {
             if (image) void addImage(image)
           },
-          canUndo: !!(live ? live.drawing.undo : undo.current).length,
-          canRedo: !!(live ? live.drawing.redo : redo.current).length,
+          canUndo: !playing && !!(live ? live.drawing.undo : undo.current).length,
+          canRedo: !playing && !!(live ? live.drawing.redo : redo.current).length,
           history,
           zoom,
           scale: view.zoom,
