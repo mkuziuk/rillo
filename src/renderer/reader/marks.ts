@@ -2,6 +2,21 @@ import type { Box, Clip, HighlightColor, Mark } from '../../shared/model'
 import { clipSources, sourceLimits } from '../../shared/bookContext'
 import { anchorSources, imageSources, markSources } from '../../shared/noteSources'
 
+export function matchesNote(mark: Mark, page: number | undefined, needle: string) {
+  return [
+    mark.chapter,
+    mark.quote,
+    mark.note,
+    mark.canvas?.label,
+    mark.canvas && 'Canvas',
+    mark.question,
+    page && 'Page ' + page,
+  ]
+    .join(' ')
+    .toLocaleLowerCase()
+    .includes(needle)
+}
+
 export function markFromClip(
   bookId: string,
   clip: Clip,

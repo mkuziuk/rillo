@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import {
   Check,
   ChevronLeft,
@@ -26,10 +27,16 @@ const icons = {
 
 export function CanvasList({
   list,
+  search,
+  selection,
+  renderLabel,
   choose,
   load,
 }: {
   list?: Choices
+  search?: ReactNode
+  selection?: { key: string; caption: string }
+  renderLabel?: (label: string) => ReactNode
   choose: (key: string) => void
   load: (offset: number) => void
 }) {
@@ -43,7 +50,7 @@ export function CanvasList({
   return (
     <div className="canvas-list">
       <div className="canvas-list-heading">
-        <strong>Notes</strong>
+        {search ?? <strong>Notes</strong>}
         {(!!offset || more) && (
           <div>
             <button
@@ -70,23 +77,32 @@ export function CanvasList({
         </button>
       )}
       <div className="canvas-choices" key={offset}>
+        {search && !choices.length && <div className="canvas-list-loading">No matching notes</div>}
         {choices.map(({ key, page, kind, number, label, preview, active }) => {
           const Icon = icons[kind]
+          const caption =
+            key === selection?.key
+              ? selection.caption
+              : label && kind !== 'Drawing' && kind !== 'Page note'
+                ? kind
+                : ''
+          const subtitle = (caption ? caption + ' · ' : '') + 'Page ' + page
           return (
             <button
               key={key}
               aria-current={active ? 'true' : undefined}
+              aria-label={renderLabel && label ? label + ' ' + subtitle : undefined}
               onClick={() => choose(key)}
             >
               <span className="canvas-thumb">
-                {preview ? <img alt="" src={preview} /> : <Icon size={17} />}
+                {preview ? <img alt="" src={preview} loading="lazy" /> : <Icon size={17} />}
               </span>
               <span className="canvas-caption">
                 <strong>
-                  {label || kind}
+                  {label ? (renderLabel?.(label) ?? label) : kind}
                   {number && ' ' + number}
                 </strong>
-                <small>Page {page}</small>
+                <small>{subtitle}</small>
               </span>
               {active && <Check size={17} strokeWidth={2.2} />}
             </button>

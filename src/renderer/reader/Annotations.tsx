@@ -18,7 +18,7 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react'
-import { clamp } from '../../shared/model'
+import { clamp, isSelectedText } from '../../shared/model'
 import { anchorSources } from '../../shared/noteSources'
 import { clipSources } from '../../shared/bookContext'
 import { rememberCopy } from './copied'
@@ -193,7 +193,11 @@ export function SelectionMenu({
   }, [rect, mark, !!tablet, addToCanvas?.label, !!recolorShared])
   useEffect(() => {
     const onOutside = (e: PointerEvent | globalThis.PointerEvent) => {
-      if (e.target instanceof Element && e.target.closest('.ask-toggle')) return
+      // These chat actions consume the selection on click, after pointerdown.
+      if (e.target instanceof Element) {
+        if (e.target.closest('.ask-toggle')) return
+        if (!footnote && isSelectedText(clip) && e.target.closest('.visual-actions')) return
+      }
       if (e.target instanceof Node && !ref.current?.contains(e.target)) dismiss.current()
     }
     const onResize = () => dismiss.current()
@@ -203,7 +207,7 @@ export function SelectionMenu({
       document.removeEventListener('pointerdown', onOutside)
       window.removeEventListener('resize', onResize)
     }
-  }, [dismiss])
+  }, [dismiss, clip, footnote])
   function save(color: HighlightColor) {
     configure({ highlightColor: color })
     if (recolorShared) recolorShared(color)
