@@ -478,12 +478,14 @@ export function Segment<T extends string>({
   label,
   value,
   options,
+  disabled,
   onChange,
   innerRef,
 }: {
   label: string
   value: T
   options: { value: T; label: string; icon?: ReactNode }[]
+  disabled?: boolean
   onChange: (v: T) => void
   innerRef?: Ref<HTMLDivElement>
 }) {
@@ -496,6 +498,7 @@ export function Segment<T extends string>({
           className={cx(value === option.value && 'selected')}
           aria-pressed={option.value === value}
           aria-label={option.label}
+          disabled={disabled}
           onClick={() => onChange(option.value)}
         >
           {option.icon}
