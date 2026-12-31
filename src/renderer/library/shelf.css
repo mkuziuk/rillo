@@ -347,6 +347,11 @@
 }
 .cover-wrap {
   position: relative;
+  /* Skip offscreen covers without shifting rows or clipping hover shadows. */
+  aspect-ratio: 2/3;
+  min-height: 0;
+  content-visibility: auto;
+  overflow-clip-margin: 48px;
 }
 .cover {
   position: relative;
@@ -425,7 +430,6 @@
   place-items: center;
   padding: 4cqw 5.8cqw;
   text-align: center;
-  content-visibility: auto;
   overflow: hidden;
 }
 .cover:has(.type-cover) {

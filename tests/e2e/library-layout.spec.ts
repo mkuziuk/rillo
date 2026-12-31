@@ -159,6 +159,25 @@ test('navigates shelf rows and stops at an incomplete row', async ({ reader: r }
   }
 })
 
+test('switches a scrolled grid to a list without retaining offscreen cover heights', async ({
+  reader: r,
+}) => {
+  await r.size(760, 600)
+  const books = r.page.locator('.book-hit')
+  const files = Array.from({ length: 40 }, (_, i) => r.newDocument('Volume ' + i, i + '.txt'))
+  await r.import(...(await Promise.all(files)))
+  await expect(books).toHaveCount(50)
+  for (const book of [books.last(), books.first()]) {
+    await book.focus()
+    await expect(book.locator('.cover')).toBeInViewport()
+  }
+  await r.button('View options').click()
+  await r.menu('List').click()
+  const rows = r.page.locator('.book-row')
+  await expect(rows).toHaveCount(50)
+  expect(await rows.evaluateAll((els) => new Set(els.map((el) => el.clientHeight)).size)).toBe(1)
+})
+
 test('reorders folders vertically regardless of where the pointer lands horizontally', async ({
   reader: r,
 }) => {

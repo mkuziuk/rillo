@@ -1,4 +1,4 @@
-import { memo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import type { MouseEvent, PointerEvent, RefObject } from 'react'
 import {
   BookOpen,
@@ -102,28 +102,26 @@ export const BookCard = memo(function BookCard({
     actions.current.clear()
     setMenu(true)
   }
-  const trigger = (
-    <IconButton
-      className="book-more small"
-      tip={false}
-      aria-haspopup="menu"
-      aria-expanded={menu}
-      label={'Options for ' + book.title}
-      onClick={menu ? undefined : () => setMenu(true)}
-      onKeyDown={
-        menu
-          ? undefined
-          : (e) => {
-              if (e.key === 'ArrowDown') {
-                e.preventDefault()
-                e.stopPropagation()
-                setMenu(true)
-              }
-            }
-      }
-    >
-      <Ellipsis size={18} />
-    </IconButton>
+  const trigger = useMemo(
+    () => (
+      <IconButton
+        className="book-more small"
+        tip={false}
+        aria-haspopup="menu"
+        aria-expanded={menu}
+        label={'Options for ' + book.title}
+        onClick={menu ? undefined : () => setMenu(true)}
+        onKeyDown={(e) => {
+          if (menu || e.key !== 'ArrowDown') return
+          e.preventDefault()
+          e.stopPropagation()
+          setMenu(true)
+        }}
+      >
+        <Ellipsis size={18} />
+      </IconButton>
+    ),
+    [book.title, menu],
   )
   const action = !menu ? (
     trigger
