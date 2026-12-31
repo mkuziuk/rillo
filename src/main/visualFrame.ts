@@ -11,7 +11,9 @@ import {
 } from '../shared/model'
 import { papers } from '../shared/paper'
 import { canvasVisualLayout } from '../shared/canvas'
+import { checkFigureState, type FigureAction } from '../shared/figure'
 import header from './visual.html?raw'
+import figure from './figure.html?raw'
 
 // A document gets one navigation on a dedicated protocol, never the reader's
 // origin, preload or resource handler. Neither the source nor a path goes in
@@ -24,7 +26,7 @@ function visualPaper({ paper }: VisualLayout) {
   return paper && Object.hasOwn(papers, paper) ? papers[paper] : undefined
 }
 
-export function visualURL(source: string, layout: VisualLayout) {
+export function visualURL(source: string, layout: VisualLayout, state?: FigureAction[]) {
   const html = visualSource(source)
   const url = visualScheme + '://frame/' + randomUUID()
   const size = clamp(layout.fontSize, chatFontRange.min, chatFontRange.max)
@@ -36,8 +38,16 @@ export function visualURL(source: string, layout: VisualLayout) {
        --border:color-mix(in srgb,var(--foreground) 17%,var(--background));`
     : ''
   const style = `<style>:root{color-scheme:${layout.dark ? 'dark' : 'light'};font-size:${size}px;${colors}}</style>`
+  let controls = ''
+  if (state !== undefined && paper) {
+    checkFigureState(state)
+    controls = figure.replace(
+      'data-state=""',
+      'data-state="' + encodeURIComponent(JSON.stringify(state)) + '"',
+    )
+  }
   const timer = setTimeout(() => documents.delete(url), 30000).unref()
-  documents.set(url, { html: header + style + html, timer })
+  documents.set(url, { html: header + style + controls + html, timer })
   return url
 }
 
@@ -102,6 +112,7 @@ export async function previewVisual(
   layout: VisualLayout,
   signal: AbortSignal,
   screenshot: boolean | 'canvas',
+  state?: FigureAction[],
 ) {
   signal.throwIfAborted()
   // Give the still enough pixels for zooming and handwriting without
@@ -146,7 +157,7 @@ export async function previewVisual(
         features: [{ name: 'prefers-color-scheme', value: layout.dark ? 'dark' : 'light' }],
       })
     }
-    await preview.loadURL(visualURL(html, layout))
+    await preview.loadURL(visualURL(html, layout, state))
     const measure = (): Promise<{ height: number; width: number; viewport: number }> =>
       contents.executeJavaScriptInIsolatedWorld(1001, [{ code: measureDocument }])
     const { height, width, viewport } = await measure()
@@ -198,12 +209,13 @@ export async function previewVisual(
 
 // Re-render just the source, including for a figure scrolled out of view.
 // Never copy pixels or private input values from the reader window.
-export async function canvasVisual(html: string, paper: Paper) {
+export async function canvasVisual(html: string, paper: Paper, state?: FigureAction[]) {
   const { image, height } = await previewVisual(
     visualSource(html),
     canvasVisualLayout(paper),
     new AbortController().signal,
     'canvas',
+    state,
   )
   if (!image) throw new Error('Could not render the visual for this canvas.')
   return { image, height }

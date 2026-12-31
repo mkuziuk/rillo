@@ -164,8 +164,12 @@ test('keeps an independent interactive copy with the drawing after the chat is d
   await expect(r.page.locator('.canvas-live')).toHaveCount(0)
   await board.press('Shift+ArrowRight')
   await board.press('Enter')
-  await expect(live.locator('output')).toHaveText('9')
+  await expect(live.locator('output')).toHaveText('25')
+  await expect(live.locator('math')).toBeVisible()
+  await slider.press('ArrowRight')
+  await expect(live.locator('output')).toHaveText('36')
   await r.button('Done').click()
+  await expect(r.button('Interact')).toBeVisible()
   await r.button('Pen').click()
   await board.click({ position: { x: 120, y: 135 } })
   await r.button('Cancel').click()
@@ -189,7 +193,15 @@ test('keeps an independent interactive copy with the drawing after the chat is d
     {
       type: 'image',
       src: expect.stringMatching(/^data:image/),
-      visual: { title: 'Area of a square', html: expect.stringContaining('slider.oninput') },
+      visual: {
+        title: 'Area of a square',
+        html: expect.stringContaining('slider.oninput'),
+        state: [
+          ['range', expect.any(Array), 5],
+          ['click', expect.any(Array), 0.5, 0.5],
+          ['range', expect.any(Array), 6],
+        ],
+      },
     },
     { type: 'pen' },
   ])
@@ -213,8 +225,10 @@ test('keeps an independent interactive copy with the drawing after the chat is d
   await r.button('Edit canvas').click()
   await r.button('Interact').click()
   const reopened = r.page.frameLocator('.canvas-live iframe')
+  await expect(reopened.locator('output')).toHaveText('36')
+  await expect(reopened.locator('math')).toBeVisible()
   await reopened.getByRole('slider').press('ArrowRight')
-  await expect(reopened.locator('output')).toHaveText('16')
+  await expect(reopened.locator('output')).toHaveText('49')
 })
 
 test('places a visual from the enlarged reply beside existing artwork without moving the note', async ({
@@ -325,6 +339,7 @@ test('can try a streaming visual in a compact note and cancel without stopping t
   await expect(r.button('Done')).toBeInViewport({ ratio: 1 })
   await r.button('Done').click()
   await r.button('Cancel').click()
+  await r.button('Discard changes').click()
   await r.button('Stop answer').click()
   await expect(r.page.locator('.chat-answer')).toContainText('Partial reply')
   expect(await r.marks(book.id)).toEqual([])

@@ -680,7 +680,7 @@ function installHandlers() {
       endTablet: async (...args) => tablet.end(...args),
       chats: async (id) => storage.chats(id),
       history: async (id) => storage.history(id),
-      visualURL: async (html, layout) => visualURL(html, layout),
+      visualURL: async (...args) => visualURL(...args),
       canvasVisual,
       saveChat: async (chat) => storage.saveChat(chat),
       saveMessage: async (message, conversation) => storage.saveMessage(message, conversation),

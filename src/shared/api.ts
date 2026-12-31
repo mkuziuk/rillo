@@ -29,6 +29,7 @@ import type {
   UpdateState,
 } from './updates'
 import type { CanvasItem } from './canvas'
+import type { FigureAction } from './figure'
 import type {
   TabletChange,
   TabletEvent,
@@ -116,8 +117,12 @@ export interface Rillo {
   chats(bookId: string): Promise<Chat[]>
   saveChat(chat: Chat): Promise<void>
   history(chatId: string): Promise<Message[]>
-  visualURL(html: string, layout: VisualLayout): Promise<string>
-  canvasVisual(html: string, paper: Paper): Promise<{ image: string; height: number }>
+  visualURL(html: string, layout: VisualLayout, state?: FigureAction[]): Promise<string>
+  canvasVisual(
+    html: string,
+    paper: Paper,
+    state?: FigureAction[],
+  ): Promise<{ image: string; height: number }>
   saveMessage(message: Message, conversation?: Chat): Promise<Message>
   deleteChat(chatId: string): Promise<void>
   openChatState(

@@ -1,9 +1,12 @@
 import { useCallback, useRef, useState, type CSSProperties } from 'react'
 import { Check, ChevronDown, Play } from 'lucide-react'
 import { canvasVisualLayout } from '../../shared/canvas'
+import type { FigureAction } from '../../shared/figure'
 import { Menu, MenuItem } from '../components/UI'
 import { VisualFrame } from '../components/VisualFrame'
 import type { VisualControls } from './CanvasBoard'
+
+const initialState: FigureAction[] = []
 
 // Keep a single interactive document on the desktop, anchored to its
 // drawing. At small zoom levels give its controls room to stay usable.
@@ -12,8 +15,9 @@ function LiveFigure({
   view,
   play,
   fail,
+  record,
   paper,
-}: Pick<VisualControls, 'view' | 'play' | 'fail' | 'paper'> & {
+}: Pick<VisualControls, 'view' | 'play' | 'fail' | 'paper' | 'record'> & {
   item: VisualControls['choices'][number]
 }) {
   const frame = useRef<HTMLIFrameElement>(null)
@@ -31,6 +35,8 @@ function LiveFigure({
         visual={item.visual}
         frame={frame}
         layout={layout}
+        state={item.visual.state ?? initialState}
+        onAction={record}
         onEscape={() => play()}
         onResize={setHeight}
         onError={fail}
