@@ -4,6 +4,7 @@ import { restoreOrigins, sourced } from '../canvas/origins'
 import { sourceEdit } from '../canvas/sourceEdits'
 import {
   canvasOnly,
+  noteKind,
   sameClipping,
   sameNote,
   pageSize,
@@ -73,15 +74,6 @@ export async function prepareTablet(target: TabletHandoff) {
     return { target: { ...target, mark: { ...mark, canvas } }, items }
   }
   return { target, items: [] }
-}
-
-function noteKind(mark: Mark, draft: boolean): CanvasChoice['kind'] {
-  if (mark.canvas) return 'Drawing'
-  if (mark.answerId) return 'Saved answer'
-  if (mark.image) return 'Clipping'
-  if (mark.quote || mark.span || mark.boxes?.length)
-    return mark.note || draft ? 'Passage note' : 'Highlight'
-  return mark.note ? 'Page note' : 'Blank canvas'
 }
 
 // Keep the picker small even on a book with hundreds of illustrated notes.

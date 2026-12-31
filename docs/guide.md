@@ -118,15 +118,17 @@ Move the slider and choose **Enlarge visual**. Press **Esc** to return at the sa
 
 ### Add a chat visual to a canvas
 
-Choose **Add to canvas** under the graph or in its enlarged view. Your first canvas opens on the current page. If the book already has drawings, choose one of the thumbnails or **New canvas**. Move the graph into place, draw on it and choose **Save**.
+Choose **Add to canvas** under the graph or in its enlarged view. [Pick a note or highlight](canvas-highlight.png), even if you’ve never drawn on it. Select a passage first to see it at the top of the list. If you sent one passage with your question, look for **From question**. In long lists you can search by text or page number.
+
+Choose **New canvas** to start on the current page. With no notes, highlights or selections, the canvas opens directly. Move the graph into place, draw on it if you like and choose **Save**.
 
 Choose **Interact** to move a slider or select a point on a diagram. **Done** or **Esc** updates the still on the canvas. Choose **Save** to keep your settings with the note, even if you delete the chat. [Watch the graph reopen at 82°](canvas-sepia.webp).
 
 Rillo remembers sliders, number and color settings, checkboxes, radio buttons, menu choices and button presses. It can also restore points you click or drag on a plot. Rillo skips free text, passwords and file inputs. Animations and randomized examples can restart. Note previews, exports and paired tablets show the updated still.
 
-With **Full access** on, you can also ask Codex to save a visual from the current reply or recent conversation. If two visuals share a title, Codex uses the latest one.
+With **Full access** on, you can also ask Codex to save a visual from the current reply or recent conversation. Attach a highlight or clipping to add the first figure to it. If two visuals share a title, Codex uses the latest one.
 
-[Watch the recording](canvas-visual.webp) · [See the graph on the canvas](canvas-visual.png) · [Figure source and license](credits.md#readme-demos)
+[Save a graph to a highlight](canvas-highlight.webp) · [Draw on a graph](canvas-visual.webp) · [See the finished drawing](canvas-visual.png) · [Figure source and license](credits.md#readme-demos)
 
 ### Try a diagram and a page lookup
 

@@ -10,6 +10,8 @@ The [demos](../README.md), [PDF zoom demo and margin screenshots](guide.md#zoom-
 
 The [Codex notes demo](codex-notes.webp), [source screenshot](codex-notes.png), [chat-to-canvas recording](canvas-visual.webp), [canvas screenshot](canvas-visual.png), [full screen tablet demo](tablet-fullscreen.webp) and [tablet screenshot](tablet-fullscreen.png) use Figure 8.8 from *Notes on Diffy Qs* with annotations under CC BY-SA 4.0.
 
+The [highlight recording](canvas-highlight.webp) and [note picker](canvas-highlight.png) show page 367 of *Notes on Diffy Qs*, v6.12, © 2008–2026 Jiří Lebl, scaled, tinted and annotated. The example uses a scripted reply and adds a pointer to the recording. These adaptations are licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
 The [wide reader](reader-panels.png), [shared sidebar](reader-sidebar.png), [panel recording](reader-panels.webp) and [chat appearance example](chat-appearance.png) use page 367 and nearby thumbnails from *Notes on Diffy Qs*, v6.12, © 2008–2026 Jiří Lebl. The pages are scaled and tinted. The recording adds a pointer. These adaptations are licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
 The [Sepia canvas](canvas-sepia.png) and [paper color recording](canvas-sepia.webp) use page 367 of *Notes on Diffy Qs*, v6.12, © 2008–2026 Jiří Lebl, scaled and tinted. The example uses a scripted reply and adds a pointer to the recording. These adaptations are licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).

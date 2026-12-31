@@ -23,6 +23,41 @@
   padding: 3px 5px;
   white-space: nowrap;
 }
+.visual-picker .canvas-list-heading label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
+  padding-left: 3px;
+}
+.visual-picker input[type='search'] {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  background: transparent;
+  color: var(--text);
+  border: 0;
+  padding: 4px 0;
+}
+.visual-picker .canvas-thumb:has(svg) {
+  width: 18px;
+  height: 24px;
+  background: transparent;
+  box-shadow: none;
+}
+.visual-picker .canvas-caption .rich-text {
+  font: inherit;
+  max-height: 2em;
+  overflow: hidden;
+}
+.visual-picker .canvas-caption .rich-text > * {
+  font: inherit;
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .modal.visual-dialog {
   width: min(94vw, 1040px);
   padding: 18px 22px 22px;

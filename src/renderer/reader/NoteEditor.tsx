@@ -226,11 +226,12 @@ export function NoteEditor({
   const sharing = sharedId === initial.id
   const tabletLabel = sharing ? 'Show shared canvas' : 'Write on tablet'
   const ready = !saving && !sending && !busy && valid
-  const canSave = ready && (!plainNote || !!note.trim() || hasCanvas)
-  const canShare = ready && (!openedExisting || canSave)
   const textChanged = note !== initial.note || !sameTextSources(originalRanges, textSources)
   const noteChanged = textChanged || color !== initial.color || moved
   const changed = noteChanged || draft !== undefined
+  // A failed or undone insertion must not leave a highlight on a fresh selection.
+  const canSave = ready && (!insert || changed) && (!plainNote || !!note.trim() || hasCanvas)
+  const canShare = ready && (!openedExisting || canSave)
   const saved = existing && !changed
   const location = useMemo(() => {
     // Keep an unchanged note at its exact text offset, even after reflow.

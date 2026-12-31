@@ -119,6 +119,16 @@ export type CanvasList = {
   more: boolean
   offset: number
 }
+
+export function noteKind(mark: Mark, draft = false): CanvasChoice['kind'] {
+  if (mark.canvas) return 'Drawing'
+  if (mark.answerId) return 'Saved answer'
+  if (mark.image) return 'Clipping'
+  if (mark.quote || mark.span || mark.boxes?.length)
+    return mark.note || draft ? 'Passage note' : 'Highlight'
+  return mark.note ? 'Page note' : 'Blank canvas'
+}
+
 export type PickerRequest = { type: 'list'; offset: number } | { type: 'choose'; key: string }
 export type PickerReply =
   | ({ type: 'list' } & CanvasList)

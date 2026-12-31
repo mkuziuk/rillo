@@ -124,7 +124,7 @@ export async function saveNote(
   }
   if (previous) mark = preserveOrigins(previous, mark)
   if (!text.trim() && !mark.canvas) throw new Error('Provide the note text or a drawing.')
-  if (mark.canvas && !mark.image) mark.type = 'note'
+  if (!mark.image) mark.type = 'note'
   signal.throwIfAborted()
   // Rendering a canvas or locating an anchor can take time. Don't publish
   // a stale copy, or let two concurrent writes use the same read.

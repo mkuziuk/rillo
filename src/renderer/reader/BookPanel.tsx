@@ -32,7 +32,7 @@ import { bookPageLimits } from './viewer'
 import type { FindState } from './Find'
 import type { ScanJob } from './useRecognition'
 import type { Annotations } from './Annotations'
-import { markClip } from './marks'
+import { markClip, matchesNote } from './marks'
 import { NotePreview, type NoteMode } from './NoteEditor'
 import { exportMarkdown } from '../notes'
 import './panel.css'
@@ -378,19 +378,7 @@ function Notes({
   const shown = items.filter(
     ({ mark, page }) =>
       (!selectedColor || mark.color === selectedColor) &&
-      (!needle ||
-        [
-          mark.chapter,
-          mark.quote,
-          mark.note,
-          mark.canvas?.label,
-          mark.canvas && 'Canvas',
-          mark.question,
-          'Page ' + page,
-        ]
-          .join(' ')
-          .toLocaleLowerCase()
-          .includes(needle)),
+      (!needle || matchesNote(mark, page, needle)),
   )
   async function save() {
     const body = exportMarkdown(

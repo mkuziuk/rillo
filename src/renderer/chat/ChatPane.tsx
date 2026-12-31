@@ -43,6 +43,8 @@ import type {
   Mark,
   Message,
 } from '../../shared/model'
+import { isSelectedText } from '../../shared/model'
+import { markFromClip } from '../reader/marks'
 import type { ReadingState, ViewPort } from '../reader/viewer'
 import { Busy, Confirm, IconButton, Logo, Modal, Pop, cx, useCurrent } from '../components/UI'
 import { newChatShortcut } from '../platform'
@@ -81,6 +83,7 @@ export interface ChatProps {
   readNote: (mark: Mark) => void
   saveNote: PutNote
   saveAnswer: (answer: Message, question?: Message) => void
+  takeSelection?: () => string | Mark
   addVisual: (visual: ChatVisual, sources: Citation[], mark?: Mark) => void
 }
 
@@ -590,15 +593,35 @@ export default function ChatPane(props: ChatProps) {
     props.saveAnswer({ ...answer, sources: session.sourcesForReply(answer.id) }, question)
   }
   const addVisual = useCurrent(props.addVisual)
+  const notes = useMemo(() => props.marks.filter((mark) => mark.type !== 'bookmark'), [props.marks])
   const targets = useMemo<VisualTargets>(
     () => ({
       page: reading.position.page,
-      canvases: props.marks.filter((mark) => mark.canvas),
+      notes,
+      selection: props.takeSelection && { caption: 'Selected text', take: props.takeSelection },
       pageFor: (mark) => port.pageFor(mark),
       add: (reply, visual, mark) => addVisual.current(visual, session.sourcesForReply(reply), mark),
     }),
-    [props.marks, port, reading.position.page, session.sourcesForReply, addVisual],
+    [notes, props.takeSelection, port, reading.position.page, session.sourcesForReply, addVisual],
   )
+  function targetsFor(index: number) {
+    // Asking about a passage closes the reader's selection. Offer its anchor
+    // with the answer unless the reader has since selected something else.
+    const question = messages[index - 1]
+    if (targets.selection || question?.role !== 'user' || question.sourceEditId !== reading.editId)
+      return targets
+    const passages = question.clips?.filter((clip) => clip.markId || isSelectedText(clip))
+    if (passages?.length !== 1) return targets
+    const [clip] = passages
+    if (clip.markId && !notes.some((mark) => mark.id === clip.markId)) return targets
+    return {
+      ...targets,
+      selection: {
+        caption: 'From question',
+        take: () => clip.markId ?? markFromClip(book.id, clip, settings.highlightColor, ''),
+      },
+    }
+  }
   // Keep the live answer in the same keyed list as the saved answers. A
   // slider the reader has already moved must survive the final text event.
   const timeline = working ? [...messages, working] : messages
@@ -728,7 +751,7 @@ export default function ChatPane(props: ChatProps) {
                 return (
                   <Answer
                     key={session.liveReply}
-                    targets={targets}
+                    targets={m.visuals?.length ? targetsFor(i) : targets}
                     sourcesForReply={session.sourcesForReply}
                     go={jump}
                     message={{
@@ -746,7 +769,7 @@ export default function ChatPane(props: ChatProps) {
               return (
                 <Answer
                   key={m.id}
-                  targets={targets}
+                  targets={m.visuals?.length ? targetsFor(i) : targets}
                   sourcesForReply={session.sourcesForReply}
                   go={jump}
                   message={m}

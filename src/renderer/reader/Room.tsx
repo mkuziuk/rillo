@@ -36,7 +36,7 @@ import type {
   Message,
   ReaderSettings,
 } from '../../shared/model'
-import { clamp, defaultReader, isBookClip } from '../../shared/model'
+import { clamp, defaultReader, isBookClip, isSelectedText } from '../../shared/model'
 import { anchorSources, answerSources, snapshotSources } from '../../shared/noteSources'
 import { clipSources } from '../../shared/bookContext'
 import { quarterTurn } from '../../shared/geometry'
@@ -1210,6 +1210,14 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
             readNote={(mark) => edit(mark, 'read')}
             saveNote={tablet.save}
             saveAnswer={saveAnswer}
+            takeSelection={
+              selection && !selection.footnote && isSelectedText(selection.clip)
+                ? () => {
+                    closeSelection()
+                    return selection.mark?.id ?? annotations.create(selection.clip)
+                  }
+                : undefined
+            }
             addVisual={(visual, sources, mark) => {
               if (!blank) return
               closeSelection()

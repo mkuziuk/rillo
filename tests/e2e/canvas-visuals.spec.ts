@@ -13,6 +13,167 @@ function drawing(r: ReaderApp, mark: Mark) {
   return r.page.evaluate((m) => window.rillo.getCanvas(m.bookId, m.id, m.canvas!.key), mark)
 }
 
+test('adds the first figure to a text note or a bare highlight without changing its anchor', async ({
+  reader: r,
+}) => {
+  const book = await openChat(r)
+  await r.button('Bookmark page').click()
+  await r.button('Table of contents').click()
+  await r.button('Notes').click()
+  await r.button('Add page note').click()
+  await r.label('Note').fill('Compare the two areas.')
+  await r.button('Save').click()
+  await r.button('Close navigation').click()
+  const line = r.sheet(1).locator('.textLayer span').filter({ hasText: 'windless' }).first()
+  await line.click({ button: 'right' })
+  await r.button('Highlight purple').click()
+  await expect.poll(() => r.marks(book.id)).toHaveLength(3)
+  const marks = await r.marks(book.id)
+  const note = marks.find((m) => m.type === 'note')!
+  const highlight = marks.find((m) => m.type === 'highlight')!
+  await r.go(2)
+  await r.ask('Just the graph')
+  await r.button('Add to canvas').click()
+  const choices = r.page.locator('.canvas-choices button')
+  await expect(choices).toHaveCount(2)
+  await choices.filter({ hasText: 'Compare the two areas.' }).click()
+  await expect(r.label('Note page number')).toHaveValue('1')
+  await r.button('Save').click()
+  await expect(r.page.locator('.note-editor')).toHaveCount(0)
+  await r.button('Enlarge visual').click()
+  await r.page.locator('.visual-dialog').getByRole('button', { name: 'Add to canvas' }).click()
+  await choices.filter({ hasText: 'windless' }).click()
+  await expect(r.label('Note page number')).toHaveCount(0)
+  await r.button('Save').click()
+  await expect(r.page.locator('.note-editor')).toHaveCount(0)
+  const saved = await r.marks(book.id)
+  expect(saved).toHaveLength(3)
+  for (const original of [note, highlight]) {
+    const updated = saved.find((m) => m.id === original.id)!
+    expect(updated).toMatchObject({ ...original, type: 'note', canvas: { label: 'Graph only' } })
+    expect(await drawing(r, updated)).toMatchObject([{ visual: { title: 'Graph only' } }])
+  }
+})
+
+test('can start a canvas on freshly selected words without first saving a highlight', async ({
+  reader: r,
+}) => {
+  const book = await openChat(r)
+  await r.ask('Just the graph')
+  const line = r.sheet(1).locator('.textLayer span').filter({ hasText: 'windless' }).first()
+  for (const action of ['Cancel', 'Save']) {
+    await line.click({ button: 'right' })
+    await expect(r.page.locator('.selection-menu')).toBeVisible()
+    if (action === 'Save') {
+      await r.button('Enlarge visual').click()
+      await r.page.locator('.visual-dialog').getByRole('button', { name: 'Add to canvas' }).click()
+    } else await r.button('Add to canvas').click()
+    await r.page.locator('.canvas-choices button').filter({ hasText: 'windless' }).click()
+    await expect(r.button('Interact')).toBeVisible()
+    await expect(r.label('Note page number')).toHaveCount(0)
+    expect(await r.marks(book.id)).toEqual([])
+    if (action === 'Cancel') {
+      await r.button('Undo drawing').click()
+      await expect(r.button('Save')).toBeDisabled()
+    }
+    await r.button(action).click()
+    await expect(r.page.locator('.note-editor')).toHaveCount(0)
+  }
+  expect(await r.marks(book.id)).toMatchObject([
+    {
+      type: 'note',
+      page: 1,
+      quote: expect.stringContaining('windless'),
+      boxes: expect.any(Array),
+      canvas: { label: 'Graph only' },
+    },
+  ])
+})
+
+test('offers the passage sent to Codex after the EPUB reflows and reuses its saved note', async ({
+  reader: r,
+}) => {
+  await r.open('Moby Dick')
+  const book = (await r.shelf()).books.find((b) => b.title === 'Moby Dick')!
+  const paragraph = r.page.locator('.flow-book p').filter({ hasText: 'Call me Ishmael.' }).first()
+  const point = await paragraph.evaluate((el) => {
+    const box = el.getClientRects()[0]
+    return { x: box.x + 25, y: box.y + 13 }
+  })
+  await r.page.mouse.click(point.x, point.y, { button: 'right' })
+  await r.page.locator('.ask-selection').click()
+  await r.allowSpoilers()
+  await r.ask('Just the graph')
+  await r.button('Add to canvas').click()
+  const choices = r.page.locator('.canvas-choices button')
+  await choices.filter({ hasText: 'Call me Ishmael.' }).click()
+  await expect(r.button('Interact')).toBeVisible()
+  await expect(r.label('Note page number')).toHaveCount(0)
+  await r.button('Save').click()
+  await expect(r.page.locator('.note-editor')).toHaveCount(0)
+  expect(await r.marks(book.id)).toMatchObject([
+    {
+      type: 'note',
+      quote: expect.stringContaining('Call me Ishmael.'),
+      span: expect.any(Object),
+      canvas: { label: 'Graph only' },
+    },
+  ])
+  await r.button('Add to canvas').click()
+  await expect(choices).toHaveCount(1)
+  await expect(choices.first()).toContainText('Graph only')
+})
+
+test('finds notes beyond the first group by page and typesets their math', async ({
+  reader: r,
+}) => {
+  const book = await openChat(r)
+  await r.ask('Just the graph')
+  const formula = 'When is $\\sin \\theta \\approx \\theta$ valid?'
+  await r.page.evaluate(
+    async ({ bookId, formula }) => {
+      const time = Date.now()
+      for (let i = 0; i < 30; i++) {
+        await window.rillo.putMark({
+          id: crypto.randomUUID(),
+          bookId,
+          created: time + i,
+          type: 'note',
+          color: 'mint',
+          chapter: '',
+          quote: '',
+          page: i ? 1 : 3,
+          note: i ? 'Example ' + i : formula,
+        })
+      }
+    },
+    { bookId: book.id, formula },
+  )
+  await r.restart()
+  await r.open(book.title)
+  await r.button('Add to canvas').click()
+  const choices = r.page.locator('.canvas-choices button')
+  await expect(choices.filter({ hasText: 'When is' })).toHaveCount(0)
+  await r.button('More canvases').click()
+  await expect(choices.locator('.katex')).toBeVisible()
+  const search = r.label('Search notes and highlights')
+  await search.fill('Absent')
+  await expect(r.page.locator('.canvas-choices')).toHaveText('No matching notes')
+  await search.fill('when is')
+  await expect(choices).toHaveCount(1)
+  await expect(choices.locator('.katex')).toBeVisible()
+  await search.fill('Page 3')
+  await expect(choices).toHaveCount(1)
+  await choices.first().click()
+  await expect(r.button('Interact')).toBeVisible()
+  await expect(r.label('Note page number')).toHaveValue('3')
+  await r.button('Save').click()
+  await expect(r.page.locator('.note-editor')).toHaveCount(0)
+  const notes = await r.marks(book.id)
+  expect(notes).toHaveLength(30)
+  expect(notes.find((m) => m.canvas)).toMatchObject({ note: formula, page: 3 })
+})
+
 test('keeps a transparent visual legible when the canvas and chat have different themes', async ({
   reader: r,
 }) => {
@@ -289,6 +450,28 @@ test('places a visual from the enlarged reply beside existing artwork without mo
   expect(await r.marks(book.id)).toEqual(marks)
 })
 
+test('Codex can put the first visual on an explicitly attached highlight in place', async ({
+  reader: r,
+}) => {
+  const book = await openChat(r)
+  const text = r.sheet(1).locator('.textLayer span').filter({ hasText: 'windless' }).first()
+  await text.click({ button: 'right' })
+  await r.button('Highlight purple').click()
+  await expect.poll(() => r.marks(book.id)).toHaveLength(1)
+  const [original] = await r.marks(book.id)
+  await text.click()
+  await r.page.locator('.ask-selection').click()
+  await r.button('Full access').click()
+  await r.ask('Show a dial and add it to the same canvas')
+  const saved = await r.marks(book.id)
+  expect(saved).toMatchObject([{ ...original, type: 'note', canvas: { label: 'Dial' } }])
+  expect(await drawing(r, saved[0])).toMatchObject([{ visual: { title: 'Dial' } }])
+  await r.button('Add to canvas').click()
+  const choices = r.page.locator('.canvas-choices button')
+  await expect(choices).toHaveCount(1)
+  await expect(choices.first()).toContainText('From question')
+})
+
 test('Codex can save a published visual from this conversation with the existing note tools', async ({
   reader: r,
 }) => {
@@ -365,6 +548,14 @@ test('leaves the book unchanged if an older visual cannot produce a still', asyn
   await r.restart()
   await r.open(book.title)
   await r.button('Add to canvas').last().click()
+  await expect(r.page.locator('.canvas-feedback')).toContainText('Empty visual')
+  await expect(r.button('Save')).toBeDisabled()
+  await r.button('Cancel').click()
+  await expect(r.page.locator('.note-editor')).toHaveCount(0)
+  const line = r.sheet(1).locator('.textLayer span').filter({ hasText: 'windless' }).first()
+  await line.click({ button: 'right' })
+  await r.button('Add to canvas').last().click()
+  await r.page.locator('.canvas-choices button').filter({ hasText: 'windless' }).click()
   await expect(r.page.locator('.canvas-feedback')).toContainText('Empty visual')
   await expect(r.button('Save')).toBeDisabled()
   await r.button('Cancel').click()
