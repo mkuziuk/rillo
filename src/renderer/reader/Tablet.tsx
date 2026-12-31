@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState, useReducer } from 'react'
+import { useEffect, useRef, useState, useReducer } from 'react'
 import { Check, ChevronDown, Copy, Layers, Tablet, WifiOff } from 'lucide-react'
 import { errorMessage, type Mark } from '../../shared/model'
 import {
@@ -9,12 +9,11 @@ import {
 } from '../../shared/tablet'
 import { CanvasList } from '../canvas/CanvasList'
 import type { PutNote } from '../chat/writing'
-import { Busy, Modal, Pop, useCurrent } from '../components/UI'
+import { Busy, Modal, Pop, useCurrent, useModule } from '../components/UI'
 import { useApp } from '../state'
 import { prepareTablet, SharedNote, type BookCanvases } from './tabletSession'
 import './tablet.css'
 
-const SharedEditor = lazy(() => import('./SharedEditor'))
 export type WriteOnTablet = (target: TabletHandoff, mirror?: boolean) => Promise<boolean>
 
 function SwitchCanvas({ session, compact = false }: { session: SharedNote; compact?: boolean }) {
@@ -78,6 +77,14 @@ export function useTablet(
   const [session, show] = useState<SharedNote>()
   const [, refresh] = useReducer((x) => x + 1, 0)
   const [mirror, setMirror] = useState(false)
+  const SharedEditor = useModule(
+    mirror,
+    () => import('./SharedEditor'),
+    (e) => {
+      setMirror(false)
+      error(e)
+    },
+  )?.default
   const [request, setRequest] = useState<{
     target: TabletHandoff
     resolve: (allowed: boolean) => void
@@ -276,19 +283,17 @@ export function useTablet(
         <SwitchCanvas compact session={session} />
       </div>
     ),
-    preview: session && mirror && (
-      <Suspense fallback={null}>
-        <SharedEditor
-          session={session}
-          close={() => setMirror(false)}
-          readText={() => {
-            setMirror(false)
-            book.readText(session.mark)
-          }}
-        >
-          <SwitchCanvas session={session} />
-        </SharedEditor>
-      </Suspense>
+    preview: session && mirror && SharedEditor && (
+      <SharedEditor
+        session={session}
+        close={() => setMirror(false)}
+        readText={() => {
+          setMirror(false)
+          book.readText(session.mark)
+        }}
+      >
+        <SwitchCanvas session={session} />
+      </SharedEditor>
     ),
   }
 }

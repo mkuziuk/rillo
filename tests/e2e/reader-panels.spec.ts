@@ -215,6 +215,28 @@ test('remembers Match book globally and honors a book’s own choice after resta
   await expect(toggle()).toBeChecked()
 })
 
+test('moves the current thumbnail and refreshes only the rotated page', async ({ reader: r }) => {
+  await r.pdf()
+  await r.button('Table of contents').click()
+  await r.button('Page thumbnails').click()
+  const current = r.page.locator('.thumbnail[aria-current=page]')
+  const first = r.button('Page 1').locator('img')
+  const second = r.button('Page 2').locator('img')
+  const original = await first.elementHandle()
+  await second.click()
+  await expect(current).toHaveAccessibleName('Page 2')
+  await expect(r.sheet(2)).toBeVisible()
+  const src = await second.getAttribute('src')
+  await r.button('Page zoom').click()
+  await r.menu('Rotate page right').click()
+  await expect(r.sheet(2)).toHaveAttribute('data-rotation', '90')
+  await expect(second).toHaveAttribute('src', /^data:image/)
+  expect(await second.getAttribute('src')).not.toBe(src)
+  expect(await original.evaluate((el) => el.isConnected)).toBe(true)
+  await r.button('Previous page').click()
+  await expect(current).toHaveAccessibleName('Page 1')
+})
+
 test('shares the right divider, preserves thumbnails and a draft, and restores both wide panels', async ({
   reader: r,
 }) => {

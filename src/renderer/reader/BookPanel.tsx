@@ -1,5 +1,5 @@
 import { shortcutLabel } from '../platform'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Bookmark,
   BookOpen,
@@ -19,12 +19,21 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import type { ReactNode } from 'react'
-import { Busy, cx, Divider, IconButton, Menu, MenuItem, Segment } from '../components/UI'
+import type { ReactNode, RefObject } from 'react'
+import {
+  Busy,
+  cx,
+  Divider,
+  IconButton,
+  Menu,
+  MenuItem,
+  Segment,
+  useCurrent,
+} from '../components/UI'
 import { useApp } from '../state'
 import { Cover } from '../library/Cover'
 import { fixedImage } from '../books/media'
-import type { BookSource, FixedSource } from '../books/types'
+import type { BookSource } from '../books/types'
 import { clean } from '../../shared/model'
 import type { Book, Clip, Location, Mark, NavigationTab } from '../../shared/model'
 import type { Hit, ReadingState, ViewPort } from './viewer'
@@ -33,7 +42,7 @@ import type { FindState } from './Find'
 import type { ScanJob } from './useRecognition'
 import type { Annotations } from './Annotations'
 import { markClip, matchesNote } from './marks'
-import { NotePreview, type NoteMode } from './NoteEditor'
+import type { NoteMode, NotePreview } from './NoteEditor'
 import { exportMarkdown } from '../notes'
 import './panel.css'
 
@@ -45,10 +54,12 @@ type Props = {
   hidden: boolean
   book: Book
   source: BookSource
+  rotations: Record<number, number>
   reading: ReadingState
   port: ViewPort
   scan: ScanJob
   annotations: Annotations
+  preview?: typeof NotePreview
   sharedId?: string
   tab: Panel
   lastTab: NavigationTab
@@ -202,68 +213,89 @@ function SearchResults({
     </div>
   )
 }
-function Thumbnail({
-  source,
-  page,
-  go,
-  chosen,
-  rotation,
-}: {
-  source: FixedSource
-  page: number
-  go: () => void
-  chosen: boolean
-  rotation: number
-}) {
-  const ref = useRef<HTMLButtonElement>(null)
-  const [url, setUrl] = useState('')
-  useEffect(() => {
-    let live = true
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry.isIntersecting) return
-        observer.disconnect()
-        void fixedImage(source, page, 208, rotation)
-          .then((result) => {
-            if (live) setUrl(result)
-          })
-          .catch(() => {})
-      },
-      { rootMargin: '60px' },
-    )
-    observer.observe(ref.current!)
-    return () => {
-      live = false
-      observer.disconnect()
-    }
-  }, [source, page, rotation])
-  return (
-    <button
-      ref={ref}
-      className={cx('thumbnail', chosen && 'current')}
-      onClick={go}
-      aria-label={'Page ' + page}
-      aria-current={chosen ? 'page' : undefined}
-    >
-      <span>{url && <img alt="" src={url} />}</span>
-      {page}
-    </button>
-  )
-}
 function Contents({
   source,
   port,
   reading,
+  rotations,
   go,
-}: Pick<Props, 'source' | 'port' | 'reading' | 'go'>) {
-  const [grid, setGrid] = useState(source.kind === 'fixed' && !reading.chapters.length)
+}: Pick<Props, 'source' | 'port' | 'reading' | 'rotations' | 'go'>) {
+  // An in-place PDF edit can replace the source before its first position report.
+  const chapters = source.kind === 'fixed' ? source.chapters : reading.chapters
+  const pages = source.kind === 'fixed' ? source.pages : reading.position.pages
+  const [grid, setGrid] = useState(source.kind === 'fixed' && !chapters.length)
   const list = useRef<HTMLDivElement>(null)
-  const { page, pages } = reading.position
-  const idx = reading.chapters.findLastIndex((c) => c.page <= page)
-  const current = grid ? page : idx
+  const { page } = reading.position
+  const current = grid ? page - 1 : chapters.findLastIndex((c) => c.page <= page)
+  const navigate = useCurrent(go)
+  // Keep the list intact on page turns. Only its current indicator moves.
+  const buttons = useMemo(
+    () => (
+      <div ref={list} className={grid ? 'page-thumbnails' : 'panel-contents'}>
+        {grid
+          ? Array.from({ length: pages }, (_, i) => {
+              const page = i + 1
+              return (
+                <button
+                  key={page}
+                  className="thumbnail"
+                  aria-label={'Page ' + page}
+                  onClick={() => navigate.current({ page })}
+                >
+                  <span key={rotations[page] ?? 0} data-page={page} />
+                  {page}
+                </button>
+              )
+            })
+          : chapters.map((chapter, i) => (
+              <button
+                key={i}
+                className="chapter-row"
+                style={{ paddingLeft: 12 + Math.min(4, chapter.depth) * 13 }}
+                onClick={() => navigate.current(chapter)}
+              >
+                {chapter.label}
+                <span>{chapter.page}</span>
+              </button>
+            ))}
+      </div>
+    ),
+    [grid, chapters, pages, rotations, navigate],
+  )
+  useEffect(() => {
+    if (!grid || !list.current || source.kind !== 'fixed') return
+    const controller = new AbortController()
+    const { signal } = controller
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const { target, isIntersecting } of entries) {
+          if (!isIntersecting || signal.aborted) continue
+          observer.unobserve(target)
+          const page = Number(target.getAttribute('data-page'))
+          void fixedImage(source, page, 208, rotations[page], { signal })
+            .then((url) => {
+              if (signal.aborted) return
+              const image = new Image()
+              image.alt = ''
+              image.src = url
+              target.replaceChildren(image)
+            })
+            .catch(() => {})
+        }
+      },
+      { rootMargin: '60px' },
+    )
+    for (const slot of list.current.querySelectorAll('span:empty')) observer.observe(slot)
+    return () => {
+      controller.abort()
+      observer.disconnect()
+    }
+  }, [source, grid, pages, rotations])
   useLayoutEffect(() => {
-    const target = list.current?.querySelector<HTMLElement>('.current')
+    const target = list.current?.children[current]
     if (!target) return
+    target.classList.add('current')
+    target.setAttribute('aria-current', grid ? 'page' : 'location')
     const body = list.current!.parentElement!
     let width = 0
     let height = 0
@@ -282,7 +314,7 @@ function Contents({
         const gridStyle = getComputedStyle(target.parentElement!)
         const columns = gridStyle.gridTemplateColumns.split(' ').length
         const above = Math.floor(height / (row.height + parseFloat(gridStyle.rowGap)) / 2)
-        const first = Math.max(0, page - 1 - above * columns)
+        const first = Math.max(0, current - above * columns)
         target.parentElement!.children[first]?.scrollIntoView({ block: 'start' })
       } else {
         // Keep two preceding headings in view when they fit.
@@ -293,31 +325,24 @@ function Contents({
     reveal()
     const observer = new ResizeObserver(reveal)
     observer.observe(body)
-    return () => observer.disconnect()
-  }, [grid, current])
+    return () => {
+      observer.disconnect()
+      target.classList.remove('current')
+      target.removeAttribute('aria-current')
+    }
+  }, [grid, current, source])
   return (
-    <div ref={list} className="panel-contents">
-      {source.kind === 'fixed' && !!reading.chapters.length && (
+    <>
+      {source.kind === 'fixed' && !!chapters.length && (
         <button className="nav-mode" onClick={() => setGrid(!grid)}>
           {grid ? <LibraryBig size={15} /> : <Images size={15} />}
           {grid ? 'Chapters' : 'Page thumbnails'}
           <ChevronRight size={14} />
         </button>
       )}
-      {grid && source.kind === 'fixed' ? (
-        <div className="page-thumbnails">
-          {Array.from({ length: pages }, (_, i) => (
-            <Thumbnail
-              key={i}
-              rotation={port.pageRotation?.(i + 1) ?? 0}
-              source={source}
-              page={i + 1}
-              chosen={i + 1 === page}
-              go={() => go({ page: i + 1 })}
-            />
-          ))}
-        </div>
-      ) : !reading.chapters.length ? (
+      {grid || chapters.length ? (
+        buttons
+      ) : (
         <div className="no-contents">
           <Blank icon={<BookOpen size={24} />} label="No chapter list">
             This edition has no table of contents.
@@ -329,38 +354,101 @@ function Contents({
             End<span>{pages}</span>
           </button>
         </div>
-      ) : (
-        reading.chapters.map((chapter, i) => (
-          <button
-            key={i}
-            className={cx('chapter-row', i === idx && 'current')}
-            aria-current={i === idx ? 'location' : undefined}
-            style={{ paddingLeft: 12 + Math.min(4, chapter.depth) * 13 }}
-            onClick={() => go(chapter)}
-          >
-            {chapter.label}
-            <span>{chapter.page}</span>
-          </button>
-        ))
       )}
-    </div>
+    </>
   )
 }
 
-function Notes({
-  tab,
-  annotations,
-  sharedId,
-  port,
-  book,
-  go,
-  ask,
-  edit,
-  zoom,
-  filter,
-  addNote,
-  reading,
-}: Props & { filter: string }) {
+const SavedItem = memo(function SavedItem({
+  mark,
+  page,
+  locked,
+  preview: Preview,
+  actions,
+}: {
+  mark: Mark
+  page: number
+  locked: boolean
+  preview?: typeof NotePreview
+  actions: RefObject<Props>
+}) {
+  const bookmark = mark.type === 'bookmark'
+  const hasNote = mark.note || mark.canvas
+  const kind = bookmark ? 'bookmark' : mark.image ? 'clipping' : hasNote ? 'note' : 'highlight'
+  const read = () => actions.current.edit(mark, 'read')
+  return (
+    <div className="saved-item">
+      <button className="saved-main" onClick={() => actions.current.go(mark)}>
+        <span className="mark-page">
+          {bookmark && <Bookmark size={14} fill="currentColor" />}
+          {mark.answerId && <Sparkles size={14} className="accent" />}Page {page}
+          {mark.chapter && <span className="ellipsis"> · {mark.chapter}</span>}
+        </span>
+        {mark.question && <strong className="answer-question">{mark.question}</strong>}
+        {mark.image
+          ? !mark.canvas && <img src={mark.image} alt="Saved clipping" />
+          : mark.quote && (
+              <blockquote style={{ borderColor: 'var(--mark-' + mark.color + ')' }}>
+                {mark.quote}
+              </blockquote>
+            )}
+      </button>
+      {Preview && hasNote && (
+        <Preview className="saved-note" mark={mark} page={page} onRead={read} />
+      )}
+      <Menu
+        trigger={
+          <IconButton className="small" label="Annotation options" tip={false}>
+            <Ellipsis size={15} />
+          </IconButton>
+        }
+      >
+        {!bookmark && (
+          <>
+            <MenuItem
+              icon={<Sparkles size={15} />}
+              onClick={() => actions.current.ask(markClip(mark, page))}
+            >
+              Ask Codex
+            </MenuItem>
+            {hasNote && (
+              <MenuItem icon={<BookOpen size={15} />} onClick={read}>
+                Read note
+              </MenuItem>
+            )}
+            <MenuItem
+              icon={hasNote ? <Pencil size={15} /> : <NotebookPen size={15} />}
+              onClick={() => actions.current.edit(mark)}
+            >
+              {hasNote ? 'Edit note' : 'Add note'}
+            </MenuItem>
+            {mark.image && (
+              <MenuItem
+                icon={<FileText size={15} />}
+                onClick={() => actions.current.zoom(markClip({ ...mark, canvas: undefined }, page))}
+              >
+                View clipping
+              </MenuItem>
+            )}
+            <Divider />
+          </>
+        )}
+        <MenuItem
+          danger
+          disabled={locked}
+          icon={<Trash2 size={15} />}
+          onClick={() => void actions.current.annotations.remove(mark)}
+        >
+          Remove {kind}
+        </MenuItem>
+      </Menu>
+    </div>
+  )
+})
+
+function Notes(props: Props & { filter: string }) {
+  const { preview, tab, annotations, sharedId, port, book, filter, addNote, reading } = props
+  const actions = useCurrent(props)
   const bookmarks = tab === 'bookmarks'
   const { alert, error } = useApp()
   const items = useMemo(
@@ -462,81 +550,14 @@ function Notes({
         </Blank>
       )}
       {shown.map(({ mark, page }) => (
-        <div key={mark.id} className="saved-item">
-          <button className="saved-main" onClick={() => go(mark)}>
-            <span className="mark-page">
-              {bookmarks && <Bookmark size={14} fill="currentColor" />}
-              {mark.answerId && <Sparkles size={14} className="accent" />}Page {page}
-              {mark.chapter && <span className="ellipsis"> · {mark.chapter}</span>}
-            </span>
-            {mark.question && <strong className="answer-question">{mark.question}</strong>}
-            {mark.image
-              ? !mark.canvas && <img src={mark.image} alt="Saved clipping" />
-              : mark.quote && (
-                  <blockquote style={{ borderColor: 'var(--mark-' + mark.color + ')' }}>
-                    {mark.quote}
-                  </blockquote>
-                )}
-          </button>
-          {(mark.note || mark.canvas) && (
-            <NotePreview
-              className="saved-note"
-              mark={mark}
-              page={page}
-              onRead={() => edit(mark, 'read')}
-            />
-          )}
-          <Menu
-            trigger={
-              <IconButton className="small" label="Annotation options" tip={false}>
-                <Ellipsis size={15} />
-              </IconButton>
-            }
-          >
-            {!bookmarks && (
-              <>
-                <MenuItem icon={<Sparkles size={15} />} onClick={() => ask(markClip(mark, page))}>
-                  Ask Codex
-                </MenuItem>
-                {(mark.note || mark.canvas) && (
-                  <MenuItem icon={<BookOpen size={15} />} onClick={() => edit(mark, 'read')}>
-                    Read note
-                  </MenuItem>
-                )}
-                <MenuItem
-                  icon={mark.note || mark.canvas ? <Pencil size={15} /> : <NotebookPen size={15} />}
-                  onClick={() => edit(mark)}
-                >
-                  {mark.note || mark.canvas ? 'Edit note' : 'Add note'}
-                </MenuItem>
-                {mark.image && (
-                  <MenuItem
-                    icon={<FileText size={15} />}
-                    onClick={() => zoom(markClip({ ...mark, canvas: undefined }, page))}
-                  >
-                    View clipping
-                  </MenuItem>
-                )}
-                <Divider />
-              </>
-            )}
-            <MenuItem
-              danger
-              disabled={mark.id === sharedId}
-              icon={<Trash2 size={15} />}
-              onClick={() => void annotations.remove(mark)}
-            >
-              Remove{' '}
-              {bookmarks
-                ? 'bookmark'
-                : mark.image
-                  ? 'clipping'
-                  : mark.note || mark.canvas
-                    ? 'note'
-                    : 'highlight'}
-            </MenuItem>
-          </Menu>
-        </div>
+        <SavedItem
+          key={mark.id}
+          mark={mark}
+          page={page}
+          locked={mark.id === sharedId}
+          preview={preview}
+          actions={actions}
+        />
       ))}
     </>
   )
@@ -678,7 +699,7 @@ export function BookPanel(props: Props) {
           {tab === 'search' ? (
             <SearchResults {...props} />
           ) : tab === 'contents' ? (
-            <Contents {...props} />
+            <Contents key={book.editId} {...props} />
           ) : (
             <Notes {...props} filter={notes ? noteFilter : ''} />
           )}

@@ -10,7 +10,7 @@ import {
 import type { CodexUpdateState, UpdateAction } from '../../shared/updates'
 import { useApp } from '../state'
 import { checkUpdates, useUpdates } from './UpdateCenter'
-import { Busy, Logo, Modal, Row, Toggle } from './UI'
+import { Busy, Logo, Modal, Row, ToggleRow } from './UI'
 import './updates.css'
 
 export function UpdateRow({ onOpen }: { onOpen: () => void }) {
@@ -234,16 +234,12 @@ export function SoftwareUpdate({ onClose }: { onClose: () => void }) {
         </div>
       </section>
       <CodexSummary state={cli} disabled={phase === 'installing'} />
-      <Row
+      <ToggleRow
         label="Check automatically"
         description="Daily while Rillo is open. You choose when to install."
-      >
-        <Toggle
-          label="Check automatically"
-          checked={settings.checkForUpdates}
-          onChange={(checkForUpdates) => configure({ checkForUpdates })}
-        />
-      </Row>
+        checked={settings.checkForUpdates}
+        onChange={(checkForUpdates) => configure({ checkForUpdates })}
+      />
       <div className="actions">
         {checking || preparing ? (
           <button

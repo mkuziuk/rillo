@@ -58,6 +58,11 @@
   -webkit-line-clamp: 6;
   -webkit-box-orient: vertical;
 }
+/* Skip layout of distant formulas, keeping the note button in the tab order. */
+.saved-note .rich-text {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 3lh;
+}
 .note-preview .rich-text {
   -webkit-line-clamp: 4;
   max-height: 6.4em;

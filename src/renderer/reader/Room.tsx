@@ -1,13 +1,4 @@
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ComponentProps, CSSProperties, ReactNode } from 'react'
 import {
   ArrowLeft,
@@ -54,7 +45,9 @@ import {
   overlayOpen,
   Tip,
   useCurrent,
+  useKeyDown,
   useMenu,
+  useModule,
 } from '../components/UI'
 import { FlowView } from './FlowView'
 import { FixedView } from './FixedView'
@@ -78,14 +71,12 @@ import { rememberCopy } from './copied'
 import { editingSources } from '../canvas/sourceEdits'
 import { PaperDrawings, createPaperDrawings } from '../canvas/CanvasPreview'
 import type { VisualInsert } from '../canvas/document'
-import { NoteEditor, type NoteMode } from './NoteEditor'
+import type { NoteMode } from './NoteEditor'
 import { useTablet, type WriteOnTablet } from './Tablet'
 import { tabletNote } from './tabletSession'
 import { Lightbox, type ImageView } from './Lightbox'
 import { useReading } from './useReading'
 import { useRecognition } from './useRecognition'
-
-const ChatPane = lazy(() => import('../chat/ChatPane'))
 
 function ReaderFrame({
   settings,
@@ -178,7 +169,10 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
   } = useApp()
   const currentBook = opened?.id === book.id ? opened : book
   const personal = currentBook.reader
-  const settings = personal ? { ...defaultReader, ...personal } : global.reader
+  const settings = useMemo(
+    () => (personal ? { ...defaultReader, ...personal } : global.reader),
+    [personal, global.reader],
+  )
   const fixed = source.kind === 'fixed'
   const port = useRef<ViewPort | null>(null)
   const { reading, report } = useReading(book, port)
@@ -270,7 +264,24 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
   const find = useFind(port.current, panel === 'search', position?.pages ?? 0, scan.version)
   const [appearance, setAppearance] = useState(false)
   const [pager, setPager] = useState(false)
-  const [chatAwake, setChatAwake] = useState(!!book.chatOpen)
+  const ChatPane = useModule(
+    !!currentBook.chatOpen,
+    () => import('../chat/ChatPane'),
+    (e) => {
+      setChat(false)
+      error(e)
+    },
+  )?.default
+  const notes = useModule(
+    !!editor || panel === 'notes' || !!selection?.mark?.note || !!selection?.mark?.canvas,
+    () => import('./NoteEditor'),
+    (e) => {
+      setEditor(undefined)
+      setSelection(undefined)
+      if (panel === 'notes') setPanel('contents')
+      error(e)
+    },
+  )
   const [attachments, setAttachments] = useState<Clip[]>([])
   const [focusRequest, setFocusRequest] = useState(0)
   const [newChatRequested, setNewChatRequested] = useState(false)
@@ -289,13 +300,17 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
     setSelection(undefined)
     emptySelection()
   }, [])
-  const activeBookmark =
-    position &&
-    annotations.marks.find(
-      (mark) => mark.type === 'bookmark' && port.current?.pageFor(mark) === position.page,
-    )
+  const activeBookmark = useMemo(
+    () =>
+      position &&
+      annotations.marks.find(
+        (mark) => mark.type === 'bookmark' && port.current?.pageFor(mark) === position.page,
+      ),
+    [annotations.marks, position?.page, reading?.chapters],
+  )
   const bookmark = () => {
-    if (position) annotations.toggleBookmark(position, activeBookmark)
+    if (activeBookmark) void annotations.remove(activeBookmark)
+    else if (blank) void annotations.put({ ...blank.create(), type: 'bookmark' })
   }
   const finish = () => {
     setFinished(true)
@@ -364,7 +379,6 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
   const openChat = () => {
     closeSelection()
     setPicking(false)
-    setChatAwake(true)
     setChat(true)
     setFocusRequest((n) => n + 1)
     setHideUI(false)
@@ -427,15 +441,11 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
       edit(existing)
       return
     }
-    if (!reading || !port.current) return
+    if (!blank || !reading || !port.current) return
     const location = answer.citations?.[0] ?? question?.clips?.find(isBookClip) ?? reading.position
     const page = port.current.pageFor(location)
     edit({
-      id: crypto.randomUUID(),
-      bookId: book.id,
-      type: 'note',
-      color: global.highlightColor,
-      quote: '',
+      ...blank.create(),
       note: answer.text,
       question: question?.text,
       answerId: answer.id,
@@ -444,7 +454,6 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
       page,
       offset: location.offset,
       chapter: chapterAt(reading.chapters, { page, offset: location.offset }),
-      created: Date.now(),
     })
   }
   const showImage = (clip: Clip, illustration?: HTMLImageElement, initial?: Box) => {
@@ -466,59 +475,34 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
   }
   useMenu((cmd) => {
     if (overlayOpen() || editor || lightbox) return
-    switch (cmd) {
-      case 'contents':
-        showPanel(lastTab)
-        break
-      case 'find':
-        if (panel !== 'search') showPanel('search')
-        else document.querySelector<HTMLInputElement>('.nav-search input')?.select()
-        break
-      case 'chat':
-        toggleChat()
-        break
-      case 'notes':
-        showPanel('notes')
-        break
-      case 'newNote':
-        addNote()
-        break
-      case 'capture':
-        togglePick()
-        break
-      case 'bookmark':
-        bookmark()
-        break
-      case 'bigger':
-        if (selection?.illustration) showImage(selection.clip, selection.illustration)
-        else size(1)
-        break
-      case 'smaller':
-        size(-1)
-        break
-      case 'resetZoom':
-        size(0)
-        break
-      case 'next':
-        turn(1)
-        break
-      case 'previous':
-        turn(-1)
-        break
-      case 'readerSettings':
-        if (chatOverlay) setChat(false)
-        dismissOverlay()
-        setAppearance(true)
-        setHideUI(false)
-        break
+    if (cmd === 'contents') showPanel(lastTab)
+    else if (cmd === 'notes') showPanel('notes')
+    else if (cmd === 'chat') toggleChat()
+    else if (cmd === 'newNote') addNote()
+    else if (cmd === 'capture') togglePick()
+    else if (cmd === 'bookmark') bookmark()
+    else if (cmd === 'next' || cmd === 'previous') turn(cmd === 'next' ? 1 : -1)
+    else if (cmd === 'resetZoom') size(0)
+    else if (cmd === 'smaller') size(-1)
+    else if (cmd === 'bigger') {
+      if (selection?.illustration) showImage(selection.clip, selection.illustration)
+      else size(1)
+    } else if (cmd === 'find') {
+      if (panel !== 'search') showPanel('search')
+      else document.querySelector<HTMLInputElement>('.nav-search input')?.select()
+    } else if (cmd === 'readerSettings') {
+      if (chatOverlay) setChat(false)
+      dismissOverlay()
+      setAppearance(true)
+      setHideUI(false)
     }
   })
-  const key = useCurrent((e: KeyboardEvent) => {
+  useKeyDown((e) => {
     if (e.defaultPrevented || overlayOpen() || editor || lightbox) return
+    const target = e.target instanceof Element ? e.target : null
     if (isNewChatShortcut(e)) {
       // Keep native text navigation in search fields and other editors.
-      if (isTyping(e.target) && !(e.target instanceof Element && e.target.closest('.composer')))
-        return
+      if (isTyping(e.target) && !target?.closest('.composer')) return
       e.preventDefault()
       if (!e.repeat) {
         openChat()
@@ -535,7 +519,7 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
         sidebars.endSearch()
       } else if (panel && !pinned) setPanel(undefined)
       else if (find.index !== undefined) find.close()
-      else if (chat && e.target instanceof Element && e.target.closest('.chat-pane')) setChat(false)
+      else if (chat && target?.closest('.chat-pane')) setChat(false)
       else if (panel) setPanel(undefined)
       else if (hidden) setHideUI(false)
       else if (chat) setChat(false)
@@ -549,7 +533,7 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
       (!panel || (pinned && !searching)) &&
       !e.metaKey &&
       !isTyping(e.target) &&
-      !(e.target instanceof Element && e.target.closest('button,.chat-pane'))
+      !target?.closest('button,.chat-pane')
     ) {
       step(e.shiftKey ? -1 : 1)
       e.preventDefault()
@@ -560,98 +544,59 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
       e.shiftKey ||
       e.altKey ||
       picking ||
-      (e.target instanceof Element && e.target.closest('.chat-pane,.book-panel,.selection-menu'))
+      target?.closest('.chat-pane,.book-panel,.selection-menu')
     )
       return
+    const { key } = e
+    const horizontal = key === 'ArrowRight' || key === 'ArrowLeft'
+    const vertical = key === 'ArrowUp' || key === 'ArrowDown'
+    const direction = key === 'ArrowLeft' || key === 'ArrowUp' || key === 'PageUp' ? -1 : 1
     if (e.metaKey || e.ctrlKey) {
-      if (e.key.toLowerCase() === 'g') {
+      if (key.toLowerCase() === 'g') {
         if (chatOverlay) setChat(false)
         dismissOverlay()
         setPager(true)
-        e.preventDefault()
-      }
-      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-        turn(e.key === 'ArrowRight' ? 1 : -1)
-        e.preventDefault()
-      }
+      } else if (horizontal) turn(direction)
+      else return
+      e.preventDefault()
       return
     }
-    const pan = e.target instanceof Element && e.target.closest<HTMLElement>('[data-pan]')
-    if (pan && e.key.startsWith('Arrow')) {
-      const horizontal = e.key === 'ArrowRight' || e.key === 'ArrowLeft'
-      const distance = (e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1) * 85
-      if (canPan(pan, horizontal, distance)) {
-        pan.scrollBy(horizontal ? { left: distance } : { top: distance })
-        e.preventDefault()
-        return
-      }
-    }
-    if (
-      e.key === ' ' &&
-      e.target instanceof HTMLButtonElement &&
-      e.target.matches(':focus-visible')
-    )
+    const pan = target?.closest<HTMLElement>('[data-pan]')
+    if (pan && (horizontal || vertical) && canPan(pan, horizontal, direction)) {
+      const distance = direction * 85
+      pan.scrollBy(horizontal ? { left: distance } : { top: distance })
+      e.preventDefault()
       return
-    // In a magnified PDF, Page Down should finish the sheet before turning.
-    if (fixed && settings.mode !== 'scroll' && ['PageDown', 'PageUp', ' '].includes(e.key)) {
-      const host = pane.current?.querySelector<HTMLElement>('.fixed-host')
-      const d = e.key === 'PageUp' ? -1 : 1
-      if (host && (d === 1 ? scrollEdges(host).canNext : scrollEdges(host).canPrev)) {
+    }
+    if (key === ' ' && target?.matches('button:focus-visible')) return
+    if (vertical) {
+      const el = pane.current?.querySelector<HTMLElement>('.fixed-host,.flow-clip')
+      if (el && el.scrollHeight > el.clientHeight + 1) el.scrollBy({ top: direction * 80 })
+      else turn(direction)
+    } else if (key === 'PageUp' || key === 'PageDown' || key === ' ') {
+      // Finish a magnified sheet before turning the page.
+      const host =
+        fixed &&
+        settings.mode !== 'scroll' &&
+        pane.current?.querySelector<HTMLElement>('.fixed-host')
+      if (host && (direction > 0 ? scrollEdges(host).canNext : scrollEdges(host).canPrev))
         host.scrollBy({
-          top: d * Math.round(host.clientHeight * 0.9),
+          top: direction * Math.round(host.clientHeight * 0.9),
           behavior: scrollMotion(settings),
         })
-        e.preventDefault()
-        return
-      }
-    }
-    switch (e.key) {
-      case 'ArrowRight':
-      case 'PageDown':
-      case ' ':
-        turn(1)
-        break
-      case 'ArrowLeft':
-      case 'PageUp':
-        turn(-1)
-        break
-      case 'ArrowUp':
-      case 'ArrowDown': {
-        const el = pane.current?.querySelector<HTMLElement>('.fixed-host,.flow-clip')
-        const d = e.key === 'ArrowDown' ? 1 : -1
-        if (el && el.scrollHeight > el.clientHeight + 1) el.scrollBy({ top: d * 80 })
-        else turn(d)
-        break
-      }
-      case 'Home':
-        go({ page: 1 })
-        break
-      case 'End':
-        go({ page: position?.pages ?? Number.MAX_SAFE_INTEGER })
-        break
-      case 'Backspace':
-        if (back.length) undo()
-        else closeBook()
-        break
-      case 'b':
-        bookmark()
-        break
-      case 'f':
-        setHideUI((on) => !on)
-        break
-      case '/':
-        showPanel('search')
-        break
-      default:
-        return
-    }
+      else turn(direction)
+    } else if (horizontal) turn(direction)
+    else if (key === 'Home') go({ page: 1 })
+    else if (key === 'End') go({ page: position?.pages ?? Number.MAX_SAFE_INTEGER })
+    else if (key === 'Backspace') {
+      if (back.length) undo()
+      else closeBook()
+    } else if (key === 'b') bookmark()
+    else if (key === 'f') setHideUI((on) => !on)
+    else if (key === '/') showPanel('search')
+    else return
     e.preventDefault()
   })
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => key.current(e)
-    window.addEventListener('keydown', handler)
-    return () => window.removeEventListener('keydown', handler)
-  }, [key])
 
   const scroll = useCurrent({
     turn,
@@ -830,6 +775,8 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
   )
   const bookPanel = content && reading && port.current && (
     <BookPanel
+      preview={notes?.NotePreview}
+      rotations={rotations}
       header={header}
       menu={sidebars.menu}
       hidden={!panel}
@@ -1155,6 +1102,7 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
         </footer>
         {selection && (
           <SelectionMenu
+            preview={notes?.NotePreview}
             go={go}
             selection={selection}
             annotations={annotations}
@@ -1181,8 +1129,8 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
           />
         )}
         {tablet.preview}
-        {editor && reading && port.current && (
-          <NoteEditor
+        {editor && notes && reading && port.current && (
+          <notes.NoteEditor
             reading={reading}
             port={port.current}
             initial={editor.mark}
@@ -1201,50 +1149,48 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
         {lightbox && <Lightbox {...lightbox} onClose={() => setLightbox(undefined)} ask={ask} />}
       </ReadingPane>
       {chatOverlay && <div className="chat-backdrop" onClick={() => setChat(false)} />}
-      {chatAwake && reading && port.current ? (
-        <Suspense fallback={loadingChat}>
-          <ChatPane
-            open={chat}
-            width={rightWidth}
-            viewport={viewport}
-            tabs={tabs}
-            divider={sidebars.rightDivider}
-            overlay={chatOverlay}
-            close={() => setChat(false)}
-            focusRequest={focusRequest}
-            newChatRequested={newChatRequested}
-            onNewChatHandled={() => setNewChatRequested(false)}
-            book={book}
-            port={port.current}
-            reading={reading}
-            clips={attachments}
-            setClips={setAttachments}
-            go={go}
-            selectArea={togglePick}
-            zoom={showImage}
-            marks={annotations.marks}
-            readNote={(mark) => edit(mark, 'read')}
-            saveNote={tablet.save}
-            saveAnswer={saveAnswer}
-            takeSelection={
-              selection && !selection.footnote && isSelectedText(selection.clip)
-                ? () => {
-                    closeSelection()
-                    return selection.mark?.id ?? annotations.create(selection.clip)
-                  }
-                : undefined
-            }
-            addVisual={(visual, sources, mark) => {
-              if (!blank) return
-              closeSelection()
-              setEditor({
-                mark: mark ?? blank.create(),
-                mode: 'canvas',
-                insert: { visual, sources },
-              })
-            }}
-          />
-        </Suspense>
+      {ChatPane && reading && port.current ? (
+        <ChatPane
+          open={chat}
+          width={rightWidth}
+          viewport={viewport}
+          tabs={tabs}
+          divider={sidebars.rightDivider}
+          overlay={chatOverlay}
+          close={() => setChat(false)}
+          focusRequest={focusRequest}
+          newChatRequested={newChatRequested}
+          onNewChatHandled={() => setNewChatRequested(false)}
+          book={book}
+          port={port.current}
+          reading={reading}
+          clips={attachments}
+          setClips={setAttachments}
+          go={go}
+          selectArea={togglePick}
+          zoom={showImage}
+          marks={annotations.marks}
+          readNote={(mark) => edit(mark, 'read')}
+          saveNote={tablet.save}
+          saveAnswer={saveAnswer}
+          takeSelection={
+            selection && !selection.footnote && isSelectedText(selection.clip)
+              ? () => {
+                  closeSelection()
+                  return selection.mark?.id ?? annotations.create(selection.clip)
+                }
+              : undefined
+          }
+          addVisual={(visual, sources, mark) => {
+            if (!blank) return
+            closeSelection()
+            setEditor({
+              mark: mark ?? blank.create(),
+              mode: 'canvas',
+              insert: { visual, sources },
+            })
+          }}
+        />
       ) : (
         loadingChat
       )}

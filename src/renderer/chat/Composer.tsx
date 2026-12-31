@@ -26,7 +26,7 @@ import { markClip } from '../reader/marks'
 import { CanvasPreview } from '../canvas/CanvasPreview'
 import { PageNumbering } from '../reader/PageNumbering'
 import { formatLabelRange } from '../../shared/pageLabels'
-import { Busy, IconButton, Pop, Row, Toggle, cx } from '../components/UI'
+import { Busy, IconButton, Pop, ToggleRow, cx } from '../components/UI'
 import { useApp } from '../state'
 import { clipAt, maxClips, pageRange } from './context'
 import { CurrentPages, Reference } from './MessageBody'
@@ -50,8 +50,7 @@ type Props = ChatProps & {
 function Attach({ props, onAdded }: { props: Props; onAdded: () => void }) {
   const { port, reading, session, marks, selectArea, clips, setClips, setSharePage } = props
   const { alert, error } = useApp()
-  const [open, setOpen] = useState(false)
-  const [tab, setTab] = useState<'main' | 'pages' | 'marks' | 'folder'>('main')
+  const [tab, setTab] = useState<'main' | 'pages' | 'marks' | 'folder'>()
   const [range, setRange] = useState('')
   const [useLabels, setUseLabels] = useState(false)
   const [includeImage, setIncludeImage] = useState(false)
@@ -59,23 +58,17 @@ function Attach({ props, onAdded }: { props: Props; onAdded: () => void }) {
   const busy = !!props.pendingReference
   const field = useRef<HTMLInputElement>(null)
   const page = reading.position.page
-  const parsed = pageRange(
-    range,
-    session.limit,
-    maxClips - clips.length,
-    useLabels ? reading.pageLabels : undefined,
-  )
-  const first = parsed.numbers?.[0] ?? page
-  const last = parsed.numbers?.at(-1) ?? page
+  const labels = useLabels ? reading.pageLabels : undefined
+  const parsed =
+    tab === 'pages' ? pageRange(range, session.limit, maxClips - clips.length, labels) : undefined
+  const first = parsed?.numbers?.[0] ?? page
+  const last = parsed?.numbers?.at(-1) ?? page
 
-  useEffect(() => {
-    if (tab === 'pages') field.current?.select()
-  }, [tab, useLabels])
+  useEffect(() => field.current?.select(), [tab, useLabels])
 
   function show(value: boolean) {
-    setOpen(value)
+    setTab(value ? 'main' : undefined)
     if (value) {
-      setTab('main')
       setUseLabels(false)
       setRange(String(page))
       setIncludeImage(false)
@@ -103,7 +96,7 @@ function Attach({ props, onAdded }: { props: Props; onAdded: () => void }) {
     }
     if (!pending.length) alert('Already attached')
     setClips((old) => [...old, ...pending].slice(0, maxClips))
-    setOpen(false)
+    setTab(undefined)
     onAdded()
   }
   async function addPages(numbers: number[], visual: boolean) {
@@ -132,7 +125,7 @@ function Attach({ props, onAdded }: { props: Props; onAdded: () => void }) {
   }
   return (
     <Pop
-      open={open}
+      open={!!tab}
       onOpenChange={show}
       side="top"
       align="start"
@@ -144,14 +137,14 @@ function Attach({ props, onAdded }: { props: Props; onAdded: () => void }) {
         </IconButton>
       }
     >
-      {tab === 'main' ? (
+      {!tab ? null : tab === 'main' ? (
         <>
           <button
             onClick={() => {
               if (clips.length) void addPages([page], false)
               else {
                 setSharePage(true)
-                setOpen(false)
+                setTab(undefined)
                 onAdded()
               }
             }}
@@ -172,7 +165,7 @@ function Attach({ props, onAdded }: { props: Props; onAdded: () => void }) {
           <button
             disabled={session.switching}
             onClick={() => {
-              setOpen(false)
+              setTab(undefined)
               props.chooseFiles()
             }}
           >
@@ -181,7 +174,7 @@ function Attach({ props, onAdded }: { props: Props; onAdded: () => void }) {
           </button>
           <button
             onClick={() => {
-              setOpen(false)
+              setTab(undefined)
               selectArea()
             }}
           >
@@ -228,25 +221,24 @@ function Attach({ props, onAdded }: { props: Props; onAdded: () => void }) {
                 folder and its subfolders.
               </p>
               <p>PDF, Markdown and text files only. Disconnect at any time.</p>
-              <Row label="Remember for this chat">
-                <Toggle
-                  label="Remember folder for this chat"
-                  checked={rememberFolder}
-                  onChange={setRememberFolder}
-                />
-              </Row>
+              <ToggleRow
+                label="Remember for this chat"
+                ariaLabel="Remember folder for this chat"
+                checked={rememberFolder}
+                onChange={setRememberFolder}
+              />
               <button
                 type="button"
                 className="btn primary"
                 onClick={() => {
-                  setOpen(false)
+                  setTab(undefined)
                   void session.chooseFolder(rememberFolder)
                 }}
               >
                 Choose folder…
               </button>
             </div>
-          ) : tab === 'pages' ? (
+          ) : parsed ? (
             <div className="attach-pages">
               {reading.pageLabels && (
                 <PageNumbering
@@ -285,13 +277,11 @@ function Attach({ props, onAdded }: { props: Props; onAdded: () => void }) {
                 </p>
               )}
               {session.selection?.model.images && (
-                <Row label="Include page images">
-                  <Toggle
-                    label="Include page images"
-                    checked={includeImage}
-                    onChange={setIncludeImage}
-                  />
-                </Row>
+                <ToggleRow
+                  label="Include page images"
+                  checked={includeImage}
+                  onChange={setIncludeImage}
+                />
               )}
               <button
                 className="btn primary"
@@ -396,26 +386,18 @@ function Permissions({ session }: { session: ChatSession }) {
         }
       >
         <h3>Book access</h3>
-        <Row
+        <ToggleRow
           label="Search the open book"
           description="Let Codex look up passages and pages. Applies to all books."
-        >
-          <Toggle
-            label="Search the open book"
-            checked={settings.allowBookSearch}
-            onChange={(allowBookSearch) => configure({ allowBookSearch })}
-          />
-        </Row>
-        <Row
+          checked={settings.allowBookSearch}
+          onChange={(allowBookSearch) => configure({ allowBookSearch })}
+        />
+        <ToggleRow
           label="Avoid spoilers"
           description="Limit lookups to visible and earlier pages. Saved for this book."
-        >
-          <Toggle
-            label="Avoid spoilers"
-            checked={session.preventSpoilers}
-            onChange={session.setPreventSpoilers}
-          />
-        </Row>
+          checked={session.preventSpoilers}
+          onChange={session.setPreventSpoilers}
+        />
         <p>
           {full
             ? 'Full access is on. These limits apply to book lookups. Commands can access other pages and files, change or delete files, and use the network.'

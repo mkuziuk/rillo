@@ -1,16 +1,54 @@
 import rest from '../../../resources/icon/Rillo.png'
 import { shortcutLabel } from '../platform'
-import { createContext, forwardRef, useContext, useEffect, useRef } from 'react'
+import {
+  createContext,
+  forwardRef,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from 'react'
 import type { ButtonHTMLAttributes, ReactElement, ReactNode, Ref } from 'react'
 import { Dialog, DropdownMenu, Popover, Tooltip, Switch } from 'radix-ui'
 import { Check, ChevronRight, Minus, Plus, X } from 'lucide-react'
 import type { MenuCommand } from '../../shared/api'
 
-import { cx, useCurrent } from './interactions'
+import { cx } from './interactions'
 export { cx, useCurrent, isTyping } from './interactions'
+export function useKeyDown(handle: (event: KeyboardEvent) => void) {
+  const key = useEffectEvent(handle)
+  useEffect(() => {
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [])
+}
 export function useMenu(handler: (cmd: MenuCommand) => void) {
-  const ref = useCurrent(handler)
-  useEffect(() => window.rillo.onMenu((cmd) => ref.current(cmd)), [ref])
+  const onMenu = useEffectEvent(handler)
+  useEffect(() => window.rillo.onMenu(onMenu), [])
+}
+// Keep an opened panel mounted when hidden, and show it as soon as its
+// local module resolves without waiting for a Suspense fallback to clear.
+export function useModule<T>(needed: boolean, load: () => Promise<T>, fail: (e: unknown) => void) {
+  const [module, setModule] = useState<T>()
+  const request = useEffectEvent(load)
+  const onError = useEffectEvent(fail)
+  useEffect(() => {
+    if (!needed || module) return
+    let live = true
+    void request().then(
+      (value) => {
+        if (live) setModule(() => value)
+      },
+      (e) => {
+        if (live) onError(e)
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [needed, module])
+  return module
 }
 export function overlayOpen() {
   return !!document.querySelector('[data-rillo-overlay][data-state=open]')
@@ -335,19 +373,31 @@ export function Confirm({
     </Modal>
   )
 }
-export function Toggle({
+export function ToggleRow({
   label,
+  ariaLabel = label,
   checked,
   onChange,
+  ...row
 }: {
   label: string
+  ariaLabel?: string
+  description?: string
+  icon?: ReactNode
   checked: boolean
   onChange: (value: boolean) => void
 }) {
   return (
-    <Switch.Root className="toggle" aria-label={label} checked={checked} onCheckedChange={onChange}>
-      <Switch.Thumb />
-    </Switch.Root>
+    <Row label={label} {...row}>
+      <Switch.Root
+        className="toggle"
+        aria-label={ariaLabel}
+        checked={checked}
+        onCheckedChange={onChange}
+      >
+        <Switch.Thumb />
+      </Switch.Root>
+    </Row>
   )
 }
 export function SizeControl({

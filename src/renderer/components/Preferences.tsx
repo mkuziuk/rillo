@@ -8,7 +8,7 @@ import {
   type Appearance,
 } from '../../shared/model'
 import { useApp } from '../state'
-import { SizeControl, Modal, Row, Segment, Toggle } from './UI'
+import { SizeControl, Modal, Row, Segment, ToggleRow } from './UI'
 import { useState } from 'react'
 import { UpdateRow } from './Updates'
 import { SyncRow } from './LibrarySync'
@@ -75,29 +75,22 @@ export function Preferences({
           />
         </div>
       </Row>
-      <Row
+      <ToggleRow
         label="Show titles and authors"
         description="Display book details below each cover on the shelf."
-      >
-        <Toggle
-          label="Show titles and authors"
-          checked={settings.showMetadata}
-          onChange={(showMetadata) => configure({ showMetadata })}
-        />
-      </Row>
+        checked={settings.showMetadata}
+        onChange={(showMetadata) => configure({ showMetadata })}
+      />
       <SyncRow onOpen={onSync} />
       <UpdateRow onOpen={onUpdate} />
       <SampleAction onClose={onClose} />
-      <Row
+      <ToggleRow
         label="Tablet writing (preview)"
         description="Write on any note and switch notes from either screen. Pair on trusted Wi-Fi. This computer serves the tablet page over local HTTP."
-      >
-        <Toggle
-          label="Tablet writing"
-          checked={settings.tabletWriting}
-          onChange={(tabletWriting) => configure({ tabletWriting })}
-        />
-      </Row>
+        ariaLabel="Tablet writing"
+        checked={settings.tabletWriting}
+        onChange={(tabletWriting) => configure({ tabletWriting })}
+      />
       <h3>Reading companion</h3>
       <Row
         label="Chat font size"
@@ -118,16 +111,12 @@ export function Preferences({
           onChange={(chatFontSize) => configure({ chatFontSize })}
         />
       </Row>
-      <Row
+      <ToggleRow
         label="Search the open book"
         description="Let Codex find passages and view pages. Turning this off disables book lookups. Folder and computer access are separate choices in chat."
-      >
-        <Toggle
-          label="Search the open book"
-          checked={settings.allowBookSearch}
-          onChange={(allowBookSearch) => configure({ allowBookSearch })}
-        />
-      </Row>
+        checked={settings.allowBookSearch}
+        onChange={(allowBookSearch) => configure({ allowBookSearch })}
+      />
       <div className="privacy-note">
         Books, notes and chats stay on this device unless you turn on library sync. Sending a
         question shares its context through your signed-in Codex CLI. Full access permits commands

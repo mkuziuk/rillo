@@ -4,7 +4,6 @@ import {
   ArrowUpRight,
   Bold,
   BookOpen,
-  Check,
   Code,
   Heading2,
   Italic,
@@ -18,10 +17,10 @@ import {
   Tablet,
   Trash2,
 } from 'lucide-react'
-import { clamp, errorMessage, highlightColors } from '../../shared/model'
+import { clamp, errorMessage } from '../../shared/model'
 import { labeledPage } from '../../shared/pageLabels'
 import { chapterAt, type ReadingState, type ViewPort } from './viewer'
-import type { Citation, HighlightColor, Mark } from '../../shared/model'
+import type { Citation, Mark } from '../../shared/model'
 import { anchorSources, markSources, sameSources, sameTextSources } from '../../shared/noteSources'
 import { sourceLimits } from '../../shared/bookContext'
 import type { CanvasItem, CanvasNote } from '../../shared/canvas'
@@ -31,7 +30,17 @@ import type { VisualInsert } from '../canvas/document'
 import { editingSources } from '../canvas/sourceEdits'
 import { useApp } from '../state'
 import { MarkdownView } from '../components/MarkdownView'
-import { Busy, Confirm, cx, IconButton, Modal, Segment, Tip, useCurrent } from '../components/UI'
+import {
+  Busy,
+  Confirm,
+  cx,
+  IconButton,
+  Modal,
+  Segment,
+  Tip,
+  useCurrent,
+  useModule,
+} from '../components/UI'
 import type { EditorView } from '@codemirror/view'
 import { createNoteEditor, formatNote } from './liveNotes'
 import { originalTextSources, preserveOrigins } from './noteEdits'
@@ -39,6 +48,7 @@ import { markdownCopy, rememberCopy, rememberMarkdown } from './copied'
 import type { NoteFormat } from './noteFormat'
 import type { WriteOnTablet } from './Tablet'
 import { tabletNote } from './tabletSession'
+import { Colors } from './Annotations'
 import './notes.css'
 
 function DraftPreview({ load }: { load: () => Promise<CanvasNote | undefined> }) {
@@ -107,33 +117,6 @@ export function NotePreview({
   )
 }
 
-export function Colors({
-  current,
-  choose,
-}: {
-  current?: HighlightColor
-  choose: (color: HighlightColor) => void
-}) {
-  return (
-    <div className="highlight-options" role="group" aria-label="Highlight color">
-      {highlightColors.map((c) => (
-        <Tip label={'Highlight ' + c} key={c}>
-          <button
-            type="button"
-            className="highlighter"
-            aria-label={'Highlight ' + c}
-            aria-pressed={current === c}
-            style={{ '--swatch': 'var(--mark-' + c + ')' } as CSSProperties}
-            onClick={() => choose(c)}
-          >
-            {current === c && <Check size={14} />}
-          </button>
-        </Tip>
-      ))}
-    </div>
-  )
-}
-
 export function NoteEditor({
   initial,
   insert,
@@ -169,26 +152,6 @@ export function NoteEditor({
   const [mode, setMode] = useState<NoteMode>(
     initialMode === 'edit' && initial.canvas && !initial.note ? 'canvas' : initialMode,
   )
-  const [CanvasEditor, setCanvasEditor] =
-    useState<typeof import('../canvas/CanvasEditor').default>()
-  useEffect(() => {
-    if (mode !== 'canvas' || CanvasEditor) return
-    let active = true
-    void import('../canvas/CanvasEditor')
-      .then((module) => {
-        if (active) setCanvasEditor(() => module.default)
-      })
-      .catch((e) => {
-        if (active) {
-          setMode('edit')
-          setBusy(false)
-          error(e)
-        }
-      })
-    return () => {
-      active = false
-    }
-  }, [mode, CanvasEditor, error])
   const [draft, setDraft] = useState<CanvasItem[]>()
   const inserted = useRef<CanvasItem[] | undefined>(undefined)
   const [sources] = useState(() => editingSources(initial, reading.position, port))
@@ -204,6 +167,15 @@ export function NoteEditor({
   const [showClip, setShowClip] = useState(false)
   const board = useRef<CanvasHandle>(null)
   const drawing = mode === 'canvas'
+  const CanvasEditor = useModule(
+    drawing,
+    () => import('../canvas/CanvasEditor'),
+    (e) => {
+      setMode('edit')
+      setBusy(false)
+      error(e)
+    },
+  )?.default
   const hasCanvas = draft !== undefined ? draft.length > 0 : !!initial.canvas
   const [originalRanges] = useState(() => originalTextSources(initial))
   const [note, setNote] = useState(initial.note)
