@@ -361,6 +361,28 @@ test('places a visual from the enlarged reply beside existing artwork without mo
   expect(await r.marks(book.id)).toEqual(marks)
 })
 
+test('Codex can put the first visual on an explicitly attached highlight in place', async ({
+  reader: r,
+}) => {
+  const book = await openChat(r)
+  const text = r.sheet(1).locator('.textLayer span').filter({ hasText: 'windless' }).first()
+  await text.click({ button: 'right' })
+  await r.button('Highlight purple').click()
+  await expect.poll(() => r.marks(book.id)).toHaveLength(1)
+  const [original] = await r.marks(book.id)
+  await text.click()
+  await r.page.locator('.ask-selection').click()
+  await r.button('Full access').click()
+  await r.ask('Show a dial and add it to the same canvas')
+  const saved = await r.marks(book.id)
+  expect(saved).toMatchObject([{ ...original, type: 'note', canvas: { label: 'Dial' } }])
+  expect(await drawing(r, saved[0])).toMatchObject([{ visual: { title: 'Dial' } }])
+  await r.button('Add to canvas').click()
+  const choices = r.page.locator('.canvas-choices button')
+  await expect(choices).toHaveCount(1)
+  await expect(choices.first()).toContainText('From question')
+})
+
 test('Codex can save a published visual from this conversation with the existing note tools', async ({
   reader: r,
 }) => {

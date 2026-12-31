@@ -333,7 +333,7 @@ const makeFullAccessTools = (fields: typeof noteFields & { area?: typeof area })
   ),
   tool(
     'update_note',
-    'Edit one existing note in place only when requested. Ask which note if ambiguous. Omit page, reference, quote and area unless asked to move it.',
+    'Edit one existing note in place only when requested. Use this for the first text or canvas on a highlight or clipping numbered in savedNotes. Ask which note if ambiguous. Omit page, reference, quote and area unless asked to move it.',
     {
       ...fields,
       text: {

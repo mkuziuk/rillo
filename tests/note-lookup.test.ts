@@ -12,7 +12,8 @@ import {
   savedNotes,
 } from '../src/renderer/chat/notes'
 import type { BookPages } from '../src/renderer/reader/viewer'
-import type { Mark, NoteLookup } from '../src/shared/model'
+import { markClip } from '../src/renderer/reader/marks'
+import type { Clip, Mark, NoteLookup } from '../src/shared/model'
 import type { CanvasItem } from '../src/shared/canvas'
 
 const mark = (id: string, changes: Partial<Mark> = {}): Mark => ({
@@ -52,7 +53,7 @@ function access(marks: Mark[], ids: string[] = []) {
     marks,
     last: 2,
     notes,
-    clips: [],
+    clips: [] as Clip[],
     images: true,
     record,
     shared,
@@ -127,6 +128,41 @@ describe('Full access note lookups', () => {
     expect((await read(1)).error).toBe(true)
     ctx.marks = []
     expect((await read(1)).error).toBe(true)
+  })
+
+  it('offers the first edit only on the bare anchor attached to this question', async () => {
+    const highlight = mark('selected', {
+      type: 'highlight',
+      quote: 'My passage',
+      note: '',
+      boxes: [1, 2].map((page) => ({ page, x: 0, y: 0, w: 1, h: 0.1 })),
+    })
+    const clipping = mark('clip', { type: 'clip', image: 'diagram', note: '' })
+    for (const target of [highlight, clipping]) {
+      const { ctx, list, read, update } = access([highlight, clipping])
+      ctx.clips = [markClip(target, target === highlight ? 2 : 1)]
+      const notes = savedNotes(ctx, [{ noteIds: ['selected', 'clip'] }])
+      expect(notes).toMatchObject([{ selected: true, page: 1, quote: target.quote, note: '' }])
+      expect(update(1, true)).toBe(target)
+      expect((await list()).notes).toEqual([])
+      expect((await read(1)).error).toBeFalsy()
+      ctx.clips = []
+      expect(() => update(1, true)).toThrow('changed')
+    }
+  })
+
+  it('rejects a stale or spoiler-limited highlight even if it is attached', () => {
+    const highlight = mark('selected', { type: 'highlight', quote: 'My passage', note: '' })
+    for (const current of [
+      { ...highlight, quote: 'Different words' },
+      { ...highlight, page: 2 },
+      { ...highlight, sources: [{ page: 3 }] },
+      { ...highlight, bookId: 'other' },
+    ]) {
+      const { ctx } = access([current])
+      ctx.clips = [markClip(highlight, 1)]
+      expect(savedNotes(ctx, [])).toEqual([])
+    }
   })
 
   it('requires a current read and a unique match or an explicit choice', async () => {

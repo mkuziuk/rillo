@@ -46,9 +46,25 @@ export type NoteAccess = {
 
 export function notePage(
   mark: Mark,
-  { bookId, port, last }: Pick<NoteAccess, 'bookId' | 'port' | 'last'>,
+  { bookId, port, last, clips }: Pick<NoteAccess, 'bookId' | 'port' | 'last'> & { clips?: Clip[] },
 ) {
-  if (mark.bookId !== bookId || mark.type === 'bookmark' || (!mark.note && !mark.canvas)) return
+  if (mark.bookId !== bookId || mark.type === 'bookmark') return
+  // Give an explicitly attached highlight or clipping a number for its first
+  // edit. Other bare anchors stay out of lookups and earlier chat context.
+  if (!mark.note && !mark.canvas) {
+    const clip = clips?.find((c) => c.markId === mark.id)
+    if (
+      !clip ||
+      clip.text !== mark.quote ||
+      clip.image !== mark.image ||
+      clip.offset !== mark.offset ||
+      clip.endOffset !== mark.endOffset ||
+      (mark.offset === undefined &&
+        clip.page !== mark.page &&
+        !mark.boxes?.some((box) => box.page === clip.page))
+    )
+      return
+  }
   if (markSources(mark).some((c) => !accessiblePage(c, port, last))) return
   return accessiblePage(mark, port, last)
 }
@@ -90,18 +106,14 @@ export function chosenNote(question: string, choices?: Record<string, string>) {
   return choices[label]
 }
 
-// A highlight without a note is an anchor. A missing pin must never turn
-// the remaining one into an implicit choice.
+// A missing pin must never turn the remaining one into an implicit choice.
 function attachedNotes(ctx: NoteAccess) {
   const ids = new Set<string>()
-  for (const { markId, text } of ctx.clips) {
+  for (const { markId } of ctx.clips) {
     if (!markId) continue
     const mark = ctx.marks.find((m) => m.id === markId && m.bookId === ctx.bookId)
-    if (!mark || !accessiblePage(mark, ctx.port, ctx.last)) return
-    if (mark.note || mark.canvas) {
-      if (!notePage(mark, ctx)) return
-      ids.add(markId)
-    } else if (text !== mark.quote) return
+    if (!mark || !notePage(mark, ctx)) return
+    ids.add(markId)
   }
   return ids
 }
