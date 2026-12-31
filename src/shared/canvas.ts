@@ -1,10 +1,12 @@
 import { samplePlot } from './plot'
+import { papers } from './paper'
 import {
   maxVisualTitle,
   visualHeight,
   visualSource,
   type ChatVisual,
   type Citation,
+  type Paper,
   type TextSources,
 } from './model'
 
@@ -48,7 +50,12 @@ export const fullImage: Crop = { left: 0, top: 0, right: 1, bottom: 1 }
 // A visual's still is ordinary artwork for ink, previews and exports. Keep
 // the source in the editable drawing only, independent of the original chat.
 export type Picture = Rect & { type: 'image'; src: string; crop?: Crop; visual?: ChatVisual }
-export const canvasVisualLayout = (dark: boolean) => ({ width: 480, fontSize: 16, dark })
+export const canvasVisualLayout = (paper: Paper) => ({
+  width: 480,
+  fontSize: 16,
+  dark: !!papers[paper].dark,
+  paper,
+})
 // Desktop-only metadata. Immutable edits, including Undo, retain the symbol.
 // Object.keys, structured clone and JSON omit it from vectors and tablet edits.
 export const canvasSource = Symbol('canvas origin')

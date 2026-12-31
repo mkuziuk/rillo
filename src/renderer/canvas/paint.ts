@@ -9,6 +9,8 @@ import {
   type Stroke,
 } from '../../shared/canvas'
 import { samplePlot } from '../../shared/plot'
+import type { Paper } from '../../shared/model'
+import { papers } from '../../shared/paper'
 import {
   boxFor,
   cropHandles,
@@ -57,9 +59,12 @@ const markers = {
   violet: '#b48aff',
   rose: '#ff86a6',
 }
-export function darkPaper() {
+// A canvas is a drawing surface in the book, even when Match book is
+// disabled for the surrounding controls. A standalone tablet has no book.
+export function canvasPaper(): Paper {
   const { dark, paper } = document.documentElement.dataset
-  return dark === 'true' || paper === 'night' || paper === 'dusk'
+  if (paper && Object.hasOwn(papers, paper)) return paper as Paper
+  return dark === 'true' ? 'night' : 'paper'
 }
 export function inkColor(color: Ink, dark: boolean, marker = false) {
   return marker ? markers[color] : colors[color][Number(dark)]

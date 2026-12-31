@@ -26,6 +26,7 @@ import {
 import type { CSSProperties, ReactElement } from 'react'
 import { defaultReader, clamp } from '../../shared/model'
 import type { FixedZoom, FontName, PageMode, Paper, ReaderSettings } from '../../shared/model'
+import { papers } from '../../shared/paper'
 import {
   cx,
   Divider,
@@ -38,7 +39,6 @@ import {
   Toggle,
 } from '../components/UI'
 import { fontStack } from './FlowView'
-import { papers } from './Paper'
 import { zoomLimits } from './viewer'
 import './appearance.css'
 

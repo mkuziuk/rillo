@@ -54,6 +54,8 @@ The same percentages apply in [Edit](note-window.png), [Read](note-read.png) and
 
 Choose **Notes → Add canvas note** or **⌘N → Canvas**. A sketch and Markdown can share a note.
 
+The canvas follows the book’s paper color, even when the app is dark. [Watch a graph on Sepia paper](canvas-sepia.webp) or [see the interactive view](canvas-sepia.png). **Interact** uses the current paper. Saved images keep their original colors.
+
 ![A canvas note with a hand-annotated sine graph from Active Calculus and a plot of the gap between sine and its tangent](canvas-notes.png)
 
 [Watch the canvas demo](canvas-notes.webp) · [Figure source and license](credits.md#readme-demos)

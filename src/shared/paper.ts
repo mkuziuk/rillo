@@ -1,4 +1,4 @@
-import type { Paper } from '../../shared/model'
+import type { Paper } from './model'
 
 export const papers: Record<
   Paper,

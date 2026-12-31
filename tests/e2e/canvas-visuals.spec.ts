@@ -16,6 +16,7 @@ function drawing(r: ReaderApp, mark: Mark) {
 test('keeps a transparent visual legible when the canvas and chat have different themes', async ({
   reader: r,
 }) => {
+  await r.page.emulateMedia({ colorScheme: null })
   await openChat(r)
   await r.size(1024, 720)
   await r.ask('Make the square interactive')
@@ -34,10 +35,84 @@ test('keeps a transparent visual legible when the canvas and chat have different
   await r.button('Interact').click()
   const live = r.page.frameLocator('.canvas-live iframe')
   await expect(live.locator('html')).toHaveCSS('color-scheme', 'dark')
+  expect(
+    await live.locator('html').evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches),
+  ).toBe(true)
   const paper = await r.page
     .locator('.canvas-workspace')
     .evaluate((el) => getComputedStyle(el).backgroundColor)
   await expect(r.page.locator('.canvas-live')).toHaveCSS('background-color', paper)
+})
+
+test('uses Sepia for the canvas and its visual even when the app is dark', async ({
+  reader: r,
+}) => {
+  // Let embedded documents inherit their frame's color scheme. Playwright
+  // otherwise forces light media queries in every frame on the page.
+  await r.page.emulateMedia({ colorScheme: null })
+  const book = await openChat(r)
+  await r.button('Settings').click()
+  await r.button('Dark').click()
+  await r.button('Close').click()
+  await r.button('Reading settings').click()
+  await r.button('Sepia').click()
+  const paper = await r.button('Sepia').evaluate((el) => getComputedStyle(el).backgroundColor)
+  await r.page.keyboard.press('Escape')
+  await r.ask('Just the graph')
+  await r.button('Add to canvas').click()
+  await expect(r.page.locator('.canvas-workspace')).toHaveCSS('background-color', paper)
+  await r.button('Interact').click()
+  const live = r.page.frameLocator('.canvas-live iframe').locator('html')
+  await expect(live).toHaveCSS('color-scheme', 'light')
+  expect(await live.evaluate(() => matchMedia('(prefers-color-scheme: light)').matches)).toBe(true)
+  expect(await live.evaluate((el) => getComputedStyle(el).getPropertyValue('--background'))).toBe(
+    '#f3e7d0',
+  )
+  await expect(r.page.locator('.canvas-live')).toHaveCSS('background-color', paper)
+  await r.button('Done').click()
+  await r.button('Save').click()
+  await expect(r.page.locator('.note-editor')).toHaveCount(0)
+  const [mark] = await r.marks(book.id)
+  const [figure] = await drawing(r, mark)
+  if (figure.type !== 'image') throw new Error('Expected the graph')
+  for (const src of [figure.src, mark.canvas!.preview]) {
+    const pixel = await r.page.evaluate(async (source) => {
+      const image = new Image()
+      image.src = source
+      await image.decode()
+      const ctx = document.createElement('canvas').getContext('2d')!
+      ctx.drawImage(image, 0, 0)
+      return [...ctx.getImageData(3, 3, 1, 1).data]
+    }, src)
+    // The preview uses lossy WebP.
+    for (const [i, value] of [243, 231, 208, 255].entries())
+      expect(Math.abs(pixel[i] - value)).toBeLessThan(5)
+  }
+})
+
+test('renders media queries in stills using the paper, independent of the OS', async ({
+  reader: r,
+}) => {
+  const colors = await r.page.evaluate(async () => {
+    const result = []
+    for (const paper of ['night', 'cream'] as const) {
+      const { image } = await window.rillo.canvasVisual(
+        `<style>
+          body { background: white; height: 80px }
+          @media (prefers-color-scheme: dark) { body { background: black } }
+        </style>`,
+        paper,
+      )
+      const img = new Image()
+      img.src = image
+      await img.decode()
+      const ctx = document.createElement('canvas').getContext('2d')!
+      ctx.drawImage(img, 0, 0)
+      result.push(ctx.getImageData(3, 3, 1, 1).data[0])
+    }
+    return result
+  })
+  expect(colors).toEqual([0, 255])
 })
 
 test('keeps an independent interactive copy with the drawing after the chat is deleted', async ({
