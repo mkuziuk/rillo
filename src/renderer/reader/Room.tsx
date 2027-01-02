@@ -174,6 +174,8 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
     [personal, global.reader],
   )
   const fixed = source.kind === 'fixed'
+  // Keep recent thumbnails across tab switches within the same book revision.
+  const thumbnails = useMemo(() => new Map<string, string>(), [source])
   const port = useRef<ViewPort | null>(null)
   const { reading, report } = useReading(book, port)
   const position = reading?.position
@@ -784,6 +786,7 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
   )
   const bookPanel = content && reading && port.current && (
     <BookPanel
+      thumbnails={thumbnails}
       preview={notes?.NotePreview}
       rotations={rotations}
       header={header}

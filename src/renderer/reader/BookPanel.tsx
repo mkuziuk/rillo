@@ -63,6 +63,7 @@ type Props = {
   hidden: boolean
   book: Book
   source: BookSource
+  thumbnails: Map<string, string>
   rotations: Record<number, number>
   reading: ReadingState
   port: ViewPort
@@ -227,8 +228,9 @@ function Contents({
   port,
   reading,
   rotations,
+  thumbnails,
   go,
-}: Pick<Props, 'source' | 'port' | 'reading' | 'rotations' | 'go'>) {
+}: Pick<Props, 'source' | 'port' | 'reading' | 'rotations' | 'thumbnails' | 'go'>) {
   // An in-place PDF edit can replace the source before its first position report.
   const chapters = source.kind === 'fixed' ? source.chapters : reading.chapters
   const pages = source.kind === 'fixed' ? source.pages : reading.position.pages
@@ -278,11 +280,17 @@ function Contents({
     const edge = 208
     const show = async (slot: Element) => {
       const page = Number(slot.getAttribute('data-page'))
-      const cached = !rotations[page] && port.cachedThumbnail?.(source, page, edge)
-      const src =
-        cached ||
-        (await fixedImage(source, page, edge, rotations[page], { signal }).catch(() => null))
-      if (!src || signal.aborted) return
+      const rotation = rotations[page] ?? 0
+      const key = page + '/' + rotation
+      let src = thumbnails.get(key)
+      if (!src) {
+        src =
+          (!rotation && port.cachedThumbnail?.(source, page, edge)) ||
+          (await fixedImage(source, page, edge, rotation, { signal }).catch(() => undefined))
+        if (!src || signal.aborted) return
+        if (thumbnails.size >= 48) thumbnails.delete(thumbnails.keys().next().value!)
+        thumbnails.set(key, src)
+      }
       const image = new Image()
       image.alt = ''
       image.src = src
@@ -310,7 +318,7 @@ function Contents({
       controller.abort()
       observer.disconnect()
     }
-  }, [source, grid, pages, rotations, port])
+  }, [source, grid, pages, rotations, port, thumbnails])
   useLayoutEffect(() => {
     const target = list.current?.children[current]
     if (!target) return

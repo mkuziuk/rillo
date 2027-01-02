@@ -212,8 +212,19 @@ html:not(.native-titlebar) .shared-sidebar :is(.navigation-top, .chat-top) {
   padding: 11px;
 }
 .thumbnail {
+  /* Reserve the image, button gap and page number even in skipped rows. */
+  --number-gap: 7px;
+  content-visibility: auto;
+  overflow-clip-margin: 8px;
+  box-sizing: content-box;
+  width: 100%;
+  min-height: 0;
+  aspect-ratio: 3/4;
+  padding-bottom: calc(1lh + var(--number-gap));
   display: flex;
   flex-direction: column;
+  gap: var(--number-gap);
+  justify-content: flex-start;
   text-align: center;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -224,7 +235,8 @@ html:not(.native-titlebar) .shared-sidebar :is(.navigation-top, .chat-top) {
   place-items: center;
   position: relative;
   width: 100%;
-  aspect-ratio: 3/4;
+  height: 100%;
+  flex: none;
   isolation: isolate;
   background: var(--hover);
   box-shadow:
