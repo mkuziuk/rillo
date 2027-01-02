@@ -11,7 +11,7 @@ import type {
   SidebarLayout,
   TextSpan,
 } from '../../shared/model'
-import type { Chapter } from '../books/types'
+import type { Chapter, FixedSource } from '../books/types'
 import { clamp, defaultPanelWidth } from '../../shared/model'
 import { zoomImage } from '../../shared/geometry'
 
@@ -77,6 +77,16 @@ export function pageSwipe() {
     gesture = 'done'
     return Math.sign(distance)
   }
+}
+
+// First index in [low, high) that is not before the target, or high.
+export function lowerBound(low: number, high: number, before: (index: number) => boolean) {
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2)
+    if (before(mid)) low = mid + 1
+    else high = mid
+  }
+  return low
 }
 
 export type Hit = Location & {
@@ -173,6 +183,7 @@ export interface ViewPort {
   locationFor(page: number): Location
   pageAt(x: number, y: number): Location
   preview(page: number, signal: AbortSignal): Promise<HTMLCanvasElement | DocumentFragment>
+  cachedThumbnail?(source: FixedSource, page: number, edge: number): string | undefined
   getPage(page: number, withImage?: boolean): Promise<Clip>
   passage(hit: Hit, lastPage: number): Promise<Clip | undefined>
   pageRotation?(page: number): number

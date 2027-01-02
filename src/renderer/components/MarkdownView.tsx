@@ -1,15 +1,15 @@
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useLayoutEffect, useMemo, useState } from 'react'
 import { Check, Copy, Maximize2 } from 'lucide-react'
-import type { ReactNode } from 'react'
-import Markdown, { type Components } from 'react-markdown'
+import type { HTMLAttributes, ReactNode } from 'react'
+import Markdown, { type ExtraProps } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
-import rehypeKatex from 'rehype-katex'
 import type { Root, RootContent, Text } from 'mdast'
 import type { Citation } from '../../shared/model'
-import { mathOptions, remarkTex } from '../../shared/tex'
+import { remarkTex } from '../../shared/tex'
 import { pageReferences } from '../chat/context'
 import { useApp } from '../state'
+import { renderFormula } from './renderFormula'
 import { cx, Tip, IconButton, Modal } from './UI'
 import 'katex/dist/katex.min.css'
 import './markdown.css'
@@ -67,10 +67,21 @@ function ExternalLink({ url, children }: { url: string; children: ReactNode }) {
 
 type OnCopy = (text: string) => void
 
-function DisplayEquation({ children, onCopyText }: { children: ReactNode; onCopyText?: OnCopy }) {
+// Let KaTeX build its own DOM once instead of serializing it, parsing it back
+// and reconciling every glyph through React.
+export const Formula = memo(function Formula({ tex, display }: { tex: string; display: boolean }) {
+  return (
+    <span
+      ref={(node) => {
+        if (node) renderFormula(node, tex, display)
+      }}
+    />
+  )
+})
+
+function DisplayEquation({ tex, onCopyText }: { tex: string; onCopyText?: OnCopy }) {
   const [open, setOpen] = useState(false)
   const [copied, setCopied] = useState(false)
-  const equation = useRef<HTMLSpanElement>(null)
   const close = useCallback(() => {
     setOpen(false)
     setCopied(false)
@@ -91,8 +102,6 @@ function DisplayEquation({ children, onCopyText }: { children: ReactNode; onCopy
   }, [open, close])
   const { error } = useApp()
   const copy = async () => {
-    const tex = equation.current?.querySelector('annotation')?.textContent
-    if (!tex) return
     try {
       await navigator.clipboard.writeText(tex.trim())
       onCopyText?.(tex.trim())
@@ -104,13 +113,11 @@ function DisplayEquation({ children, onCopyText }: { children: ReactNode; onCopy
   return (
     <span className="equation-block">
       <span
-        className="katex-display"
-        ref={equation}
         onClick={(event) => {
           if (window.getSelection()?.isCollapsed && !event.currentTarget.closest('a')) setOpen(true)
         }}
       >
-        {children}
+        <Formula tex={tex} display />
       </span>
       <IconButton label="Enlarge equation" className="small" onClick={() => setOpen(true)}>
         <Maximize2 size={13} />
@@ -128,15 +135,8 @@ function DisplayEquation({ children, onCopyText }: { children: ReactNode; onCopy
             </button>
           }
         >
-          <div className="rich-text">
-            <span
-              className="katex-display"
-              tabIndex={0}
-              role="region"
-              aria-label="Enlarged equation"
-            >
-              {children}
-            </span>
+          <div className="rich-text" tabIndex={0} role="region" aria-label="Enlarged equation">
+            <Formula tex={tex} display />
           </div>
         </Modal>
       )}
@@ -144,16 +144,27 @@ function DisplayEquation({ children, onCopyText }: { children: ReactNode; onCopy
   )
 }
 
-// Reuse the typeset nodes at a larger size so the expression, accessibility
-// tree and source annotation in the detail view are always identical.
-const mathSpan =
-  (onCopyText?: OnCopy): Components['span'] =>
-  ({ node: _node, ...props }) =>
-    props.className === 'katex-display' ? (
-      <DisplayEquation onCopyText={onCopyText}>{props.children}</DisplayEquation>
-    ) : (
-      <span {...props} />
-    )
+function mathCode(preview: boolean, onCopyText?: OnCopy) {
+  return function Code({ node, children, ...props }: ExtraProps & HTMLAttributes<HTMLElement>) {
+    // Display math and math fences have a pre wrapper. Inline math does not.
+    const block = node?.tagName === 'pre'
+    const code = block ? node.children[0] : node
+    if (code?.type === 'element') {
+      const classes = code.properties.className
+      const text = code.children[0]
+      if (Array.isArray(classes) && classes.includes('language-math') && text?.type === 'text') {
+        const display = !classes.includes('math-inline')
+        return display && !preview ? (
+          <DisplayEquation tex={text.value} onCopyText={onCopyText} />
+        ) : (
+          <Formula tex={text.value} display={display} />
+        )
+      }
+    }
+    const Tag = block ? 'pre' : 'code'
+    return <Tag {...props}>{children}</Tag>
+  }
+}
 
 // Keep completed answers stable during streaming and typing. A compact
 // preview lives inside a button, so it must have no interactive children.
@@ -172,7 +183,7 @@ export const MarkdownView = memo(function MarkdownView({
   preview?: boolean
   onCopyText?: OnCopy
 }) {
-  const span = useMemo(() => (preview ? 'span' : mathSpan(onCopyText)), [preview, onCopyText])
+  const code = useMemo(() => mathCode(preview, onCopyText), [preview, onCopyText])
   return (
     <div
       className={cx('rich-text', className)}
@@ -187,9 +198,9 @@ export const MarkdownView = memo(function MarkdownView({
         remarkPlugins={
           go ? [remarkGfm, remarkMath, remarkTex, pageLinks] : [remarkGfm, remarkMath, remarkTex]
         }
-        rehypePlugins={[[rehypeKatex, mathOptions]]}
         components={{
-          span,
+          pre: code,
+          code,
           a: ({ children, href }) => {
             if (preview) return <>{children}</>
             if (href?.startsWith('#rillo-page-')) {

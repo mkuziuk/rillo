@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObjec
 import { Quote } from 'lucide-react'
 import { clamp, type Clip } from '../../shared/model'
 import { overlayOpen } from '../components/UI'
-import { renderFormula } from '../components/renderFormula'
+import { Formula } from '../components/MarkdownView'
 import { shortcutLabel } from '../platform'
 import { addHighlight, TextIndex } from '../reader/text'
 import { emptySelection, selectedRange } from '../reader/viewer'
@@ -79,14 +79,7 @@ export function QuotePreview({ clip, onCopy }: { clip: Clip; onCopy: () => void 
     const display = source.startsWith('$$')
     const tex = display ? source.slice(2, -2) : source.slice(1, -1)
     parts.push(clip.text.slice(cursor, start))
-    parts.push(
-      <span
-        key={start}
-        ref={(node) => {
-          if (node) renderFormula(node, tex, display)
-        }}
-      />,
-    )
+    parts.push(<Formula key={start} tex={tex} display={display} />)
     cursor = end
   }
   return (

@@ -304,17 +304,21 @@
   padding-bottom: 94px;
 }
 .book-grid {
+  --medium-columns: 5;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(
+    max(2, var(--medium-columns) + var(--extra-columns, 0)),
+    minmax(0, 1fr)
+  );
   column-gap: var(--gap-x);
   row-gap: var(--gap-y);
 }
 .book-grid[data-size='0'] {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  --extra-columns: 1;
   --gap-x: clamp(22px, 3vw, 48px);
 }
 .book-grid[data-size='2'] {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  --extra-columns: -1;
   --gap-x: clamp(32px, 4.6vw, 72px);
 }
 .book-card {
@@ -343,6 +347,11 @@
 }
 .cover-wrap {
   position: relative;
+  /* Skip offscreen covers without shifting rows or clipping hover shadows. */
+  aspect-ratio: 2/3;
+  min-height: 0;
+  content-visibility: auto;
+  overflow-clip-margin: 48px;
 }
 .cover {
   position: relative;
@@ -421,7 +430,6 @@
   place-items: center;
   padding: 4cqw 5.8cqw;
   text-align: center;
-  content-visibility: auto;
   overflow: hidden;
 }
 .cover:has(.type-cover) {
@@ -902,13 +910,7 @@
 }
 @container (max-width: 865px) {
   .book-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-  .book-grid[data-size='0'] {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
-  .book-grid[data-size='2'] {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    --medium-columns: 4;
   }
   .book-row .book-hit {
     gap: 13px;
@@ -922,13 +924,7 @@
 }
 @container (max-width: 675px) {
   .book-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .book-grid[data-size='0'] {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-  .book-grid[data-size='2'] {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    --medium-columns: 3;
   }
 }
 @container (max-width: 515px) {
@@ -948,12 +944,8 @@
   }
 }
 @container (max-width: 410px) {
-  .book-grid,
-  .book-grid[data-size='2'] {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .book-grid[data-size='0'] {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .book-grid {
+    --medium-columns: 2;
   }
   .view-btn .lucide-chevron-down,
   .shelf-search > svg {

@@ -193,17 +193,16 @@ export class Storage {
     return book
   }
 
-  private remove(ids: string[], next: Library) {
+  private remove(next: Library) {
     this.sync.invalidateRecords()
-    const removed = this.library.books.filter((b) => ids.includes(b.id))
+    const kept = new Set(next.books.map((b) => b.id))
+    const removed = this.library.books.filter((b) => !kept.has(b.id))
     const previous = this.library
     this.db.exec('BEGIN IMMEDIATE')
     try {
-      for (const book of removed) {
-        this.db.prepare('DELETE FROM marks WHERE book=?').run(book.id)
-        this.db.prepare('DELETE FROM recognized WHERE book=?').run(book.id)
-        this.db.prepare('DELETE FROM chat_state WHERE book=?').run(book.id)
-        this.db.prepare('DELETE FROM chats WHERE book=?').run(book.id)
+      for (const table of ['marks', 'recognized', 'chat_state', 'chats']) {
+        const clear = this.db.prepare('DELETE FROM ' + table + ' WHERE book=?')
+        for (const book of removed) clear.run(book.id)
       }
       this.persist(next)
       this.db.exec('COMMIT')
@@ -265,7 +264,7 @@ export class Storage {
       }
     }
     const next = reduceLibrary(this.library, action)
-    if (action.type === 'remove') return this.remove(action.ids, next)
+    if (action.type === 'remove') return this.remove(next)
     return this.persist(next)
   }
 
@@ -303,10 +302,7 @@ export class Storage {
     const keepFolder = (f: Folder) =>
       kept.some((b) => b.folder === f.id) ||
       !sampleFolders.some((s) => s.id === f.id && s.name === f.name && s.color === f.color)
-    return this.remove(
-      books.filter((b) => b.starter).map((b) => b.id),
-      { ...this.library, books: kept, folders: folders.filter(keepFolder) },
-    )
+    return this.remove({ ...this.library, books: kept, folders: folders.filter(keepFolder) })
   }
 
   file(id: string, kind: 'content' | 'original' | 'cover') {

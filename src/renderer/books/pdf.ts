@@ -5,7 +5,7 @@ import {
   PDFDataRangeTransport,
   TextLayer,
 } from 'pdfjs-dist'
-import type { PDFDocumentProxy } from 'pdfjs-dist'
+import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 import type { FileInfo } from '../../shared/model'
 import { clean, sourceURL, titleFromName } from '../../shared/model'
 import { distinctLabels } from '../../shared/pageLabels'
@@ -134,7 +134,11 @@ export async function pdfSource(
     if (cancelled) throw new Error('Opening cancelled.')
     throw e
   }
-  const metadata = await pdf.getMetadata().catch(() => null)
+  const [metadata, chapters, labels] = await Promise.all([
+    pdf.getMetadata().catch(() => null),
+    metadataOnly ? [] : outline(pdf),
+    metadataOnly ? null : pdf.getPageLabels().catch(() => null),
+  ])
   const props = metadata?.info as { Title?: string; Author?: string } | undefined
   const title = clean(props?.Title ?? '')
   const meta = {
@@ -144,26 +148,22 @@ export async function pdfSource(
         : title,
     author: clean(props?.Author ?? ''),
   }
-  const [chapters, labels] = metadataOnly
-    ? [[], null]
-    : await Promise.all([outline(pdf), pdf.getPageLabels().catch(() => null)])
   const texts = new Map<number, string>()
   const size = async (n: number) => {
     const view = (await pdf.getPage(n)).getViewport({ scale: 1 })
     return { width: view.width, height: view.height }
   }
-  const text = async (n: number) => {
-    if (texts.has(n)) return texts.get(n)!
-    const page = await pdf.getPage(n)
+  // Share the plain text with search and chat. Only the visible text layer
+  // needs PDF.js's glyph positions and font data.
+  const extract = async (page: PDFPageProxy) => {
     const content = await page.getTextContent()
-    let result = ''
-    for (const item of content.items)
-      if ('str' in item) {
-        result += item.str
-        if (item.hasEOL) result += '\n'
-      }
-    texts.set(n, result)
-    return result
+    if (!texts.has(page.pageNumber)) {
+      const text = content.items.map((item) =>
+        'str' in item ? item.str + (item.hasEOL ? '\n' : '') : '',
+      )
+      texts.set(page.pageNumber, text.join(''))
+    }
+    return content
   }
   const draw = async (
     n: number,
@@ -174,29 +174,30 @@ export async function pdfSource(
     const { width: w, height: h } = page.getViewport({ scale: 1 })
     const scale = width / w
     const renderScale = safeScale(w, h, scale * dpr)
-    const viewport = page.getViewport({ scale })
     canvas.width = Math.max(1, Math.round(w * renderScale))
     canvas.height = Math.max(1, Math.round(h * renderScale))
     const task = page.render({ canvas, viewport: page.getViewport({ scale: renderScale }) })
     const cancel = () => task.cancel()
     signal?.addEventListener('abort', cancel, { once: true })
-    try {
-      await task.promise
-    } finally {
-      signal?.removeEventListener('abort', cancel)
-    }
+    const painted = task.promise.finally(() => signal?.removeEventListener('abort', cancel))
     const links: PageLink[] = []
-    if (!layer) return links
+    if (!layer) {
+      await painted
+      return links
+    }
+    const [textContentSource, annotations] = await Promise.all([
+      extract(page),
+      page.getAnnotations().catch(() => {
+        onAnnotation?.(fullImage)
+        return []
+      }),
+      painted,
+    ])
     signal?.throwIfAborted()
+    const viewport = page.getViewport({ scale })
     layer.style.setProperty('--total-scale-factor', String(scale * page.userUnit))
-    const textContentSource = await page.getTextContent()
-    signal?.throwIfAborted()
     const textLayer = new TextLayer({ textContentSource, container: layer, viewport })
     await textLayer.render().catch(() => {})
-    const annotations = await page.getAnnotations().catch(() => {
-      onAnnotation?.(fullImage)
-      return []
-    })
     for (const a of annotations) {
       // Read-only form widgets can be empty placeholders in the page corner.
       // Their painted content, if any, is already in the bitmap.
@@ -229,7 +230,10 @@ export async function pdfSource(
     chapters,
     size,
     draw,
-    text,
+    async text(n) {
+      if (!texts.has(n)) await extract(await pdf.getPage(n))
+      return texts.get(n)!
+    },
     dispose: () => {
       signal?.removeEventListener('abort', destroy)
       if (!signal?.aborted) destroy()

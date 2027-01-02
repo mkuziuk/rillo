@@ -131,6 +131,23 @@ test('reflows an EPUB and preserves a passage, note, search, and bookmark', asyn
   await expect(paragraph).toBeInViewport()
 })
 
+test('selecting a nested MathML symbol anchors the highlight to its whole formula', async ({
+  reader: r,
+}) => {
+  const before = 'The sum is '
+  const expression = '<math><mrow><mi>x</mi><mo>+</mo><math><mi>y</mi></math></mrow></math>'
+  await r.finder(await r.newDocument('<p>' + before + expression + '.</p>', 'Sum.html'))
+  await r.page.locator('.flow-book math math mi').evaluate((symbol) => {
+    window.getSelection()!.selectAllChildren(symbol)
+    symbol.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+  })
+  await r.button('Highlight blue').click()
+  const book = (await r.shelf()).books.find((b) => b.name === 'Sum.html')!
+  await expect
+    .poll(() => r.marks(book.id))
+    .toMatchObject([{ type: 'highlight', span: { start: before.length, end: before.length + 3 } }])
+})
+
 test('opens embedded illustrations, enlarges images and attaches an image to chat', async ({
   reader: r,
 }) => {

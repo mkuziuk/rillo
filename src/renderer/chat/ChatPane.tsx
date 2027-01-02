@@ -131,6 +131,13 @@ function RenameChat({
   )
 }
 
+const chatTime = new Intl.DateTimeFormat(undefined, {
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+})
+
 function HistoryButton({
   session,
   choose,
@@ -140,17 +147,16 @@ function HistoryButton({
   choose: (chat: Chat) => void
   book: Book
 }) {
-  const [open, setOpen] = useState(false)
   const [removing, setRemoving] = useState<Chat>()
   const [renaming, setRenaming] = useState<Chat>()
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState<string>()
   const { alert, error } = useApp()
-  const matching = session.chats.filter((c) =>
-    c.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
-  )
+  const chats = query === undefined ? [] : session.chats
+  const term = query?.trim().toLocaleLowerCase()
+  const matching = term ? chats.filter((c) => c.title.toLocaleLowerCase().includes(term)) : chats
   async function save() {
     if (!session.chat || !session.messages.length) return
-    setOpen(false)
+    setQuery(undefined)
     try {
       if (
         await window.rillo.exportNotes(
@@ -167,11 +173,8 @@ function HistoryButton({
   return (
     <>
       <Pop
-        open={open}
-        onOpenChange={(value) => {
-          setOpen(value)
-          setQuery('')
-        }}
+        open={query !== undefined}
+        onOpenChange={(open) => setQuery(open ? '' : undefined)}
         label="Chat history"
         className="chat-history"
         trigger={
@@ -181,8 +184,8 @@ function HistoryButton({
         }
       >
         <h3>Chats in this book</h3>
-        {!session.chats.length && <p>No conversations yet.</p>}
-        {session.chats.length > 4 && (
+        {!chats.length && <p>No conversations yet.</p>}
+        {chats.length > 4 && (
           <label className="nav-search">
             <Search size={15} />
             <input
@@ -193,7 +196,7 @@ function HistoryButton({
             />
           </label>
         )}
-        {!!session.chats.length && !matching.length && <p>No chats with this title.</p>}
+        {!!chats.length && !matching.length && <p>No chats with this title.</p>}
         <div className="history-items">
           {matching.map((chat) => (
             <div
@@ -203,28 +206,21 @@ function HistoryButton({
               <button
                 className="grow"
                 onClick={() => {
-                  setOpen(false)
+                  setQuery(undefined)
                   choose(chat)
                 }}
               >
                 <MessageCircle size={15} />
                 <div className="grow">
                   <div className="ellipsis">{chat.title}</div>
-                  <time>
-                    {new Date(chat.updated).toLocaleString(undefined, {
-                      month: 'short',
-                      day: 'numeric',
-                      hour: 'numeric',
-                      minute: '2-digit',
-                    })}
-                  </time>
+                  <time>{chatTime.format(chat.updated)}</time>
                 </div>
               </button>
               <IconButton
                 label="Rename chat"
                 className="small"
                 onClick={() => {
-                  setOpen(false)
+                  setQuery(undefined)
                   setRenaming(chat)
                 }}
               >
@@ -234,7 +230,7 @@ function HistoryButton({
                 label="Delete chat"
                 className="small delete-chat"
                 onClick={() => {
-                  setOpen(false)
+                  setQuery(undefined)
                   setRemoving(chat)
                 }}
               >
@@ -594,6 +590,7 @@ export default function ChatPane(props: ChatProps) {
   }
   const addVisual = useCurrent(props.addVisual)
   const notes = useMemo(() => props.marks.filter((mark) => mark.type !== 'bookmark'), [props.marks])
+  const savedAnswers = useMemo(() => new Set(props.marks.map((m) => m.answerId)), [props.marks])
   const targets = useMemo<VisualTargets>(
     () => ({
       page: reading.position.page,
@@ -765,7 +762,7 @@ export default function ChatPane(props: ChatProps) {
                 )
               if (m.role === 'user')
                 return <UserMessage key={m.id} message={m} go={jump} zoom={enlarge} reuse={reuse} />
-              const saved = props.marks.some((mark) => mark.answerId === m.id)
+              const saved = savedAnswers.has(m.id)
               return (
                 <Answer
                   key={m.id}

@@ -1,6 +1,6 @@
 import { shortcutLabel } from '../platform'
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties, Ref } from 'react'
+import type { Ref } from 'react'
 import {
   ArrowDownWideNarrow,
   BookOpen,
@@ -36,6 +36,7 @@ import {
   overlayOpen,
   Tip,
   useCurrent,
+  useKeyDown,
   useMenu,
 } from '../components/UI'
 import { BookCard, SelectionBar } from './BookCard'
@@ -269,10 +270,11 @@ export function Shelf({
     search = useRef<HTMLInputElement>(null)
   const anchor = useRef<string>('')
   const suppress = useRef(false)
-  const folder = folders.find((f) => f.id === filter)
+  const folderById = useMemo(() => new Map(folders.map((f) => [f.id, f])), [folders])
+  const folder = folderById.get(filter)
   const specialFilter =
     filter === 'loose' ? 'Not in a folder' : filter === 'finished' ? 'Finished' : undefined
-  const previousFolders = useRef(folders)
+  const previousFolders = useRef(folderById)
   const destination = folder?.id ?? (filter === 'favorites' ? 'favorites' : null)
   const list = settings.view === 'list'
   const visible = useMemo(() => {
@@ -286,8 +288,8 @@ export function Shelf({
     })
     return sortBooks(result, settings.sort)
   }, [books, query, filter, settings.sort])
-  const multiset = new Set(selection)
-  const visibleIds = visible.map((b) => b.id)
+  const selected = useMemo(() => new Set(selection), [selection])
+  const visibleIds = useMemo(() => visible.map((b) => b.id), [visible])
   const clear = () => setSelection([])
   const clearSearch = () => {
     setQuery('')
@@ -299,9 +301,9 @@ export function Shelf({
     clear()
   }
   const choose = (id: string, range = false) => {
-    if (range && anchor.current && visibleIds.includes(anchor.current)) {
-      const a = visibleIds.indexOf(anchor.current),
-        b = visibleIds.indexOf(id)
+    const a = range ? visibleIds.indexOf(anchor.current) : -1
+    if (a >= 0) {
+      const b = visibleIds.indexOf(id)
       setSelection(visibleIds.slice(Math.min(a, b), Math.max(a, b) + 1))
     } else {
       anchor.current = id
@@ -321,43 +323,36 @@ export function Shelf({
       clear()
       return
     }
-    const destination = folders.find((f) => f.id === to)
-    const previous = books.filter((b) => ids.includes(b.id)).map((b) => [b.id, b.folder] as const)
+    const destination = to ? folderById.get(to) : undefined
+    const moving = new Set(ids)
+    const group = books.filter((b) => moving.has(b.id))
+    const previous = Map.groupBy(group, (b) => b.folder)
     void update({ type: 'move', ids, folder: destination?.id ?? null })
     clear()
     alert({
       message: destination ? 'Moved to ' + destination.name : 'Removed from folder',
       action: 'Undo',
       onAction: () => {
-        for (const folder of new Set(previous.map(([, f]) => f))) {
-          void update({
-            type: 'move',
-            ids: previous.filter(([, f]) => f === folder).map(([id]) => id),
-            folder,
-          })
-        }
+        for (const [folder, members] of previous)
+          void update({ type: 'move', ids: members.map((b) => b.id), folder })
       },
     })
   }
   useImperativeHandle(actions, () => ({ move, destination }))
   const finishDrag = ({ item, to }: Drag) => {
     if (!to) return
-    const ids = multiset.has(item.id) ? selection : [item.id]
+    const folder = item.kind === 'folder'
+    const ids = !folder && selected.has(item.id) ? selection : [item.id]
     if (to.type === 'put') {
       move(ids, to.id === 'all' ? null : to.id)
       return
     }
     if (!to.id || ids.includes(to.id)) return
-    if (item.kind === 'folder') {
-      const all = folders.map((f) => f.id)
-      void update({
-        type: 'orderFolders',
-        ids: reorderInScope(all, all, [item.id], to.id, to.after),
-      })
-    } else {
-      const all = books.map((b) => b.id)
-      void update({ type: 'reorder', ids: reorderInScope(all, visibleIds, ids, to.id, to.after) })
-    }
+    const all = (folder ? folders : books).map((item) => item.id)
+    void update({
+      type: folder ? 'orderFolders' : 'reorder',
+      ids: reorderInScope(all, folder ? all : visibleIds, ids, to.id, to.after),
+    })
   }
   const { drag, begin, preview, point } = useDrag(finishDrag, () => {
     suppress.current = true
@@ -366,10 +361,9 @@ export function Shelf({
     }, 0)
   })
   const cardActions = useCurrent({ openBook, error, update, setDialog, move, choose, begin, clear })
-  const folderById = useMemo(() => new Map(folders.map((f) => [f.id, f])), [folders])
   const dragBook = drag?.item.kind === 'book' ? books.find((b) => b.id === drag.item.id) : undefined
-  const dragFolder =
-    drag?.item.kind === 'folder' ? folders.find((f) => f.id === drag.item.id) : undefined
+  const draggingSelection = dragBook && selected.has(dragBook.id)
+  const dragFolder = drag?.item.kind === 'folder' ? folderById.get(drag.item.id) : undefined
   const target = drag?.to?.type === 'put' ? drag.to.id : dropTarget
   const dropLabel =
     target === 'all'
@@ -378,7 +372,7 @@ export function Shelf({
         ? 'Create folder'
         : target === 'favorites'
           ? 'Add to Favorites'
-          : folders.find((f) => target === f.id)?.name
+          : target && folderById.get(target)?.name
   const insert = (kind: string, id: string) =>
     drag?.item.kind === kind &&
     drag?.to?.type === 'reorder' &&
@@ -425,10 +419,10 @@ export function Shelf({
     const el = tabs.current
     if (!el) return
     const created =
-      folders.length > previousFolders.current.length
-        ? folders.find((f) => !previousFolders.current.some((old) => old.id === f.id))
+      folders.length > previousFolders.current.size
+        ? folders.find((f) => !previousFolders.current.has(f.id))
         : undefined
-    previousFolders.current = folders
+    previousFolders.current = folderById
     const reveal = created
       ? el.querySelector('[data-folder-id="' + CSS.escape(created.id) + '"]')
       : el.querySelector('.folder-tab.chosen')
@@ -438,7 +432,7 @@ export function Shelf({
     observer.observe(el)
     sync()
     return () => observer.disconnect()
-  }, [folders, filter, opened])
+  }, [folders, folderById, filter, opened])
   const folderDialog = () =>
     setDialog({ kind: 'folder', move: selection.length ? selection : undefined })
   useMenu((cmd) => {
@@ -456,7 +450,7 @@ export function Shelf({
             : Math.max(0, Math.min(2, settings.bookSize + (cmd === 'bigger' ? 1 : -1))),
       })
   })
-  const key = useCurrent((e: KeyboardEvent) => {
+  useKeyDown((e) => {
     if (opened || overlayOpen() || dialog) return
     if (e.key === 'Escape') {
       clearSearch()
@@ -484,35 +478,21 @@ export function Shelf({
     else if (e.key === '/' && !e.metaKey && !e.ctrlKey) {
       e.preventDefault()
       search.current?.focus()
-    } else if (
-      e.key.startsWith('Arrow') &&
-      e.target instanceof Element &&
-      e.target.closest('.book-hit')
-    ) {
-      const cards = Array.from(
-        scroll.current?.querySelectorAll<HTMLButtonElement>('.book-hit') ?? [],
-      )
-      const index = cards.indexOf(e.target as HTMLButtonElement)
-      const cols = list
-        ? 1
-        : cards.filter(
-            (el) =>
-              el.offsetTop === cards[0].offsetTop &&
-              el.offsetParent?.getBoundingClientRect().top ===
-                cards[0].offsetParent?.getBoundingClientRect().top,
-          ).length || 1
-      const step = (
-        { ArrowUp: -cols, ArrowDown: cols, ArrowLeft: -1, ArrowRight: 1 } as Record<string, number>
-      )[e.key]
+    } else if (e.key.startsWith('Arrow') && e.target instanceof Element) {
+      let card = e.target.closest('.book-hit')?.closest('.book-card')
+      if (!card) return
       e.preventDefault()
-      cards[index + step]?.focus()
+      const forward = e.key === 'ArrowRight' || e.key === 'ArrowDown'
+      const vertical = e.key === 'ArrowUp' || e.key === 'ArrowDown'
+      const steps =
+        vertical && !list
+          ? getComputedStyle(card.parentElement!).gridTemplateColumns.split(' ').length
+          : 1
+      for (let i = 0; card && i < steps; i++)
+        card = forward ? card.nextElementSibling : card.previousElementSibling
+      card?.querySelector<HTMLButtonElement>('.book-hit')?.focus()
     }
   })
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => key.current(e)
-    window.addEventListener('keydown', handler)
-    return () => window.removeEventListener('keydown', handler)
-  }, [key])
   return (
     <main
       aria-label="Library"
@@ -686,14 +666,13 @@ export function Shelf({
                   key={book.id}
                   book={book}
                   selecting={!!selection.length}
-                  selected={multiset.has(book.id)}
+                  selected={selected.has(book.id)}
                   list={list}
                   showMetadata={settings.showMetadata}
                   folder={list && book.folder ? folderById.get(book.folder) : undefined}
                   actions={cardActions}
                   className={cx(
-                    (book.id === dragBook?.id ||
-                      (!!dragBook && multiset.has(dragBook.id) && multiset.has(book.id))) &&
+                    (book.id === dragBook?.id || (draggingSelection && selected.has(book.id))) &&
                       'moving',
                     insert('book', book.id),
                   )}
@@ -717,21 +696,14 @@ export function Shelf({
         <div
           className="drag-preview"
           ref={preview}
-          style={
-            {
-              transform:
-                'translate3d(' +
-                (point.current.x + 10) +
-                'px,' +
-                (point.current.y - 28) +
-                'px,0) rotate(-6deg)',
-            } as CSSProperties
-          }
+          style={{
+            transform: `translate3d(${point.current.x + 10}px,${point.current.y - 28}px,0) rotate(-6deg)`,
+          }}
         >
           <DragPreview
             book={dragBook}
             folder={dragFolder}
-            count={dragBook && multiset.has(dragBook.id) ? selection.length : 1}
+            count={draggingSelection ? selection.length : 1}
             label={dropLabel}
           />
         </div>
@@ -739,6 +711,7 @@ export function Shelf({
       {!!selection.length && (
         <SelectionBar
           selected={selection}
+          favorite={books.every((b) => b.favorite || !selected.has(b.id))}
           clear={clear}
           move={(id) => move(selection, id)}
           onDialog={setDialog}

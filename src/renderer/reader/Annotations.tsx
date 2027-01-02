@@ -2,11 +2,12 @@ import { markClip, markFromClip } from './marks'
 import type { PutNote } from '../chat/writing'
 import { isMac } from '../platform'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { PointerEvent } from 'react'
+import type { CSSProperties, PointerEvent } from 'react'
 import {
   ArrowUpRight,
   BookA,
   BookmarkPlus,
+  Check,
   Copy,
   NotebookPen,
   Pencil,
@@ -18,17 +19,17 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react'
-import { clamp, isSelectedText } from '../../shared/model'
+import { clamp, highlightColors, isSelectedText } from '../../shared/model'
 import { anchorSources } from '../../shared/noteSources'
 import { clipSources } from '../../shared/bookContext'
 import { rememberCopy } from './copied'
 import type { Book, Clip, HighlightColor, Location, Mark, Position } from '../../shared/model'
 import { loadImage } from '../books/media'
-import { cx, IconButton, useCurrent } from '../components/UI'
+import { cx, IconButton, Tip, useCurrent } from '../components/UI'
 import { useApp } from '../state'
 import type { SelectionInfo, ViewPort } from './viewer'
 import { emptySelection } from './viewer'
-import { Colors, NotePreview, type NoteMode } from './NoteEditor'
+import type { NoteMode, NotePreview } from './NoteEditor'
 import './annotations.css'
 
 export function useMarks(book: Book) {
@@ -101,26 +102,7 @@ export function useMarks(book: Book) {
   }
   const create = (clip: Clip, color: HighlightColor = settings.highlightColor, note = ''): Mark =>
     markFromClip(book.id, clip, color, note)
-  const toggleBookmark = (position: Position, existing?: Mark) => {
-    if (existing) {
-      void remove(existing)
-      return
-    }
-    const bookmark: Mark = {
-      id: crypto.randomUUID(),
-      bookId: book.id,
-      quote: '',
-      note: '',
-      color: settings.highlightColor,
-      type: 'bookmark',
-      created: Date.now(),
-      offset: position.offset,
-      page: position.page,
-      chapter: position.chapter,
-    }
-    void put(bookmark)
-  }
-  return { bookId: book.id, marks, put, remove, create, toggleBookmark, reflect }
+  return { bookId: book.id, marks, put, remove, create, reflect }
 }
 export type Annotations = ReturnType<typeof useMarks>
 
@@ -148,7 +130,35 @@ async function copyClip(book: string, clip: Clip, mark?: Mark) {
   rememberCopy(book, copied, clip.imageSources ?? clipSources(clip))
 }
 
+export function Colors({
+  current,
+  choose,
+}: {
+  current?: HighlightColor
+  choose: (color: HighlightColor) => void
+}) {
+  return (
+    <div className="highlight-options" role="group" aria-label="Highlight color">
+      {highlightColors.map((c) => (
+        <Tip label={'Highlight ' + c} key={c}>
+          <button
+            type="button"
+            className="highlighter"
+            aria-label={'Highlight ' + c}
+            aria-pressed={current === c}
+            style={{ '--swatch': 'var(--mark-' + c + ')' } as CSSProperties}
+            onClick={() => choose(c)}
+          >
+            {current === c && <Check size={14} />}
+          </button>
+        </Tip>
+      ))}
+    </div>
+  )
+}
+
 export function SelectionMenu({
+  preview: Preview,
   selection,
   annotations,
   close,
@@ -160,6 +170,7 @@ export function SelectionMenu({
   zoom,
   go,
 }: {
+  preview?: typeof NotePreview
   selection: SelectionInfo
   annotations: Annotations
   close: () => void
@@ -190,7 +201,7 @@ export function SelectionMenu({
       Math.max(minLeft, (pane?.right ?? innerWidth) - w - 10),
     )
     setPlacement({ top, left, below })
-  }, [rect, mark, !!tablet, addToCanvas?.label, !!recolorShared])
+  }, [rect, mark, Preview, !!tablet, addToCanvas?.label, !!recolorShared])
   useEffect(() => {
     const onOutside = (e: PointerEvent | globalThis.PointerEvent) => {
       // These chat actions consume the selection on click, after pointerdown.
@@ -280,8 +291,8 @@ export function SelectionMenu({
       onMouseDown={(e) => e.preventDefault()}
       style={{ left: placement.left, top: placement.top }}
     >
-      {(mark?.note || mark?.canvas) && (
-        <NotePreview
+      {Preview && (mark?.note || mark?.canvas) && (
+        <Preview
           className="note-preview"
           mark={mark}
           page={clip.page}

@@ -17,6 +17,7 @@ import { addHighlight, findInText, noteMatch, passageExcerpt, TextIndex } from '
 import type { BookPages, FindOptions, Hit, ViewPort, ViewProps } from './viewer'
 import {
   cachedArea,
+  lowerBound,
   scrollEdges,
   scrollMotion,
   chapterAt,
@@ -236,7 +237,11 @@ class FlowLayout implements ViewPort {
     if (
       this.source.sectioned &&
       !this.wideContent.length &&
-      (this.anchor !== undefined || this.page === 1)
+      (this.anchor !== undefined || this.page === 1) &&
+      this.index.images.every(
+        ({ image }) =>
+          this.source.deferred.has(image) || (image.complete && image.naturalWidth > 0),
+      )
     ) {
       const { book } = this.props()
       const sections = new SectionPages(this.index, {
@@ -322,14 +327,12 @@ class FlowLayout implements ViewPort {
     if (value <= 0) return this.index.visibleChar(bounds?.low ?? 0)
     // Browser line breaking handles ligatures, images, footnotes and widows.
     // Bisect over its actual geometry rather than estimating words per page.
-    let low = bounds?.low ?? 0,
-      high = bounds?.high ?? this.index.text.length
-    while (low < high) {
-      const mid = Math.floor((low + high) / 2)
-      if (this.coordinate(mid) < value - 0.6) low = mid + 1
-      else high = mid
-    }
-    return this.index.visibleChar(low)
+    const offset = lowerBound(
+      bounds?.low ?? 0,
+      bounds?.high ?? this.index.text.length,
+      (i) => this.coordinate(i) < value - 0.6,
+    )
+    return this.index.visibleChar(offset)
   }
   private offset(page: number) {
     this.finish?.()
@@ -531,17 +534,12 @@ class FlowLayout implements ViewPort {
     const offset = (page: number) =>
       page > last ? end : offsets ? offsets[page] : Math.min(end, this.offset(page))
     const pageFor = (loc: Location) => {
-      if (loc.offset === undefined) return loc.page
-      if (loc.offset >= end && end < this.index.text.length) return last + 1
-      if (!offsets) return this.pageFor(loc)
-      let lo = 1,
-        hi = last + 1
-      while (lo + 1 < hi) {
-        const mid = (lo + hi) >> 1
-        if (offsets[mid] <= loc.offset) lo = mid
-        else hi = mid
-      }
-      return lo
+      const { offset } = loc
+      if (offset === undefined) return loc.page
+      if (offset >= end && end < this.index.text.length) return last + 1
+      const frozen = offsets
+      if (!frozen) return this.pageFor(loc)
+      return lowerBound(2, last + 1, (i) => frozen[i] <= offset) - 1
     }
     // Crop the actual page image sent to Codex. Reflowable books use the
     // frozen text offset for navigation, never a fixed-page highlight box.
@@ -691,7 +689,7 @@ class FlowLayout implements ViewPort {
       if (hits.length >= (options.limit ?? 200)) break
       if (hits.length % 40 === 0) {
         options.partial?.([...hits])
-        await new Promise((r) => setTimeout(r, 0))
+        await scheduler.yield()
       }
     }
     return hits

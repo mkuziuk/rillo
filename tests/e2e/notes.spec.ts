@@ -1,4 +1,45 @@
 import { test, expect } from './app'
+import { makePdf } from '../fixtures/books'
+
+test('keeps distant math notes searchable and reachable by keyboard', async ({ reader: r }) => {
+  await r.import(await makePdf(r.path('Notes.pdf')))
+  const book = (await r.shelf()).books.find((b) => b.title === 'Harbor Almanac')!
+  await r.page.evaluate(async (bookId) => {
+    for (let i = 0; i < 20; i++)
+      await window.rillo.putMark({
+        bookId,
+        id: crypto.randomUUID(),
+        created: Date.now() + i,
+        page: i === 19 ? 5 : 1,
+        type: 'note',
+        color: 'yellow',
+        chapter: '',
+        quote: '',
+        note: 'Power $x^{' + i + '}$',
+      })
+  }, book.id)
+  await r.open(book.title)
+  await r.button('Table of contents').click()
+  await r.button('Notes').click()
+  await r.label('Search notes').press('Shift+Enter')
+  await expect(r.pageCount()).toHaveText('5 of 5')
+  const previews = r.page.locator('.saved-note')
+  await expect(previews.locator('math')).toHaveCount(20)
+  await r.button('Previous page').click()
+  await expect(r.sheet(4)).toBeVisible()
+  await r.page.locator('.saved-main').last().focus()
+  await r.page.keyboard.press('Tab')
+  await expect(previews.last()).toBeFocused()
+  await expect(previews.last().locator('.katex')).toBeInViewport()
+  await r.label('Search notes').fill('x^{19}')
+  await expect(previews).toHaveCount(1)
+  await expect(previews).toHaveAccessibleName('Read note on page 5')
+  await previews.press('Tab')
+  await expect(r.button('Annotation options')).toBeFocused()
+  await r.page.keyboard.press('ArrowDown')
+  await r.menu('Read note').click()
+  await expect(r.page.locator('.note-reading annotation')).toHaveText('x^{19}')
+})
 
 test('applies the saved note width and height in Edit, Read and Canvas', async ({ reader: r }) => {
   const size = () =>
@@ -187,6 +228,7 @@ test('previews Markdown drafts, keeps selections, saves from Read and exports th
       '- [x] Revisit the definition\n- [ ] Check the proof',
       '| Box | Length |\n| --- | --- |\n| First | $b-a$ |',
       String.raw`\[\sum_{j=1}^n |I_j| = |I|\]`,
+      '```math\nx^2 + y^2\n```',
       'A [reference](https://example.com) with `inline code`.',
       '    a literal \\(x\\)',
       '![external](https://invalid.invalid/never.png) [unsafe](javascript:alert(0))',
@@ -211,7 +253,8 @@ test('previews Markdown drafts, keeps selections, saves from Read and exports th
   await expect(read.locator('blockquote')).toHaveText('Each piece has the same measure.')
   await expect(read.locator('input:checked')).toHaveCount(1)
   await expect(read.locator('table tr')).toHaveCount(2)
-  await expect(read.locator('.katex')).toHaveCount(2)
+  await expect(read.locator('.katex')).toHaveCount(3)
+  await expect(read.locator('.katex-display')).toHaveCount(2)
   await expect(read.locator('pre code')).toContainText(String.raw`a literal \(x\)`)
   await expect(read.locator('a')).toHaveCount(1)
   await expect(read.locator('img')).toHaveCount(0)
@@ -227,6 +270,9 @@ test('previews Markdown drafts, keeps selections, saves from Read and exports th
   await r.button('Read').click()
   await p.keyboard.press('Meta+Enter')
   await expect(p.locator('.saved-note h1')).toHaveText('A finer partition')
+  await expect(p.locator('.saved-note .katex-display')).toHaveCount(2)
+  await expect(p.locator('.saved-note pre code')).toContainText(String.raw`a literal \(x\)`)
+  await expect(p.locator('.saved-note button, .saved-note a, .saved-note input')).toHaveCount(0)
   const out = r.path('Notes.md')
   await r.saveTo(out)
   await r.button('Export').click()

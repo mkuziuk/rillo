@@ -1,6 +1,6 @@
 import { clamp, clean } from '../../shared/model'
 import type { TextSpan } from '../../shared/model'
-import type { Hit } from './viewer'
+import { lowerBound, type Hit } from './viewer'
 
 // Keep a search reference short and bounded to the pages the reader can share.
 // In a PDF a line break is often a line of type, so include nearby lines too.
@@ -43,11 +43,7 @@ const block = new Set(
     ' ',
   ),
 )
-interface Run {
-  node: Text | HTMLElement | MathMLElement
-  start: number
-  end: number
-}
+type Run = TextSpan & { node: Text | HTMLElement | MathMLElement }
 type DomPoint = { node: Node; offset: number }
 
 // Offsets describe the book, never the temporary columns. Images take one
@@ -56,8 +52,7 @@ export class TextIndex {
   readonly text: string
   readonly images: { offset: number; image: HTMLImageElement }[] = []
   private runs: Run[] = []
-  private starts = new WeakMap<Node, number>()
-  private ends = new WeakMap<Node, number>()
+  private spans = new WeakMap<Node, TextSpan>()
   constructor(
     readonly root: HTMLElement,
     private readonly token?: { selector: string; text: (node: HTMLElement) => string },
@@ -70,55 +65,52 @@ export class TextIndex {
       length += value.length
     }
     const visit = (node: Node) => {
-      this.starts.set(node, length)
-      if (node instanceof Text) {
-        const start = length
-        append(node.data)
-        if (start !== length) this.runs.push({ node, start, end: length })
-      } else if (token && node instanceof HTMLElement && node.matches(token.selector)) {
-        // A rendered expression may contain several representations of the
-        // same text. Index it once and let selections include it as a unit.
-        const start = length
+      const start = length
+      if (node instanceof Text) append(node.data)
+      else if (token && node instanceof HTMLElement && node.matches(token.selector)) {
+        // Treat all rendered representations of a formula as a single run.
         append(token.text(node))
-        if (start !== length) this.runs.push({ node, start, end: length })
       } else if (node instanceof HTMLImageElement) {
-        const start = length
         this.images.push({ offset: start, image: node })
         append('\ufffc')
-        this.runs.push({ node, start, end: length })
       } else if (node instanceof MathMLElement && node.localName === 'math') {
-        const start = length
         const src = node.getAttribute('data-tex')
         const display = node.getAttribute('display') === 'block'
         append(
           src ? (display ? '\n$$' + src + '$$\n' : '$' + src + '$') : node.textContent || '\ufffc',
         )
-        this.runs.push({ node, start, end: length })
-        for (const child of node.querySelectorAll('*')) {
-          this.starts.set(child, start)
-          this.ends.set(child, length)
-        }
-      } else if (node instanceof HTMLElement && ['br', 'hr'].includes(node.localName)) append('\n')
-      else {
+      } else {
         for (let child = node.firstChild; child; child = child.nextSibling) visit(child)
         if (node instanceof HTMLTableCellElement && node.nextElementSibling) append('\t')
         if (
           node instanceof HTMLElement &&
-          block.has(node.localName) &&
-          !parts.at(-1)?.endsWith('\n')
+          (node.localName === 'br' ||
+            node.localName === 'hr' ||
+            (block.has(node.localName) && !parts.at(-1)?.endsWith('\n')))
         )
           append('\n')
+        this.spans.set(node, { start, end: length })
+        return
       }
-      this.ends.set(node, length)
+      const run = { node, start, end: length }
+      this.spans.set(node, run)
+      if (start !== length) this.runs.push(run)
     }
     visit(root)
     this.text = parts.join('')
   }
+  private bounds(node: Node) {
+    // Only the outer formula is indexed, even when it contains nested math.
+    let span = this.spans.get(node)
+    for (let parent = node.parentElement; !span && parent; parent = parent.parentElement)
+      span = this.spans.get(parent)
+    return span
+  }
   start(node: Node) {
-    return this.starts.get(node) ?? 0
+    return this.bounds(node)?.start ?? 0
   }
   end(node: Node) {
-    return this.ends.get(node) ?? this.start(node)
+    return this.bounds(node)?.end ?? 0
   }
   at(node: Node, offset: number, end = false) {
     // A formula occupies one selectable run even if a drag starts at a single
@@ -141,14 +133,7 @@ export class TextIndex {
     }
   }
   private runAt(target: number) {
-    let low = 0,
-      high = this.runs.length
-    while (low < high) {
-      const middle = (low + high) >>> 1
-      if (this.runs[middle].end <= target) low = middle + 1
-      else high = middle
-    }
-    return low
+    return lowerBound(0, this.runs.length, (i) => this.runs[i].end <= target)
   }
   // Keep the original typeset expressions, but never clone a page of links,
   // duplicate its IDs or fetch a deferred illustration just to skim past it.
@@ -246,13 +231,9 @@ function searchable(text: string, joinHyphens: boolean) {
     .replace(/[“”]/g, '"')
     .replace(/[‐‑]/g, '-')
   function offset(pos: number, end = false) {
-    let low = 0,
-      high = edits.length
-    while (low < high) {
-      const mid = (low + high) >>> 1
-      if (edits[mid].start < pos || (!end && edits[mid].start === pos)) low = mid + 1
-      else high = mid
-    }
+    const low = lowerBound(0, edits.length, (i) =>
+      end ? edits[i].start < pos : edits[i].start <= pos,
+    )
     const last = edits[low - 1]
     if (!last) return pos
     if (pos < last.end) return end ? last.to : last.from

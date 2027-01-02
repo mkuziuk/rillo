@@ -332,7 +332,7 @@ export async function flowSource(
       // Yield based on time so thousands of short chapters stay responsive
       // without waiting on a timer for every few pages.
       if (performance.now() - lastYield > 12) {
-        await new Promise((resolve) => setTimeout(resolve, 0))
+        await scheduler.yield()
         lastYield = performance.now()
       }
       signal?.throwIfAborted()
@@ -379,7 +379,8 @@ export async function flowSource(
     signal?.throwIfAborted()
     await figures.prepare(signal)
     signal?.throwIfAborted()
-    if (!content.textContent?.trim() && !content.querySelector('img[src],img[loading=lazy],math'))
+    const text = content.textContent.trim()
+    if (!text && !content.querySelector('img[src],img[loading=lazy],math'))
       throw new Error('The book contains no readable pages.')
     if (markdown)
       for (const table of content.querySelectorAll('table')) {
@@ -475,15 +476,13 @@ export async function flowSource(
           ) ?? main
         )?.el
       : (firstBody && (await resolve(firstBody.href))) || main?.el
-    // Independent pagination pays for itself on long illustrated EPUBs.
-    // Require stable boxes for every picture. Books with an unsized fallback
-    // still use the continuous layout and reflow as their images arrive.
+    // Long text and illustration-heavy EPUBs can show the current chapter
+    // first when every image already has a stable size.
     const sectioned =
       !!book.pictureSize &&
       records.length >= 12 &&
-      figures.deferred.size >= 384 &&
-      !records.some(({ el }) => el.dir === 'rtl') &&
-      content.getElementsByTagName('img').length === figures.deferred.size
+      (figures.deferred.size >= 384 || text.length >= 500_000) &&
+      !records.some(({ el }) => el.dir === 'rtl')
     return {
       kind: 'flow',
       content,

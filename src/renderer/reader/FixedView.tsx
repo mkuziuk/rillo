@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react'
+import { flushSync } from 'react-dom'
 import { clamp, clean } from '../../shared/model'
 import { labeledPage } from '../../shared/pageLabels'
 import type {
@@ -12,7 +13,14 @@ import type {
   TextSpan,
 } from '../../shared/model'
 import { fullImage, rotateBox, rotatedSize } from '../../shared/geometry'
-import { fixedCanvas, fixedImage, paintTextLines, rotationStyle, safeScale } from '../books/media'
+import {
+  fixedCanvas,
+  fixedImage,
+  paintTextLines,
+  resizeImage,
+  rotationStyle,
+  safeScale,
+} from '../books/media'
 import type { FixedSource, PageSize } from '../books/types'
 import { useCurrent } from '../components/UI'
 import { addHighlight, findInText, noteMatch, passageExcerpt, TextIndex } from './text'
@@ -27,6 +35,7 @@ import type {
 } from './viewer'
 import {
   cachedArea,
+  lowerBound,
   scrollEdges,
   scrollMotion,
   chapterAt,
@@ -154,7 +163,7 @@ class FixedLayout implements ViewPort {
   private scroll = false
   private sizes = new Map<number, PageSize>()
   private margins = new Map<number, Box>()
-  private markBoxes = new Map<number, Box[]>()
+  private markBoxes = new Map<number, (Box & { mark: Mark })[]>()
   private requesting = new Set<number>()
   private geometry: Geometry[] = []
   private sheets = new Map<number, Sheet>()
@@ -165,7 +174,6 @@ class FixedLayout implements ViewPort {
   private frame = 0
   private scrollFrame = 0
   private listeners = new AbortController()
-  private marks: Mark[] = []
   private find?: Citation & { textBoxes?: Box[] }
   private initialSize?: PageSize
   private previousLayout?: { key: string; height: number; lock?: number }
@@ -360,7 +368,7 @@ class FixedLayout implements ViewPort {
     this.geometry = positions
     this.track.style.width = trackWidth + 'px'
     this.track.style.height = trackHeight + 'px'
-    const active = positions.find((g) => g.page === this.page)
+    const active = positions[this.page - first]
     // Keep the reading position in source coordinates, including while a
     // newly mounted page is waiting for its first paint.
     const offset = active
@@ -387,17 +395,22 @@ class FixedLayout implements ViewPort {
     return offset <= 0 ? 0 : clamp(g.crop.y + (offset * g.crop.h) / g.height, 0, 1)
   }
 
+  private firstAt(y: number) {
+    return lowerBound(0, this.geometry.length, (i) => {
+      const { top, height } = this.geometry[i]
+      return top + height < y
+    })
+  }
   private renderVisible() {
     const next = new Set<number>()
     const { scrollTop, clientHeight } = this.host
     const distance = clientHeight * 0.6
-    for (const geometry of this.geometry) {
-      const { top, height, page } = geometry
-      if (
-        this.scroll &&
-        (top + height < scrollTop - distance || top > scrollTop + clientHeight + distance)
-      )
-        continue
+    const first = this.scroll ? this.firstAt(scrollTop - distance) : 0
+    const bottom = this.scroll ? scrollTop + clientHeight + distance : Infinity
+    for (let i = first; i < this.geometry.length; i++) {
+      const geometry = this.geometry[i]
+      if (geometry.top > bottom) break
+      const { page } = geometry
       next.add(page)
       this.requestSize(page)
       let sheet = this.sheets.get(page)
@@ -488,7 +501,9 @@ class FixedLayout implements ViewPort {
       height: native.height + 'px',
       transform: rotationStyle(rotation),
     })
-    surface.append(canvas, layer)
+    // PDF.js alternates inserting spans and measuring text. Build the layer
+    // detached so a font measurement cannot force layout for every span.
+    surface.append(canvas)
     paper.append(surface, marks)
     el.append(paper, spinner)
     const after = Array.from(this.track.children).find(
@@ -526,6 +541,7 @@ class FixedLayout implements ViewPort {
       })
       .then((links) => {
         if (signal.aborted) return
+        surface.append(layer)
         spinner.remove()
         for (const link of links) {
           const anchor = document.createElement('button')
@@ -610,10 +626,9 @@ class FixedLayout implements ViewPort {
       }
       const key = this.host.scrollTop + Math.min(80, this.host.clientHeight * 0.16)
       const edges = scrollEdges(this.host)
-      const active =
-        edges.canPrev && !edges.canNext
-          ? this.geometry.at(-1)
-          : (this.geometry.find((g) => g.top + g.height >= key) ?? this.geometry.at(-1))
+      const last = this.geometry.length - 1
+      const index = edges.canPrev && !edges.canNext ? last : Math.min(last, this.firstAt(key))
+      const active = this.geometry[index]
       if (!active) return
       this.page = active.page
       this.anchor = this.sourceAnchor(active, this.host.scrollTop - active.top + 12)
@@ -677,6 +692,19 @@ class FixedLayout implements ViewPort {
   preview(page: number, signal: AbortSignal) {
     // Draw off the reading surface, without a text layer, OCR or JPEG round trip.
     return fixedCanvas(this.source, page, 560, this.pageRotation(page), { signal })
+  }
+  cachedThumbnail(source: FixedSource, page: number, edge: number) {
+    const sheet = this.sheets.get(page)
+    if (source !== this.source || !sheet?.loaded) return
+    // At high zoom, reading back a large canvas can stall the entire grid.
+    const { width, height } = sheet.canvas
+    if (width * height > 4_000_000 || Math.max(width, height) < edge) return
+    try {
+      return resizeImage(sheet.canvas, edge)
+    } catch {
+      // Fall back to the source if the live canvas cannot be read.
+      return
+    }
   }
   async captureArea(rect: DOMRect) {
     const boxes: Box[] = []
@@ -803,7 +831,7 @@ class FixedLayout implements ViewPort {
         if ((await this.recognize(page)) > 0) found++
         check()
       }
-      if (page % 16 === 0) await new Promise((r) => setTimeout(r, 0))
+      if (page % 16 === 0) await scheduler.yield()
     }
     check()
     return { page: total, total, found }
@@ -868,7 +896,6 @@ class FixedLayout implements ViewPort {
     layer.className = 'textLayer'
     sheet.append(layer)
     host.append(sheet)
-    document.body.append(host)
     try {
       const ocr = this.ocr.get(page)
       if (ocr) paintOCR(layer, { width, height }, 0, ocr)
@@ -881,6 +908,7 @@ class FixedLayout implements ViewPort {
           signal,
         })
       signal.throwIfAborted()
+      document.body.append(host)
       return locate(layer, host)
     } finally {
       host.remove()
@@ -889,6 +917,11 @@ class FixedLayout implements ViewPort {
   async search(query: string, options: FindOptions = {}) {
     const hits: Hit[] = []
     const last = Math.min(options.lastPage ?? this.count, this.count)
+    let reported = 0
+    const report = () => {
+      options.partial?.([...hits])
+      reported = hits.length
+    }
     for (let page = 1; page <= last; page++) {
       options.signal?.throwIfAborted()
       const text = await this.text(page)
@@ -896,9 +929,14 @@ class FixedLayout implements ViewPort {
         hits.push({ ...match, page })
         if (hits.length >= (options.limit ?? 200)) return hits
       }
-      if (page % 16 === 0) {
-        options.partial?.([...hits])
-        await new Promise((r) => setTimeout(r, 0))
+      if (options.partial && !reported && hits.length && page < last) {
+        // A cached scan can outrun React. Commit only the first matches
+        // synchronously and give them a frame to appear before continuing.
+        flushSync(report)
+        await new Promise(requestAnimationFrame)
+      } else if (page % 16 === 0) {
+        if (hits.length !== reported) report()
+        await scheduler.yield()
       }
     }
     return hits
@@ -928,13 +966,16 @@ class FixedLayout implements ViewPort {
     const { span, query } = this.find
     let target = span
     if (query) {
-      const hits = Array.from(findInText(index.text, query))
-      target =
-        hits.sort(
-          (a, b) =>
-            Math.abs(a.span.start - (span?.start ?? 0)) -
-            Math.abs(b.span.start - (span?.start ?? 0)),
-        )[0]?.span ?? target
+      const at = span?.start ?? 0
+      let nearest = Infinity
+      for (const match of findInText(index.text, query)) {
+        const distance = Math.abs(match.span.start - at)
+        if (distance < nearest) {
+          target = match.span
+          nearest = distance
+        }
+        if (match.span.start >= at) break
+      }
     }
     if (!target || target.end > index.text.length) return
     const range = index.range(target)
@@ -976,16 +1017,11 @@ class FixedLayout implements ViewPort {
     CSS.highlights.delete('rillo-find')
   }
   setMarks(marks: Mark[]) {
-    this.marks = marks.filter((m) => m.type !== 'clip' && m.boxes?.length)
     const previous = this.markBoxes
-    this.markBoxes = new Map()
-    for (const mark of marks) {
-      for (const box of mark.boxes ?? []) {
-        const page = box.page ?? mark.page
-        if (!this.markBoxes.has(page)) this.markBoxes.set(page, [])
-        this.markBoxes.get(page)!.push(box)
-      }
-    }
+    this.markBoxes = Map.groupBy(
+      marks.flatMap((mark) => mark.boxes?.map((box) => ({ ...box, mark })) ?? []),
+      (box) => box.page ?? box.mark.page,
+    )
     if (this.props().trimMargins) {
       for (const [page, crop] of this.margins) {
         if (
@@ -1001,14 +1037,13 @@ class FixedLayout implements ViewPort {
   }
   private drawMarks(sheet: Sheet) {
     const elements: HTMLElement[] = []
-    for (const mark of this.marks)
-      for (const box of mark.boxes!) {
-        if ((box.page ?? mark.page) !== sheet.geometry.page) continue
-        const el = document.createElement('span')
-        setBox(el, rotateBox(box, sheet.geometry.rotation))
-        el.style.backgroundColor = 'var(--mark-' + mark.color + ')'
-        elements.push(el)
-      }
+    for (const box of this.markBoxes.get(sheet.geometry.page) ?? []) {
+      if (box.mark.type === 'clip') continue
+      const el = document.createElement('span')
+      setBox(el, rotateBox(box, sheet.geometry.rotation))
+      el.style.backgroundColor = 'var(--mark-' + box.mark.color + ')'
+      elements.push(el)
+    }
     for (const box of this.find?.boxes ?? []) {
       if ((box.page ?? this.find?.page) !== sheet.geometry.page) continue
       const el = document.createElement('span')
@@ -1065,12 +1100,11 @@ class FixedLayout implements ViewPort {
         { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height, w: 0, h: 0 },
         -Number(sheet.dataset.rotation || 0),
       )
-      const mark = this.marks.find((m) =>
-        m.boxes?.some(
-          (b) =>
-            (b.page ?? m.page) === page && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h,
-        ),
-      )
+      const mark = this.markBoxes
+        .get(page)
+        ?.find(
+          (b) => b.mark.type !== 'clip' && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h,
+        )?.mark
       if (mark) {
         const rect = new DOMRect(e.clientX - 5, e.clientY - 10, 10, 20)
         this.props().select({
@@ -1116,7 +1150,7 @@ export function FixedView(props: Props) {
     () => layout.current?.layout(),
     [settings, zoom, rotations, props.horizontalLock, props.trimMargins],
   )
-  useLayoutEffect(() => layout.current?.setMarks(marks), [marks])
+  useLayoutEffect(() => layout.current?.setMarks(marks), [marks, source])
   return (
     <div
       ref={host}

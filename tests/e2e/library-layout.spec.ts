@@ -142,6 +142,42 @@ test('changing the sort order keeps every row in place in both views', async ({ 
   }
 })
 
+test('navigates shelf rows and stops at an incomplete row', async ({ reader: r }) => {
+  await r.size(760, 600)
+  const books = r.page.locator('.book-hit')
+  const views = { Small: 4, Medium: 3, Large: 2, List: 1 }
+  for (const [view, columns] of Object.entries(views)) {
+    await r.button('View options').click()
+    await r.menu(view).click()
+    await books.first().press('ArrowDown')
+    await expect(books.nth(columns)).toBeFocused()
+    await r.page.keyboard.press('ArrowUp')
+    await expect(books.first()).toBeFocused()
+    const edge = books.nth((await books.count()) - columns)
+    await edge.press('ArrowDown')
+    await expect(edge).toBeFocused()
+  }
+})
+
+test('switches a scrolled grid to a list without retaining offscreen cover heights', async ({
+  reader: r,
+}) => {
+  await r.size(760, 600)
+  const books = r.page.locator('.book-hit')
+  const files = Array.from({ length: 40 }, (_, i) => r.newDocument('Volume ' + i, i + '.txt'))
+  await r.import(...(await Promise.all(files)))
+  await expect(books).toHaveCount(50)
+  for (const book of [books.last(), books.first()]) {
+    await book.focus()
+    await expect(book.locator('.cover')).toBeInViewport()
+  }
+  await r.button('View options').click()
+  await r.menu('List').click()
+  const rows = r.page.locator('.book-row')
+  await expect(rows).toHaveCount(50)
+  expect(await rows.evaluateAll((els) => new Set(els.map((el) => el.clientHeight)).size)).toBe(1)
+})
+
 test('reorders folders vertically regardless of where the pointer lands horizontally', async ({
   reader: r,
 }) => {

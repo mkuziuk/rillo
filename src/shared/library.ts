@@ -71,8 +71,6 @@ export function reduceLibrary(library: Library, action: LibraryAction): Library 
       return books.some((b) => b.id === action.book.id)
         ? library
         : { ...library, books: [action.book, ...books] }
-    case 'remove':
-      return { ...library, books: books.filter((b) => !action.ids.includes(b.id)) }
     case 'folder': {
       const updated = { ...action.folder, name: clean(action.folder.name).slice(0, 80) }
       if (!updated.name) throw new Error('Please enter a folder name.')
@@ -100,24 +98,23 @@ export function reduceLibrary(library: Library, action: LibraryAction): Library 
       }
     case 'orderFolders':
       return { ...library, folders: order(folders, action.ids) }
-    case 'move':
-      if (action.folder && !folders.some((f) => f.id === action.folder))
-        throw new Error('That folder no longer exists.')
-      return {
-        ...library,
-        books: books.map((b) => (action.ids.includes(b.id) ? { ...b, folder: action.folder } : b)),
-      }
     case 'reorder':
       return {
         ...library,
         books: order(books, action.ids),
         settings: { ...settings, sort: 'manual' },
       }
-    case 'edit':
-      return {
-        ...library,
-        books: books.map((b) => (action.ids.includes(b.id) ? { ...b, ...action.changes } : b)),
-      }
+    case 'remove':
+    case 'move':
+    case 'edit': {
+      const ids = new Set(action.ids)
+      if (action.type === 'remove')
+        return { ...library, books: books.filter((b) => !ids.has(b.id)) }
+      if (action.type === 'move' && action.folder && !folders.some((f) => f.id === action.folder))
+        throw new Error('That folder no longer exists.')
+      const changes = action.type === 'move' ? { folder: action.folder } : action.changes
+      return { ...library, books: books.map((b) => (ids.has(b.id) ? { ...b, ...changes } : b)) }
+    }
   }
 }
 export function sortBooks(books: Book[], order: Settings['sort']) {
@@ -152,11 +149,12 @@ export function reorderInScope(
   target: string,
   after: boolean,
 ) {
-  if (moved.includes(target) || !visible.includes(target)) return all
-  const remaining = visible.filter((id) => !moved.includes(id))
-  const index = remaining.indexOf(target) + (after ? 1 : 0)
-  remaining.splice(index, 0, ...visible.filter((id) => moved.includes(id)))
+  const moving = new Set(moved)
   const keys = new Set(visible)
+  if (moving.has(target) || !keys.has(target)) return all
+  const remaining = visible.filter((id) => !moving.has(id))
+  const index = remaining.indexOf(target) + (after ? 1 : 0)
+  remaining.splice(index, 0, ...visible.filter((id) => moving.has(id)))
   let current = 0
   return all.map((id) => (keys.has(id) ? remaining[current++] : id))
 }

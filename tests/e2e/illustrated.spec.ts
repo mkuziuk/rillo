@@ -13,14 +13,11 @@ async function importTextbook(r: ReaderApp) {
   await expect(r.button('Open Workbook')).toBeVisible()
 }
 
-test('reads an image-heavy textbook before the final count and saves a turn during pagination', async ({
-  reader: r,
-}) => {
-  await importTextbook(r)
+async function turnWhileOpening(r: ReaderApp, title: string) {
   // Exercise an early action deterministically, even on a very fast machine.
   // The actual book is already mounted and only nearby sections have layout.
   const early = await r.page.evaluate(
-    () =>
+    (title) =>
       new Promise<{ hidden: number; full: number; turned: boolean }>((resolve) => {
         const observer = new MutationObserver(() => {
           const clip = document.querySelector<HTMLElement>('.flow-host[data-paginating] .flow-clip')
@@ -28,23 +25,48 @@ test('reads an image-heavy textbook before the final count and saves a turn duri
           observer.disconnect()
           const hidden = clip.querySelectorAll('.flow-section[hidden]').length
           const full = clip.querySelectorAll('.flow-section').length
+          const before = clip.scrollLeft
           document.querySelector<HTMLButtonElement>('[aria-label="Next page"]')!.click()
-          const turned = clip.scrollLeft > 0
+          const turned = clip.scrollLeft > before
           document.querySelector<HTMLButtonElement>('[aria-label="Back to library"]')!.click()
           resolve({ hidden, full, turned })
         })
         observer.observe(document.body, { childList: true, subtree: true })
-        document.querySelector<HTMLButtonElement>('[aria-label="Open Workbook"]')!.click()
+        document.querySelector<HTMLButtonElement>('[aria-label="Open ' + title + '"]')!.click()
       }),
+    title,
   )
+  expect(early.turned).toBe(true)
+  await expect(r.button('Open ' + title)).toBeVisible()
+  return early
+}
+
+test('reads an image-heavy textbook before the final count and saves a turn during pagination', async ({
+  reader: r,
+}) => {
+  await importTextbook(r)
+  const early = await turnWhileOpening(r, 'Workbook')
   expect(early.full).toBe(48)
   expect(early.hidden).toBeGreaterThan(40)
-  expect(early.turned).toBe(true)
-  await expect(r.button('Open Workbook')).toBeVisible()
   await expect.poll(async () => (await r.shelf()).books[0].position?.page).toBe(2)
   await r.open('Workbook')
   await expect(r.pageCount()).toHaveText(/^2 of /)
   await expect(r.page.locator('.flow-section')).toHaveCount(48)
+})
+
+test('keeps an early page turn in a long text EPUB that opens after its front matter', async ({
+  reader: r,
+}) => {
+  const { hidden, full } = await turnWhileOpening(r, 'Moby Dick')
+  expect(hidden).toBeGreaterThan(full / 2)
+  await r.open('Moby Dick')
+  const opening = r.page.locator('.flow-book p').filter({ hasText: 'Call me Ishmael.' }).first()
+  await expect(opening).not.toBeInViewport()
+  await r.button('Previous page').click()
+  await expect(opening).toBeInViewport()
+  const links = r.page.locator('.flow-book a[href]')
+  await links.first().press('Tab')
+  await expect(links.nth(1)).toBeFocused()
 })
 
 test('loads only nearby equations and preserves image references, links, bookmarks and search after reopening', async ({
