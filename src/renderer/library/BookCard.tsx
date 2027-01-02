@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react'
+import { memo } from 'react'
 import type { MouseEvent, PointerEvent, RefObject } from 'react'
 import {
   BookOpen,
@@ -6,7 +6,6 @@ import {
   CheckCheck,
   CircleCheck,
   Download,
-  Ellipsis,
   FolderInput,
   FolderPlus,
   Heart,
@@ -20,7 +19,16 @@ import {
 import type { Book, Folder } from '../../shared/model'
 import type { DragSubject } from './Drag'
 import { percent, progress } from '../../shared/library'
-import { cx, Divider, FolderIcon, IconButton, Menu, MenuItem, SubMenu } from '../components/UI'
+import {
+  cx,
+  Divider,
+  FolderIcon,
+  IconButton,
+  Menu,
+  MenuItem,
+  SubMenu,
+  useOptionsMenu,
+} from '../components/UI'
 import { useApp, type AppState } from '../state'
 import { Cover } from './Cover'
 import type { ShelfDialog } from './Dialogs'
@@ -87,7 +95,7 @@ export const BookCard = memo(function BookCard({
   folder,
   actions,
 }: CardProps) {
-  const [menu, setMenu] = useState(false)
+  const menu = useOptionsMenu('Options for ' + book.title, 18, 'book-more')
   const onToggle = (range?: boolean) => actions.current.choose(book.id, range)
   const onMove = (to: string | null) => actions.current.move([book.id], to)
   const onDialog = (dialog: ShelfDialog) => actions.current.setDialog(dialog)
@@ -100,33 +108,12 @@ export const BookCard = memo(function BookCard({
   function context(e: MouseEvent) {
     e.preventDefault()
     actions.current.clear()
-    setMenu(true)
+    menu.onOpenChange(true)
   }
-  const trigger = useMemo(
-    () => (
-      <IconButton
-        className="book-more small"
-        tip={false}
-        aria-haspopup="menu"
-        aria-expanded={menu}
-        label={'Options for ' + book.title}
-        onClick={menu ? undefined : () => setMenu(true)}
-        onKeyDown={(e) => {
-          if (menu || e.key !== 'ArrowDown') return
-          e.preventDefault()
-          e.stopPropagation()
-          setMenu(true)
-        }}
-      >
-        <Ellipsis size={18} />
-      </IconButton>
-    ),
-    [book.title, menu],
-  )
-  const action = !menu ? (
-    trigger
+  const action = !menu.open ? (
+    menu.trigger
   ) : (
-    <Menu open={menu} onOpenChange={setMenu} trigger={trigger} label="Book options">
+    <Menu {...menu} label="Book options">
       <MenuItem icon={<BookOpen size={16} />} onClick={() => actions.current.openBook(book)}>
         Open book
       </MenuItem>
@@ -184,7 +171,7 @@ export const BookCard = memo(function BookCard({
         'book-card',
         list && 'book-row',
         selected && 'selected',
-        menu && 'menu-open',
+        menu.open && 'menu-open',
         className,
       )}
       data-book-id={book.id}

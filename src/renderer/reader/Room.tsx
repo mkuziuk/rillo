@@ -272,8 +272,17 @@ export function ReadingRoom({ book, source }: { book: Book; source: BookSource }
       error(e)
     },
   )?.default
+  // Prepare existing previews while the reader browses the sidebar.
+  const hasPreviews = useMemo(
+    () => annotations.marks.some((mark) => mark.note || mark.canvas),
+    [annotations.marks],
+  )
   const notes = useModule(
-    !!editor || panel === 'notes' || !!selection?.mark?.note || !!selection?.mark?.canvas,
+    !!editor ||
+      panel === 'notes' ||
+      !!selection?.mark?.note ||
+      !!selection?.mark?.canvas ||
+      (hasPreviews && (panel === 'contents' || panel === 'bookmarks') && 'idle'),
     () => import('./NoteEditor'),
     (e) => {
       setEditor(undefined)

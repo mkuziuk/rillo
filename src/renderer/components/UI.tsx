@@ -2,16 +2,16 @@ import rest from '../../../resources/icon/Rillo.png'
 import { shortcutLabel } from '../platform'
 import {
   createContext,
-  forwardRef,
   useContext,
   useEffect,
   useEffectEvent,
+  useMemo,
   useRef,
   useState,
 } from 'react'
-import type { ButtonHTMLAttributes, ReactElement, ReactNode, Ref } from 'react'
+import type { ComponentProps, ReactElement, ReactNode, Ref } from 'react'
 import { Dialog, DropdownMenu, Popover, Tooltip, Switch } from 'radix-ui'
-import { Check, ChevronRight, Minus, Plus, X } from 'lucide-react'
+import { Check, ChevronRight, Ellipsis, Minus, Plus, X } from 'lucide-react'
 import type { MenuCommand } from '../../shared/api'
 
 import { cx } from './interactions'
@@ -29,23 +29,30 @@ export function useMenu(handler: (cmd: MenuCommand) => void) {
 }
 // Keep an opened panel mounted when hidden, and show it as soon as its
 // local module resolves without waiting for a Suspense fallback to clear.
-export function useModule<T>(needed: boolean, load: () => Promise<T>, fail: (e: unknown) => void) {
+export function useModule<T>(
+  needed: boolean | 'idle',
+  load: () => Promise<T>,
+  fail: (e: unknown) => void,
+) {
   const [module, setModule] = useState<T>()
   const request = useEffectEvent(load)
   const onError = useEffectEvent(fail)
   useEffect(() => {
     if (!needed || module) return
     let live = true
-    void request().then(
-      (value) => {
+    async function start() {
+      try {
+        const value = await request()
         if (live) setModule(() => value)
-      },
-      (e) => {
-        if (live) onError(e)
-      },
-    )
+      } catch (e) {
+        if (live && needed !== 'idle') onError(e)
+      }
+    }
+    const idle = needed === 'idle' ? requestIdleCallback(start) : undefined
+    if (idle === undefined) void start()
     return () => {
       live = false
+      if (idle !== undefined) cancelIdleCallback(idle)
     }
   }, [needed, module])
   return module
@@ -86,27 +93,22 @@ export function Tip({
     </Tooltip.Root>
   )
 }
-type IconButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+type IconButtonProps = ComponentProps<'button'> & {
   label: string
   shortcut?: string
   active?: boolean
   tip?: boolean
   side?: 'top' | 'bottom' | 'left' | 'right'
 }
-export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
-  { label, shortcut, active, className, tip = true, side, children, ...rest },
-  ref,
-) {
+export function IconButton(props: IconButtonProps) {
+  const { label, shortcut, active, className, tip = true, side, ...buttonProps } = props
   const button = (
     <button
-      ref={ref}
       type="button"
       className={cx('icon-btn', active && 'active', className)}
       aria-label={label}
-      {...rest}
-    >
-      {children}
-    </button>
+      {...buttonProps}
+    />
   )
   return tip ? (
     <Tip label={label} side={side} shortcut={shortcut}>
@@ -115,7 +117,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
   ) : (
     button
   )
-})
+}
 type PopProps = {
   trigger: ReactElement
   children: ReactNode
@@ -128,71 +130,76 @@ type PopProps = {
   autofocus?: boolean
   modal?: boolean
 }
-export function Pop({
-  trigger,
-  children,
-  align = 'end',
-  side = 'bottom',
-  open,
-  onOpenChange,
-  className,
-  label,
-  autofocus = false,
-  modal = false,
-}: PopProps) {
-  return (
-    <Popover.Root open={open} onOpenChange={onOpenChange} modal={modal}>
-      <Popover.Trigger asChild>{trigger}</Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          data-rillo-overlay=""
-          {...usePanelProps('pop', className)}
-          sideOffset={9}
-          side={side}
-          align={align}
-          aria-label={label}
-          collisionPadding={12}
-          onOpenAutoFocus={(e) => {
-            if (!autofocus) e.preventDefault()
-          }}
-          onCloseAutoFocus={(e) => e.preventDefault()}
-        >
-          {children}
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
-  )
+const preventFocus = (event: Event) => event.preventDefault()
+
+function createPanel(kind: 'pop' | 'menu') {
+  const menu = kind === 'menu'
+  const Root = menu ? DropdownMenu.Root : Popover.Root
+  const Trigger = menu ? DropdownMenu.Trigger : Popover.Trigger
+  const Portal = menu ? DropdownMenu.Portal : Popover.Portal
+  const Content = menu ? DropdownMenu.Content : Popover.Content
+  return function Panel({
+    trigger,
+    children,
+    align = 'end',
+    side = 'bottom',
+    open,
+    onOpenChange,
+    className,
+    label,
+    autofocus,
+    modal = false,
+  }: PopProps) {
+    return (
+      <Root open={open} onOpenChange={onOpenChange} modal={modal}>
+        <Trigger asChild>{trigger}</Trigger>
+        <Portal>
+          <Content
+            data-rillo-overlay=""
+            {...usePanelProps(kind, className)}
+            side={side}
+            align={align}
+            aria-label={label}
+            sideOffset={menu ? 7 : 9}
+            collisionPadding={menu ? 10 : 12}
+            onOpenAutoFocus={menu || autofocus ? undefined : preventFocus}
+            onCloseAutoFocus={preventFocus}
+          >
+            {children}
+          </Content>
+        </Portal>
+      </Root>
+    )
+  }
 }
-export function Menu({
-  trigger,
-  children,
-  align = 'end',
-  side = 'bottom',
-  open,
-  onOpenChange,
-  className,
-  label,
-  modal = false,
-}: PopProps) {
-  return (
-    <DropdownMenu.Root modal={modal} open={open} onOpenChange={onOpenChange}>
-      <DropdownMenu.Trigger asChild>{trigger}</DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content
-          data-rillo-overlay=""
-          {...usePanelProps('menu', className)}
-          align={align}
-          side={side}
-          aria-label={label}
-          collisionPadding={10}
-          sideOffset={7}
-          onCloseAutoFocus={(e) => e.preventDefault()}
-        >
-          {children}
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
+export const Pop = createPanel('pop')
+export const Menu = createPanel('menu')
+
+// In long lists mount only the trigger until someone opens the menu.
+export function useOptionsMenu(label: string, size: number, className?: string) {
+  const [open, onOpenChange] = useState(false)
+  const trigger = useMemo(
+    () => (
+      <IconButton
+        className={cx('small', className)}
+        tip={false}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        label={label}
+        onClick={open ? undefined : () => onOpenChange(true)}
+        onKeyDown={(e) => {
+          if (open || e.key !== 'ArrowDown') return
+          e.preventDefault()
+          e.stopPropagation()
+          onOpenChange(true)
+        }}
+      >
+        <Ellipsis size={size} />
+      </IconButton>
+    ),
+    [label, size, className, open],
   )
+  return { trigger, open, onOpenChange }
 }
 export function SubMenu({
   label,

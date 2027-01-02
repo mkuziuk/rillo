@@ -13,7 +13,14 @@ import type {
   TextSpan,
 } from '../../shared/model'
 import { fullImage, rotateBox, rotatedSize } from '../../shared/geometry'
-import { fixedCanvas, fixedImage, paintTextLines, rotationStyle, safeScale } from '../books/media'
+import {
+  fixedCanvas,
+  fixedImage,
+  paintTextLines,
+  resizeImage,
+  rotationStyle,
+  safeScale,
+} from '../books/media'
 import type { FixedSource, PageSize } from '../books/types'
 import { useCurrent } from '../components/UI'
 import { addHighlight, findInText, noteMatch, passageExcerpt, TextIndex } from './text'
@@ -685,6 +692,19 @@ class FixedLayout implements ViewPort {
   preview(page: number, signal: AbortSignal) {
     // Draw off the reading surface, without a text layer, OCR or JPEG round trip.
     return fixedCanvas(this.source, page, 560, this.pageRotation(page), { signal })
+  }
+  cachedThumbnail(source: FixedSource, page: number, edge: number) {
+    const sheet = this.sheets.get(page)
+    if (source !== this.source || !sheet?.loaded) return
+    // At high zoom, reading back a large canvas can stall the entire grid.
+    const { width, height } = sheet.canvas
+    if (width * height > 4_000_000 || Math.max(width, height) < edge) return
+    try {
+      return resizeImage(sheet.canvas, edge)
+    } catch {
+      // Fall back to the source if the live canvas cannot be read.
+      return
+    }
   }
   async captureArea(rect: DOMRect) {
     const boxes: Box[] = []

@@ -391,6 +391,10 @@ html:not(.native-titlebar) .shared-sidebar :is(.navigation-top, .chat-top) {
   border-radius: 5px;
   align-self: flex-start;
 }
+.saved-item:has(.saved-note) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 8lh;
+}
 .saved-item:has(.saved-note) .saved-main {
   padding-bottom: 5px;
 }

@@ -1,11 +1,19 @@
 import { shortcutLabel } from '../platform'
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  memo,
+  useDeferredValue,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import {
   Bookmark,
   BookOpen,
   ChevronRight,
   Download,
-  Ellipsis,
   FileText,
   Highlighter,
   Images,
@@ -29,6 +37,7 @@ import {
   MenuItem,
   Segment,
   useCurrent,
+  useOptionsMenu,
 } from '../components/UI'
 import { useApp } from '../state'
 import { Cover } from '../library/Cover'
@@ -266,9 +275,13 @@ function Contents({
     if (!grid || !list.current || source.kind !== 'fixed') return
     const controller = new AbortController()
     const { signal } = controller
+    const edge = 208
     const show = async (slot: Element) => {
       const page = Number(slot.getAttribute('data-page'))
-      const src = await fixedImage(source, page, 208, rotations[page], { signal }).catch(() => null)
+      const cached = !rotations[page] && port.cachedThumbnail?.(source, page, edge)
+      const src =
+        cached ||
+        (await fixedImage(source, page, edge, rotations[page], { signal }).catch(() => null))
       if (!src || signal.aborted) return
       const image = new Image()
       image.alt = ''
@@ -277,8 +290,12 @@ function Contents({
     }
     const observer = new IntersectionObserver(
       (entries) => {
-        for (const { target, isIntersecting } of entries) {
-          if (!isIntersecting || signal.aborted) continue
+        if (signal.aborted) return
+        const visible = entries.filter((entry) => entry.isIntersecting)
+        const middle = innerHeight / 2
+        const distance = ({ boundingClientRect: rect }: IntersectionObserverEntry) =>
+          Math.abs(rect.top + rect.height / 2 - middle)
+        for (const { target } of visible.sort((a, b) => distance(a) - distance(b))) {
           observer.unobserve(target)
           void show(target)
         }
@@ -293,7 +310,7 @@ function Contents({
       controller.abort()
       observer.disconnect()
     }
-  }, [source, grid, pages, rotations])
+  }, [source, grid, pages, rotations, port])
   useLayoutEffect(() => {
     const target = list.current?.children[current]
     if (!target) return
@@ -362,15 +379,15 @@ function Contents({
   )
 }
 
+type NoteEntry = { mark: Mark; page: number }
+
 const SavedItem = memo(function SavedItem({
   mark,
   page,
   locked,
   preview: Preview,
   actions,
-}: {
-  mark: Mark
-  page: number
+}: NoteEntry & {
   locked: boolean
   preview?: typeof NotePreview
   actions: RefObject<Props>
@@ -379,6 +396,7 @@ const SavedItem = memo(function SavedItem({
   const hasNote = mark.note || mark.canvas
   const kind = bookmark ? 'bookmark' : mark.image ? 'clipping' : hasNote ? 'note' : 'highlight'
   const read = () => actions.current.edit(mark, 'read')
+  const menu = useOptionsMenu('Annotation options', 15)
   return (
     <div className="saved-item">
       <button className="saved-main" onClick={() => actions.current.go(mark)}>
@@ -399,57 +417,57 @@ const SavedItem = memo(function SavedItem({
       {Preview && hasNote && (
         <Preview className="saved-note" mark={mark} page={page} onRead={read} />
       )}
-      <Menu
-        trigger={
-          <IconButton className="small" label="Annotation options" tip={false}>
-            <Ellipsis size={15} />
-          </IconButton>
-        }
-      >
-        {!bookmark && (
-          <>
-            <MenuItem
-              icon={<Sparkles size={15} />}
-              onClick={() => actions.current.ask(markClip(mark, page))}
-            >
-              Ask Codex
-            </MenuItem>
-            {hasNote && (
-              <MenuItem icon={<BookOpen size={15} />} onClick={read}>
-                Read note
-              </MenuItem>
-            )}
-            <MenuItem
-              icon={hasNote ? <Pencil size={15} /> : <NotebookPen size={15} />}
-              onClick={() => actions.current.edit(mark)}
-            >
-              {hasNote ? 'Edit note' : 'Add note'}
-            </MenuItem>
-            {mark.image && (
+      {!menu.open ? (
+        menu.trigger
+      ) : (
+        <Menu {...menu}>
+          {!bookmark && (
+            <>
               <MenuItem
-                icon={<FileText size={15} />}
-                onClick={() => actions.current.zoom(markClip({ ...mark, canvas: undefined }, page))}
+                icon={<Sparkles size={15} />}
+                onClick={() => actions.current.ask(markClip(mark, page))}
               >
-                View clipping
+                Ask Codex
               </MenuItem>
-            )}
-            <Divider />
-          </>
-        )}
-        <MenuItem
-          danger
-          disabled={locked}
-          icon={<Trash2 size={15} />}
-          onClick={() => void actions.current.annotations.remove(mark)}
-        >
-          Remove {kind}
-        </MenuItem>
-      </Menu>
+              {hasNote && (
+                <MenuItem icon={<BookOpen size={15} />} onClick={read}>
+                  Read note
+                </MenuItem>
+              )}
+              <MenuItem
+                icon={hasNote ? <Pencil size={15} /> : <NotebookPen size={15} />}
+                onClick={() => actions.current.edit(mark)}
+              >
+                {hasNote ? 'Edit note' : 'Add note'}
+              </MenuItem>
+              {mark.image && (
+                <MenuItem
+                  icon={<FileText size={15} />}
+                  onClick={() =>
+                    actions.current.zoom(markClip({ ...mark, canvas: undefined }, page))
+                  }
+                >
+                  View clipping
+                </MenuItem>
+              )}
+              <Divider />
+            </>
+          )}
+          <MenuItem
+            danger
+            disabled={locked}
+            icon={<Trash2 size={15} />}
+            onClick={() => void actions.current.annotations.remove(mark)}
+          >
+            Remove {kind}
+          </MenuItem>
+        </Menu>
+      )}
     </div>
   )
 })
 
-function Notes(props: Props & { filter: string }) {
+function Notes(props: Props & { filter: string; results: RefObject<NoteEntry[] | null> }) {
   const { preview, tab, annotations, sharedId, port, book, filter, addNote, reading } = props
   const actions = useCurrent(props)
   const bookmarks = tab === 'bookmarks'
@@ -471,6 +489,10 @@ function Notes(props: Props & { filter: string }) {
       (!selectedColor || mark.color === selectedColor) &&
       (!needle || matchesNote(mark, page, needle)),
   )
+  // Enter and Shift+Enter should reach the first and last matches even while
+  // React is still rendering the rows below the first screen.
+  useImperativeHandle(props.results, () => shown)
+  const fullList = useDeferredValue(bookmarks || !!preview, bookmarks)
   async function save() {
     const body = exportMarkdown(
       book,
@@ -552,7 +574,7 @@ function Notes(props: Props & { filter: string }) {
           Try a different word or color.
         </Blank>
       )}
-      {shown.map(({ mark, page }) => (
+      {(fullList ? shown : shown.slice(0, 8)).map(({ mark, page }) => (
         <SavedItem
           key={mark.id}
           mark={mark}
@@ -575,7 +597,7 @@ export function BookPanel(props: Props) {
     find: { query, setQuery },
   } = props
   const field = useRef<HTMLInputElement>(null)
-  const panel = useRef<HTMLElement>(null)
+  const noteResults = useRef<NoteEntry[]>(null)
   const [noteFilter, setNoteFilter] = useState('')
   const notes = tab === 'notes'
   useEffect(() => {
@@ -590,7 +612,6 @@ export function BookPanel(props: Props) {
         <div className="panel-dismiss" aria-hidden="true" onPointerDown={close} />
       )}
       <aside
-        ref={panel}
         hidden={props.hidden}
         className="book-panel"
         aria-label="Book navigation"
@@ -653,10 +674,11 @@ export function BookPanel(props: Props) {
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                   e.preventDefault()
-                  const targets = panel.current?.querySelectorAll<HTMLButtonElement>(
-                    notes ? '.saved-main' : '.search-hit',
-                  )
-                  if (targets?.length) targets[e.shiftKey ? targets.length - 1 : 0].click()
+                  if (notes) {
+                    const match = noteResults.current?.at(e.shiftKey ? -1 : 0)
+                    if (match) props.go(match.mark)
+                  } else if (tab === 'search')
+                    props.pick(e.shiftKey ? props.find.hits.length - 1 : 0)
                 }
                 if (notes && noteFilter && e.key === 'Escape') {
                   e.preventDefault()
@@ -704,7 +726,7 @@ export function BookPanel(props: Props) {
           ) : tab === 'contents' ? (
             <Contents key={book.editId} {...props} />
           ) : (
-            <Notes {...props} filter={notes ? noteFilter : ''} />
+            <Notes {...props} filter={notes ? noteFilter : ''} results={noteResults} />
           )}
         </div>
         {tab === 'search' && props.port.recognizeAll && <ScanControl job={props.scan} />}

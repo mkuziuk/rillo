@@ -164,12 +164,14 @@
 }
 .equation-view .rich-text {
   font-size: clamp(18px, 2vw, 26px);
+  overflow: auto;
 }
 .equation-view .katex-display {
+  overflow: visible;
   margin: 0;
   padding: 1em 0.6em;
 }
-.equation-view .katex-display:focus-visible {
+.equation-view .rich-text:focus-visible {
   outline: 1px solid var(--accent);
   border-radius: 8px;
 }
